@@ -8,16 +8,11 @@ import { sourceDataset } from '@/lib/sources/dataset';
 import { loadDatasetRef, loadSourceDoc } from '@/lib/sources/graph';
 import { sourcePath } from '@/lib/sources/url';
 
-// A source is addressed by its dcid, which carries slashes
-// (`dc/d/WorldBank_WorldDevelopmentIndicators`), so the segment is a
-// catch-all and the id is the joined path.
+// A dcid has slashes (`dc/d/WorldBank_WorldDevelopmentIndicators`), so the segment is a catch-all.
 type SourcePageProps = { params: Promise<{ dcid: string[] }> };
 
-// Rendered per request, so a graph failure throws inside the route's error
-// boundary (../error.tsx) and answers 500 with the site chrome. A cached
-// render that throws would answer a bare 500. Each read is cached for an hour
-// (lib/sources/graph.ts), so the graph is read at most hourly per source. A
-// dcid the graph does not hold as a source renders the 404 page.
+// Per request, so a graph failure throws inside ../error.tsx and answers 500 with the site chrome.
+// A cached render that throws would answer a bare 500.
 export const dynamic = 'force-dynamic';
 
 export const generateMetadata = async ({ params }: SourcePageProps): Promise<Metadata> => {

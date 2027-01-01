@@ -1,8 +1,5 @@
-/**
- * The Status Tracker content. PLACEHOLDERS (design copy, 2026-08-18): there
- * is no status endpoint on the DFO side — when one exists (uptime, incidents,
- * per-service history), this file is the only thing to swap.
- */
+/** Placeholder content: there is no status endpoint yet. When one exists, only this file needs to
+ *  change. */
 
 export type DayState = 'up' | 'degraded' | 'down';
 
@@ -12,16 +9,13 @@ export type Service = {
     id: string;
     name: string;
     status: ServiceStatus;
-    // "99.97" — the headline uptime on the row.
     uptime: string;
-    // The last 90 days, oldest first.
     days: DayState[];
     stats: { value: string; label: string }[];
 };
 
 export type Incident = {
     id: string;
-    // ISO date; printed "June 12, 2026".
     date: string;
     title: string;
     text: string;
@@ -37,7 +31,6 @@ export const STATUS_LABELS: Record<ServiceStatus, string> = {
     outage: 'Outage',
 };
 
-// 90 "up" days with a couple of degraded ones where the design shows them.
 const history = (degradedAt: number[] = []): DayState[] =>
     Array.from({ length: 90 }, (_, index) => (degradedAt.includes(index) ? 'degraded' : 'up'));
 
@@ -128,5 +121,4 @@ export const INCIDENTS: Incident[] = [
     },
 ];
 
-// How many incidents the page shows before "View All".
 export const INCIDENTS_PREVIEW = 3;

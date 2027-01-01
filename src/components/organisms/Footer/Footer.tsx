@@ -21,22 +21,18 @@ import { IS_SITE, siteHref } from '@/lib/site';
 import Logo from '@/assets/svg/logo.svg';
 import WorldMap from '@/components/atoms/WorldMap/WorldMap';
 
-// The Data column holds the header's Data dropdown in the same order, then
-// Library (while LIBRARY_ENABLED is on) and Studio, which the header leaves
-// out. Coverage is left out of
-// both until it is built.
+// The Data column has the header's Data dropdown in the same order, then Library (while
+// LIBRARY_ENABLED is on) and Studio, which the header leaves out. Coverage is left out of both
+// until it is built.
 const columns = [
     { title: 'Data', links: ['Sources', 'Roadmap', 'Get Data', 'Library', 'Studio'] },
-    // Status is hidden for launch — see src/app/(site)/docs/status/page.tsx.
+    // Status is hidden for launch (`src/app/(site)/docs/status/page.tsx`).
     { title: 'Docs', links: [...DOCS_MENU, DOCS_MENU_ACTION].map((entry) => entry.label) },
     { title: 'About', links: ['About DFO', 'Publications', 'Contact us'] },
 ];
 
-// Contact opens a mail draft to the DFO team — the same address the
-// current developmentfinance.org site uses behind its Contact us.
 const CONTACT_MAILTO = 'mailto:data@one.org';
 
-// The footer links that already lead somewhere (the rest are stubs).
 const FOOTER_ROUTES: Record<string, string> = {
     'About DFO': '/about',
     'Contact us': CONTACT_MAILTO,
@@ -58,9 +54,6 @@ const Footer = () => {
     const reducedMotion = usePrefersReducedMotion();
     const libraryEnabled = useLibraryEnabled() === true;
 
-    // The giant DFO rises from below the fold over the map — the whole
-    // wordmark as one piece (17/22 of the logo's viewBox height ≈ the old
-    // full-letter travel, expressed as % so the wrapper can carry it).
     const parallax = useCallback(() => {
         const footer = footerRef.current;
         const dfo = dfoRef.current;
@@ -82,13 +75,10 @@ const Footer = () => {
             className={classNames(styles.footer, IS_SITE && pathname === '/data' && styles.flat)}
             data-nav-dark="true"
         >
-            {/* Covers the whole footer at its natural ratio — whatever
-                doesn't fit bleeds off the crop (never squashed). */}
             <WorldMap className={styles.mapBg} />
-            {/* Two stacked copies: the one underneath carries the stroke,
-                the one on top only the fills — its letters cover every
-                stroke segment that falls inside the wordmark, so the line
-                that remains is one shared outline around the whole DFO. */}
+            {/* Two stacked copies: the one underneath has the stroke, the one on top only the
+                fills, which cover every stroke segment inside the wordmark and leave one shared
+                outline. */}
             <div ref={dfoRef} className={styles.dfoWatermark} aria-hidden="true">
                 <Logo className={styles.dfoStroke} />
                 <Logo className={styles.dfoFill} />
@@ -151,14 +141,11 @@ const Footer = () => {
                                             {!FOOTER_ROUTES[link] ? (
                                                 <a href="#">{link}</a>
                                             ) : FOOTER_ROUTES[link].startsWith('mailto:') ? (
-                                                // A plain anchor — router prefetch
-                                                // has no business on a mailto.
                                                 <a href={FOOTER_ROUTES[link]}>{link}</a>
                                             ) : (
-                                                // /library is force-dynamic and reads
-                                                // the database, and docs pages render
-                                                // per request (isDocsHref), so neither
-                                                // is prefetched.
+                                                // /library is force-dynamic and reads the database,
+                                                // and docs pages render per request (`isDocsHref`),
+                                                // so neither is prefetched.
                                                 <Link
                                                     href={siteHref(FOOTER_ROUTES[link])}
                                                     prefetch={

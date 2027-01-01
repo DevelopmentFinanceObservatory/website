@@ -27,11 +27,7 @@ const saved: SavedConversation = {
     textCards: [{ kind: 'text', id: 'note-1', title: 'Note', body: 'Body' }],
 };
 
-/**
- * The `share.mode` column against the migrated tables as the runtime role:
- * a row stored with no mode holds null, which reads as a snapshot for a
- * Studio kind and as live for a search (src/lib/chat/shareMode.ts).
- */
+/** A row with no mode reads as a snapshot for a Studio kind and as live for a search. */
 test('share mode column', async (t) => {
     const database = await createTestDatabase();
     t.after(() => database.teardown());

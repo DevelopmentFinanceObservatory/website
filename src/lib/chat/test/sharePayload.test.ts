@@ -56,15 +56,12 @@ test('a live canvas sends a slot per shown data card and holds every data card',
         { kind: 'chart', id: 'c1', turn: 1, chartType: 'line', horizontal: undefined, slot: 0 },
         { kind: 'chart', id: 'c2', turn: 1, chartType: 'line', horizontal: undefined, slot: 1 },
     ]);
-    // The canvas share carries no transcript and no owner session.
     assert.deepEqual(body.payload['messages'], []);
     assert.equal(body.payload['sessionId'], null);
     assert.deepEqual(body.payload['componentRefs'], []);
 });
 
 test('a share of a save whose baseline predates manifest pins slots the pinned card it showed', () => {
-    // The manifest held only the latest turn's card; the page showed the
-    // pinned card of turn 1 beside it by the turn rule.
     const old = {
         ...saved([
             chart('c1', { ref: { component_id: 'cmp_a', revision: 1 } }),
@@ -124,7 +121,6 @@ test('a conversation slots its data cards as a snapshot canvas does and keeps it
     assert.equal(body.title, 'Aid to Kenya');
     assert.deepEqual(body.cards, canvas.cards);
     assert.deepEqual(body.cards, [{ component_id: 'cmp_a', revision: 2 }]);
-    // The card with no ref stays stored, as on a snapshot canvas.
     assert.deepEqual(body.payload['widgets'], canvas.payload['widgets']);
     assert.deepEqual((body.payload['widgets'] as unknown[])[1], stored);
     assert.deepEqual(body.payload['messages'], [{ role: 'user', text: 'aid' }]);

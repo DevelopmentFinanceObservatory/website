@@ -14,14 +14,8 @@ import {
     rowsFromRects,
 } from '../../components/organisms/Studio/canvas/rows.ts';
 
-/**
- * A canvas's layout as a component page's (`pageLayoutOf`), and a page's as the Studio board reads a
- * saved one (`boardOf`).
- *
- * No server or path-alias dependency, so `node --test` imports it.
- */
+/** No server or path-alias dependency, so `node --test` imports it. */
 
-// The bounds a request keeps to.
 const WIDTH = [1, 100] as const;
 const HEIGHT = [1, 20_000] as const;
 const SPARE = [0, 20_000] as const;
@@ -31,7 +25,6 @@ const ROWS = [1, 2000] as const;
 const whole = (value: number, [min, max]: readonly [number, number]): number =>
     clamp(Math.round(value), min, max);
 
-/** `order` as rows of cells of card ids, with whatever is none of them left out. */
 const orderOf = (order: readonly unknown[]): string[][][] =>
     order.map((row) =>
         [row]
@@ -42,10 +35,8 @@ const orderOf = (order: readonly unknown[]): string[][][] =>
     );
 
 /**
- * The cards of a canvas in reading order, each with its entry of a page's layout. `canvas` is the
- * share's payload. The rows are the save's own, or read from its rects, and a card they lack
- * follows on a line of its own. A row wider than the author's canvas wrapped there, so a cell their
- * board drew at its left edge starts a line. A card with no saved size takes its kind's.
+ * A card the save's rows lack follows on a line of its own. A row wider than the author's canvas
+ * wrapped there, so a cell at the board's left edge starts a line.
  */
 export const pageLayoutOf = (
     cards: readonly { id: string; kind: Widget['kind'] }[],
@@ -113,18 +104,17 @@ export const pageLayoutOf = (
     );
 };
 
-/** A page's layout as the board reads a saved one. */
 export type PageBoard = {
     initialLayout: CardLayout;
     initialOrder: string[][][];
     initialPads: Record<string, number>;
     initialMine: ReaderMarks;
-    /** The cards whose height only holds their place: all but those with a height and spare cells. */
+    /** The cards whose height only keeps their place: all but those with a height and spare
+     *  cells. */
     fromContent: string[];
     ratios: Record<string, number>;
     pitches: Record<string, number>;
     shownRows: Record<string, number>;
-    /** The cells the widest line takes, and the height of the lines when none wraps. */
     cols: number;
     rows: number;
 };
@@ -158,7 +148,6 @@ export const boardOf = (
         w,
         h: height ?? SPAN_DEFAULT[cards[index].kind].h,
     }));
-    // Wide enough that no line wraps.
     const unwrapped = layout.reduce((sum, { width }) => sum + width + GAP, 0);
     const { rects, height } = rectsOf(rowsFromOrder(Object.keys(sizes), order, sizes), unwrapped);
 
@@ -166,7 +155,6 @@ export const boardOf = (
         initialLayout: rects,
         initialOrder: order,
         initialPads: by(({ spare_height: spare }) => spare),
-        // The author's lines stand as they are: the board packs none of them.
         initialMine: by(() => 'moved' as const),
         fromContent: layout.flatMap(({ height, spare_height: spare }, index) =>
             height && spare ? [] : [idOf(index)],

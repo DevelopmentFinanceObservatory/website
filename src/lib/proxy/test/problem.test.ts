@@ -1,6 +1,3 @@
-/**
- * `problem.ts`: the problem documents the proxy answers with when it refuses a call itself.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -58,7 +55,6 @@ test('rateLimitedProblem, cookielessLimitedProblem: a retryable 429 problem that
         assert.equal(res.headers.get('x-dfo-trace-id'), body.trace_id);
         members.add(Object.keys(body).sort().join());
 
-        // Only the cookieless refusal links the API key page.
         assert.equal(body.detail.includes('/docs/build/keys-and-limits'), res === cookieless);
     }
 

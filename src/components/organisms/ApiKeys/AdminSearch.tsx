@@ -7,14 +7,9 @@ import styles from './AdminApiKeys.module.scss';
 
 import Icon from '@/components/atoms/Icon/Icon';
 
-// How long typing pauses before the list follows it.
 const DEBOUNCE_MS = 300;
 
-/**
- * The email search. A GET form, so it works without JavaScript; with it, the
- * list follows the typing after a short pause. Both routes set `?q=` and
- * drop `?page=`.
- */
+/** A GET form, so it works without JavaScript. */
 const AdminSearch = ({ defaultValue }: { defaultValue: string }) => {
     const router = useRouter();
     const pathname = usePathname();

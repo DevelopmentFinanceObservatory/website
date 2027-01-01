@@ -7,12 +7,9 @@ import { CODE_MINUTES } from '@/lib/auth/emailSignIn';
 import { safeNext } from '@/lib/auth/nextPath';
 import { getSession } from '@/lib/auth/session';
 
-/**
- * The server half of /login: reads `next` (only same-site paths — no open
- * redirect) and a possible OAuth `error`, and sends a signed-in visitor
- * straight on. Hands the page the providers this deployment has keys for,
- * and email sign-in's settings when it is on.
- */
+/** The server half of /login. It takes only same-site paths from `next`, so there is no open
+ *  redirect, and sends a signed-in visitor straight on. It gives the page the providers this
+ *  deployment has keys for, and email sign-in's settings when it is on. */
 export type AuthPageProps = {
     searchParams: Promise<{ next?: string; error?: string }>;
 };

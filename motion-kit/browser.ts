@@ -1,9 +1,6 @@
 import { chromium, type Browser } from 'playwright-core';
 
-/**
- * Chrome as installed on this machine, or the Chromium at `CHROMIUM_PATH`.
- * Never downloads a browser.
- */
+/** Never downloads a browser: uses Chrome as installed, or the Chromium at `CHROMIUM_PATH`. */
 export const launchBrowser = async (): Promise<Browser> => {
     const executablePath = process.env.CHROMIUM_PATH;
 

@@ -1,4 +1,4 @@
-/** `limited` is the day's guest registrations of the visitor's address used up. */
+/** `limited`: the visitor's address has used up the day's guest registrations. */
 export type GuestRegistration = 'registered' | 'limited' | 'failed';
 
 export async function registerStudioGuest(token: string): Promise<GuestRegistration> {

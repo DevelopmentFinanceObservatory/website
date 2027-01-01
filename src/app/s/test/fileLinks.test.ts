@@ -1,4 +1,3 @@
-/** A click on the file links of a shared card (`FileLinks`), run through hookRuntime.ts. */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -123,7 +122,6 @@ test('each file clicked is saved, one started before another arrived included, a
     assert.deepEqual(saved, ['card.csv', 'card.xlsx']);
     assert.deepEqual(said(), []);
 
-    // A page the reader left saves nothing more.
     click('/parquet');
     await page.settle();
     page.unmount();

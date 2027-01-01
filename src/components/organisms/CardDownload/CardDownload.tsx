@@ -23,8 +23,6 @@ const detailRows = (info: CardInfo): DetailRow[] => {
     return rows.filter((row) => row !== null);
 };
 
-// What the file holds, from the card's own info: the rows Search's panel shows
-// under Details.
 const CardDetails = ({ info }: { info: CardInfo }) => (
     <dl className={styles.details}>
         {detailRows(info).map((row) => (
@@ -36,8 +34,6 @@ const CardDetails = ({ info }: { info: CardInfo }) => (
     </dl>
 );
 
-/** The download section for the card `cardRef` names: what the file holds,
- *  with the Details rows when `info` is given, then the download sheet. */
 export const CardRows = ({
     cardRef,
     kind,
@@ -61,17 +57,10 @@ export const CardRows = ({
     );
 };
 
-/**
- * Download Data for one card, laid out as Search's panel: what the file
- * holds, then the download sheet (format, README and citations) over the
- * export route. `details` adds the Details rows. More Info leaves them out,
- * since its own rows above already describe the data. Renders nothing for a
- * card with no revision to export, such as a text card or one saved before
- * cards kept their revision. `shared` addresses the card on the share it is
- * shown on, when a slot of the share draws it: the file then holds the rows
- * the slot serves, from the share's own data route. A card that shows as
- * moved on (`shared.lost`) offers no file, and says why.
- */
+/** Renders nothing for a card with no revision to export, such as a text card or one saved before
+ *  cards kept their revision. `shared` addresses the card on the share it is shown on, so that the
+ *  file has the rows the slot serves. A card that shows as moved on (`shared.lost`) offers no file,
+ *  and says why. */
 const CardDownload = ({
     widget,
     details = false,

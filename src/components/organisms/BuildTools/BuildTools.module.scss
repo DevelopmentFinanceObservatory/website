@@ -3,8 +3,6 @@
 @use "breakpoints" as *;
 
 .section {
-    // Section-scoped button theme.
-
     --color-yellow-800: var(--color-step-text);
     --color-yellow-800-hover: var(--color-popup);
 
@@ -40,8 +38,6 @@
 .box {
     display: flex;
     flex-direction: column;
-
-    // The button is positioned against the box.
     position: relative;
     width: rem(308);
     height: rem(300);
@@ -50,7 +46,6 @@
     border-radius: rem(4);
 }
 
-// Fills the box; the bottom padding keeps the text clear of the button.
 .boxLink {
     display: flex;
     flex: 1;
@@ -60,8 +55,7 @@
     text-decoration: none;
     border-radius: inherit;
 
-    // The link is each box's only tab stop, and the global reset drops the
-    // focus outline.
+    // The link is each box's only tab stop, and the global reset drops the focus outline.
     &:focus-visible {
         outline: 2px solid var(--color-step-text);
         outline-offset: 2px;
@@ -112,7 +106,6 @@
         padding-inline: var(--page-gutter);
     }
 
-    // Sticky only makes sense next to the scrolling columns.
     .headingBlock {
         position: static;
     }

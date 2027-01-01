@@ -1,17 +1,13 @@
 import type { SavedConversation } from './history.ts';
 
-/** A part of a saved conversation a page changed: the session (SESSION), one entry of a reader's
- *  mark (MARKS), or any other field. */
 export type SaveChange = [part: string, entry?: string];
 
-/** A save as the page sends it: the whole document, and which parts of it the page changed. */
 export type ConversationSave = SavedConversation & { changed?: SaveChange[] };
 
-/** The most parts one save names. */
 export const MAX_SAVE_CHANGES = 10_000;
 
-// The fields that describe one state of the harness session. Messages of one session beside the id
-// of another count turns the session never held, so they are written together.
+// Messages of one session beside the id of another count turns the session never held, so these are
+// written together.
 export const SESSION = 'session';
 const SESSION_FIELDS: readonly string[] = [
     'sessionId',
@@ -27,7 +23,6 @@ const SESSION_FIELDS: readonly string[] = [
     'graceTurn',
 ] satisfies (keyof SavedConversation)[];
 
-// The document with the two parts of `withheld` as fields of their own, so each merges by entry.
 const flat = ({ withheld, ...rest }: SavedConversation) => ({
     ...rest,
     withheldTurns: withheld?.turns ?? [],
@@ -42,8 +37,7 @@ const unflat = ({
     withheld: turns.length > 0 ? { turns, askedFrom } : undefined,
 });
 
-// The marks on a conversation, whose entries stand alone: a map by card id or address, or a list of
-// cards, share links, card ids or turns.
+// Marks whose entries stand alone, so two pages' changes merge by entry.
 const MARKS: ReadonlySet<string> = new Set([
     'views',
     'ratios',
@@ -62,7 +56,6 @@ const MARKS: ReadonlySet<string> = new Set([
     'withheldFrom',
 ] satisfies (keyof ReturnType<typeof flat>)[]);
 
-// What every save sets.
 const stampOf = ({ id, updatedAt, saveWriter, saveSeq }: SavedConversation) => ({
     id,
     updatedAt,
@@ -70,7 +63,6 @@ const stampOf = ({ id, updatedAt, saveWriter, saveSeq }: SavedConversation) => (
     saveSeq,
 });
 
-/** What `sessionSave` holds once `saved` writes the session part. */
 export const sessionSaveOf = ({
     saveWriter,
     saveSeq,
@@ -80,8 +72,8 @@ export const sessionSaveOf = ({
 const isObject = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null;
 
-// Whether two JSON values are equal. A member that is undefined counts as absent, and the order of
-// members does not count, since Postgres keeps neither.
+// An undefined member counts as absent, and the order of members does not count, since Postgres
+// keeps neither.
 const same = (a: unknown, b: unknown): boolean =>
     a === b ||
     (isObject(a) &&
@@ -99,7 +91,6 @@ const entriesOf = (value: unknown): Map<string, unknown> =>
             : Object.entries(value ?? {}),
     );
 
-/** The parts of `next` that differ from `base`, and those of `also`, each once. */
 export const changesOf = (
     base: SavedConversation,
     next: SavedConversation,
@@ -114,7 +105,6 @@ export const changesOf = (
 
         if (field in stamp || same(held, sent)) return [];
         if (SESSION_FIELDS.includes(field)) return [[SESSION]];
-        // An absent map can mean another thing than an empty one.
         if (!MARKS.has(field) || !isObject(held) || !isObject(sent)) return [[field]];
 
         const [before, after] = [entriesOf(held), entriesOf(sent)];
@@ -128,9 +118,8 @@ export const changesOf = (
 };
 
 /**
- * `stored` with the `changed` parts of `sent`, so what another page saved in the others stays. The
- * session part is written only over the one the page opened (`sent.sessionSave`) or over one the
- * page wrote. Otherwise another page wrote it since, it stays, and `behind` is true.
+ * The session part is written only over the one the page opened or one the page wrote. Otherwise
+ * another page's stays, and `behind` is true.
  */
 export const withChanges = (
     stored: SavedConversation,
@@ -174,7 +163,6 @@ export const withChanges = (
     return { saved: { ...unflat(merged), ...stampOf(sent) }, behind };
 };
 
-/** Whether `changed` is absent or a list of at most MAX_SAVE_CHANGES parts. */
 export const hasChanges = ({ changed }: { changed?: unknown }): boolean =>
     changed === undefined ||
     (Array.isArray(changed) &&

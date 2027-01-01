@@ -6,12 +6,8 @@ import { limitCounter } from '../../../db/schema.ts';
 import { limiterBucket } from './caller.ts';
 
 /**
- * Fixed-window counters in Postgres (table `limit_counter`), shared by every
- * server instance: the per-address limits on /api and /mcp
- * (./rateLimit), the Studio's daily prompt allowances
- * (src/lib/studio/spendPrompt) and the hourly caps on sign-in codes sent
- * (src/lib/auth/codeLimit). Each function takes the database handle
- * first, so `node --test` runs them on a migrated test database.
+ * Fixed-window counters in Postgres (table `limit_counter`), shared by every server instance. Each
+ * function takes the database handle first, so `node --test` runs them on a migrated test database.
  */
 export type CounterDb = Pick<NodePgDatabase, 'execute'>;
 
@@ -19,11 +15,9 @@ export type Verdict = {
     allowed: boolean;
     limit: number;
     remaining: number;
-    // Whole seconds until the window ends.
     reset: number;
 };
 
-/** A successful conditional reservation, tied to the exact counter window it spent. */
 export type Reservation = {
     key: string;
     windowStart: Date;
@@ -33,65 +27,41 @@ export type ReservationVerdict =
     | { admitted: true; receipt: Reservation; limit: number; remaining: number; reset: number }
     | { admitted: false; limit: number; remaining: 0; reset: number };
 
-/** The window of a daily API quota in seconds: a UTC day, epoch-aligned. */
+/** A UTC day, since windows are aligned to the epoch. */
 export const DAY_S = 86_400;
 
 /** Age of `window_start` past which the prune deletes a row whatever its `expires_at`. */
 const PRUNE_AFTER_S = 2 * DAY_S;
 
-/** The counter key of an account's daily API quota, which every key of the account spends. */
+/** Every key of the account spends it. */
 export const accountDailyCounterKey = (accountId: string): string => `apiday:user:${accountId}`;
 
-/** The counter key of one API key's own daily cap. */
 export const keyDailyCounterKey = (keyId: string): string => `apiday:key:${keyId}`;
 
-/** The counter key of the visitor `visitorId`'s anonymous calls on `surface` in a UTC day. */
 export const visitorDailyCounterKey = (surface: string, visitorId: string): string =>
     `anonday:${surface}:visitor:${visitorId}`;
 
-/**
- * The counter key of the address `ip`'s anonymous calls on `surface` with no
- * valid visitor token in a UTC day (limiterBucket names the address).
- */
 export const cookielessDailyCounterKey = (surface: string, ip: string): string =>
     `anonday:${surface}:cookieless:${limiterBucket(ip)}`;
 
-/**
- * The counter key of all the address `ip`'s anonymous calls on `surface` in a
- * UTC day, with a visitor token or without: the address's daily ceiling.
- */
 export const addressDailyCounterKey = (surface: string, ip: string): string =>
     `anonday:${surface}:addr:${limiterBucket(ip)}`;
 
-/**
- * The per-minute counter key of the address `ip`'s calls on `surface`
- * (limiterBucket names the address): every call while visitor limits are
- * off, and 'mcp' and 'pin' always.
- */
+/** Every call while visitor limits are off, and 'mcp' and 'pin' always. */
 export const addressCounterKey = (surface: string, ip: string): string =>
     `${surface}:${limiterBucket(ip)}`;
 
-/** The per-minute counter key of the visitor `visitorId`'s calls on `surface`. */
 export const visitorCounterKey = (surface: string, visitorId: string): string =>
     `${surface}:visitor:${visitorId}`;
 
-/**
- * The per-minute counter key of the address `ip`'s calls on `surface` with
- * no valid visitor token, apart from addressCounterKey's.
- */
+/** Calls with no valid visitor token, apart from `addressCounterKey`'s. */
 export const cookielessCounterKey = (surface: string, ip: string): string =>
     `${surface}:cookieless:${limiterBucket(ip)}`;
 
-/**
- * The per-minute counter key of the address `ip`'s backstop on `surface`:
- * all its anonymous calls, with visitor tokens or without.
- */
 export const backstopCounterKey = (surface: string, ip: string): string =>
     `${surface}:backstop:${limiterBucket(ip)}`;
 
-// The upsert of one hit on a row that exists: a row from an earlier window
-// starts over at 1 in the hit's window, and `expires_at` moves with the
-// window, its length taken from the hit's own row.
+// A row from an earlier window starts over at 1, and `expires_at` moves with the window.
 const countOnConflict = sql`
     count = case
         when ${limitCounter.windowStart} >= excluded.window_start then ${limitCounter.count} + 1
@@ -103,13 +73,9 @@ const countOnConflict = sql`
 `;
 
 /**
- * Count one hit on `key` in the current window of `windowS` seconds, and
- * say whether it is within `limit`. A refused hit counts too. Windows are
- * aligned to the Unix epoch on the database's clock, so every instance
- * agrees where one starts and a day-long window runs from 00:00 UTC. A row
- * left from an earlier window starts over at 1. Concurrent hits on one key
- * queue on the row's lock, so none is lost, and a hit that read the clock
- * just before a boundary leaves the row in the later window.
+ * A refused hit counts too. Windows are aligned to the Unix epoch on the database's clock, so every
+ * instance agrees where one starts. Concurrent hits on one key queue on the row's lock, so none is
+ * lost, and a hit that read the clock just before a boundary leaves the row in the later window.
  */
 export const countHit = async (
     db: CounterDb,
@@ -136,11 +102,7 @@ export const countHit = async (
     return { allowed: count <= limit, limit, remaining: Math.max(0, limit - count), reset };
 };
 
-/**
- * Reserve one hit only if it fits within `limit`. Unlike `countHit`, a
- * refusal does not change the counter. The receipt identifies the exact
- * window that accepted the hit, so a later refund cannot credit a new one.
- */
+/** A refusal does not change the counter. The receipt ties a later refund to the same window. */
 export const reserveHit = async (
     db: CounterDb,
     key: string,
@@ -194,11 +156,9 @@ export const reserveHit = async (
 };
 
 /**
- * The counters one anonymous call spends, by stage: `minute` and `day` are
- * the call's own counts, the visitor's or the address's cookieless one, per
- * window and per UTC day. `backstop` (per window) and `ceiling` (per UTC
- * day) are the address's counts, which every anonymous call at the address
- * shares. A stage left out is not counted.
+ * `minute` and `day` are the call's counts, the visitor's or the address's cookieless one.
+ * `backstop` (per window) and `ceiling` (per UTC day) are shared by every anonymous call at the
+ * address. A stage left out is not counted.
  */
 export type AdmissionStage = 'backstop' | 'ceiling' | 'minute' | 'day';
 
@@ -211,25 +171,18 @@ export type AdmissionPlan = {
     day?: AdmissionCounter;
 };
 
-/**
- * The outcome of admitHit: the stage that refused the call, or null, and
- * each stage's verdict, a gate's read where the call never reached its
- * debit. A counter's verdict is in the shape countHit's is.
- */
+/** `verdicts` has a gate's read where the call never reached its debit. */
 export type Admission = {
     refusedBy: AdmissionStage | null;
     verdicts: Partial<Record<AdmissionStage, Verdict>>;
 };
 
-/** The order admitHit reads, counts and debits a plan's stages in. */
 export const GATE_STAGES = ['backstop', 'ceiling'] as const;
 export const TIER_STAGES = ['minute', 'day'] as const;
 
-/** Whether `stage` counts in a UTC day, else in the per-minute window. */
 export const isDailyStage = (stage: AdmissionStage): boolean =>
     stage === 'ceiling' || stage === 'day';
 
-/** The verdict of a count of `count` hits against `limit`, as countHit gives it. */
 export const countVerdict = (count: number, limit: number, reset: number): Verdict => ({
     allowed: count <= limit,
     limit,
@@ -237,7 +190,6 @@ export const countVerdict = (count: number, limit: number, reset: number): Verdi
     reset,
 });
 
-/** The verdict of a read of `used` hits against `limit`: whether one more fits. */
 export const readVerdict = (used: number, limit: number, reset: number): Verdict => ({
     allowed: used < limit,
     limit,
@@ -257,26 +209,15 @@ type AdmissionRow = {
 };
 
 /**
- * Count one anonymous call on `plan` in one statement, per-minute windows
- * of `minuteS` seconds, and in this order, each step only once the one
- * before admits the call:
+ * Counts one anonymous call in one statement, each step only once the one before admits the call:
+ * read the backstop and ceiling, count the minute, count the day, then debit the backstop and the
+ * ceiling. So calls refused at the gates create no rows, and the address's shared counts are spent
+ * only by calls their own counts admit.
  *
- *   1. read the address's backstop and daily ceiling, an ended window as 0;
- *      either one spent refuses the call, and nothing is written
- *   2. count the call's own per-minute count, a refused hit included
- *   3. count its own daily count, a refused hit included
- *   4. debit the backstop, then the ceiling
- *
- * So calls refused at the gates, such as fresh visitor ids from an address
- * over its budget, create no rows, and the address's shared counts are
- * spent only by calls their own counts admit. Each step selects from the
- * previous one's RETURNING, which fixes the order Postgres runs the writes
- * and locks the rows in: every call at an address takes the backstop row
- * before the ceiling row, so two calls never wait on each other in a cycle.
- * The gate read is the statement's snapshot, so calls in flight at the
- * edge of the budget all pass it. The debits count under the row lock and
- * decide the call: a debit past its limit refuses it, its own counts
- * already spent.
+ * Each step selects from the previous one's RETURNING, which fixes the order Postgres locks the
+ * rows in, so two calls at an address never wait on each other in a cycle. The gate read is the
+ * statement's snapshot, so calls in flight at the edge of the budget all pass it, and the debit
+ * decides under the row lock.
  */
 export const admitHit = async (
     db: CounterDb,
@@ -397,11 +338,7 @@ export const admitHit = async (
     return { refusedBy, verdicts };
 };
 
-/**
- * Give back one hit on `key`, for a call that turned out to cost nothing.
- * Only within the window the hit was counted in, so it runs straight after
- * the call. A row that has since started a new window is left alone.
- */
+/** Run it straight after the call: a row that has since started a new window is left alone. */
 export const refundHit = async (db: CounterDb, key: string, windowS: number): Promise<void> => {
     await db.execute(sql`
         update ${limitCounter}
@@ -412,7 +349,6 @@ export const refundHit = async (db: CounterDb, key: string, windowS: number): Pr
     `);
 };
 
-/** Give back a reservation only in the exact window that accepted it. */
 export const refundReservation = async (db: CounterDb, receipt: Reservation): Promise<void> => {
     await db.execute(sql`
         update ${limitCounter}
@@ -424,15 +360,10 @@ export const refundReservation = async (db: CounterDb, receipt: Reservation): Pr
 };
 
 /**
- * Delete the counters whose window has ended. Nothing reads an ended window:
- * a count and a refund each read the current one.
- *
- * A revision that does not write `expires_at` leaves the column's default,
- * `infinity`, on the rows it inserts, and leaves it unchanged, at or before
- * `window_start`, on a row it rolls into a new window. Neither row's
- * `expires_at` says when its window ends, so the prune deletes it only once
- * its window started two days ago, a test the window_start index serves.
- * A row with a later `expires_at` keeps its window open whatever its age.
+ * A revision that does not write `expires_at` leaves `infinity` on the rows it inserts, and a stale
+ * time at or before `window_start` on a row it rolls into a new window. Neither says when the
+ * window ends, so such a row goes only once its window started two days ago. A row with a later
+ * `expires_at` keeps its window open whatever its age.
  */
 export const pruneCounters = async (db: CounterDb): Promise<void> => {
     await db.execute(

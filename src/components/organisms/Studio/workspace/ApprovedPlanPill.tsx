@@ -7,10 +7,6 @@ import PlanModal from './PlanModal';
 
 import { approvedView, stepCount, type ApprovedPlan } from '@/lib/studio/plan';
 
-/** The approved plan under the answer it produced, one line in the
- *  WidgetChips row shape, with its title and the "Approved plan" mark. The
- *  tooltip holds the step count and what it counted. A click opens the plan
- *  read-only. */
 const ApprovedPlanPill = ({ plan }: { plan: ApprovedPlan }) => {
     const [open, setOpen] = useState(false);
     const view = approvedView(plan);

@@ -9,11 +9,6 @@ import { useOpenFocus } from './useOpenFocus';
 import Button from '@/components/atoms/Button/Button';
 import Modal from '@/components/molecules/Modal/Modal';
 
-/**
- * Rename a card (menu → Edit Title): one field, Reset restores the card's
- * original title, Save Changes commits. Keyed by the parent per opening so
- * the field starts from the current title.
- */
 const EditTitleModal = ({
     open,
     onOpenChange,
@@ -23,12 +18,10 @@ const EditTitleModal = ({
 }: {
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    // The title as shown now (a rename or the widget's own).
     current: string;
-    // The widget's own title — Reset goes back to it.
     original: string;
-    // `opened` is the title the dialog opened on. `reset` is whether `title`
-    // came from Reset, with nothing typed since.
+    // `opened` is the title the dialog opened on. `reset` is whether `title` came from Reset, with
+    // nothing typed since.
     onSubmit: (title: string, from: { opened: string; reset: boolean }) => void;
 }) => {
     const [title, setTitle] = useState(current);
@@ -69,9 +62,8 @@ const EditTitleModal = ({
             <form className={styles.form} onSubmit={submit}>
                 <label className={styles.field}>
                     <span className={styles.label}>Title</span>
-                    {/* A wrapping textarea (long titles stay fully visible,
-                        no horizontal scroll); Enter saves, Shift+Enter is a
-                        newline-free no-op — titles are single-line. */}
+                    {/* A wrapping textarea, so a long title stays fully visible. Titles are
+                        single-line, so Enter saves. */}
                     <textarea
                         ref={field}
                         className={styles.titleArea}

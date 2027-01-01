@@ -2,15 +2,12 @@
 @use "mixins" as *;
 @use "breakpoints" as *;
 
-// The rem(836) content column's insets.
 .section {
     --search-inset: #{rem(30)};
 
     position: relative;
     background-color: var(--color-bg);
 }
-
-// --- Hero contents (the box itself is PageHero) -------------------------------
 
 .title {
     @include font-size(60px, 0.95);
@@ -31,28 +28,23 @@
     letter-spacing: -0.01em;
 }
 
-// The tabs row hugs the box's bottom edge (the box has no bottom padding).
 .tabs {
     align-self: stretch;
     margin-top: auto;
 }
 
-// --- Body -------------------------------------------------------------------
-
-// rem(100) under the hero; the rem(836) column, centred.
 .body {
     max-width: calc(#{rem(836)} + 2 * var(--search-inset));
     padding: rem(100) var(--search-inset) 0;
     margin-inline: auto;
 
-    // A tab / switch scrolls here — flush with the viewport top (the bar
-    // hides on a downward scroll; the body's own padding is the air).
+    // A tab or switch scrolls here, flush with the viewport top: the bar hides on a downward
+    // scroll, and the body's padding gives the space.
     scroll-margin-top: 0;
 }
 
-// The Upcoming / Released pill on the left, the group filters on the right.
-// Top-aligned: when the chips wrap to a second row, the toggle stays level
-// with the first one instead of floating to the middle.
+// Aligned to the top, so that the toggle stays level with the first row of chips when they wrap to
+// a second.
 .controls {
     @include flex(row, space-between, flex-start);
 
@@ -60,12 +52,10 @@
     margin-bottom: rem(40);
 }
 
-// The chips ride the controls row's right end.
 .filters {
     margin-left: auto;
 }
 
-// "Have a request?" — a dark bar: copy left, Submit Request bottom-right.
 .request {
     @include flex(row, space-between, flex-end);
 
@@ -107,8 +97,6 @@
     list-style: none;
 }
 
-// --- Released: the copy button over the timeline, chips under each card ----
-
 .releasedActions {
     @include flex(row, flex-end, center);
 
@@ -125,8 +113,6 @@
     list-style: none;
 }
 
-// The filter chip's look at a smaller size: mono label on the category's
-// colour (--chip).
 .tag {
     @include flex(row, center, center);
     @include font-size(13px, 1);
@@ -155,8 +141,6 @@
         opacity: 1;
     }
 }
-
-// --- Upcoming: hairline-separated stages, the title left, the cards right --
 
 .stage {
     display: grid;
@@ -202,7 +186,6 @@
     white-space: nowrap;
 }
 
-// "↑ 31 Votes" — the house "paper" button (canvas off-white), arrow first.
 .vote {
     @include flex(row, center, center);
     @include font-size(11px, 1);
@@ -237,9 +220,6 @@
     rotate: -90deg;
 }
 
-// --- Release panel ----------------------------------------------------------
-
-// The house drawer, rem(400) wide (the change cards need the room).
 .releasePanel.releasePanel {
     width: rem(400);
 
@@ -282,8 +262,7 @@
 }
 
 @include breakpoint(not-desktop) {
-    // Screen-tall at least, so a switch can always scroll the hero clean
-    // out of view.
+    // Screen-tall at least, so that a switch can always scroll the hero out of view.
     .body {
         min-height: 100svh;
     }
@@ -331,10 +310,6 @@
         @include font-size(13px, 1);
     }
 }
-
-// --- Request form (RequestBox's dialog) -------------------------------------
-// The dialog is the house shell, so this is only the form inside it: the
-// same field treatment the feedback widget uses, at the body's type size.
 
 .requestForm {
     display: flex;

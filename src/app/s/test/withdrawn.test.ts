@@ -180,7 +180,6 @@ test('withdrawal also wins over a redirect candidate and retains fallback on oth
     assert.equal(next(await proxy(request(`/s/${SHARE}?held=1`))), true);
     assert.deepEqual(calls.splice(0), [ALIAS, SHARE_READ]);
     logged.mock.resetCalls();
-    // A refusal that may pass is logged, and the share is still checked.
     alias = () => problemReply(503, 'service_unavailable');
     assert.equal(next(await proxy(request(`/s/${SHARE}`))), true);
     assert.deepEqual(calls.splice(0), [ALIAS, SHARE_READ]);

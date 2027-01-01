@@ -1,7 +1,4 @@
-/**
- * An in-process map of at most `max` values, each held until its own time by the clock `now`.
- * Insertion order is age, so a full map drops its oldest entry, after dropping whatever has expired.
- */
+/** Insertion order is age, so a full map drops what has expired, then its oldest entry. */
 export const boundedCache = <Value>(max: number, now: () => number) => {
     const entries = new Map<string, { value: Value; until: number }>();
 

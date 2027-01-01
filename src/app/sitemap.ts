@@ -9,12 +9,10 @@ import { SITE_ORIGIN } from '@/lib/site';
 import { sitemapPaths } from '@/lib/sitemap';
 import { loadSources } from '@/lib/sources/graph';
 
-// Rendered per request, like the Sources page, so `next build` does not
-// depend on the graph answering. The catalogue read is cached for an hour.
+// Per request, so `next build` does not depend on the graph. The read is cached for an hour.
 export const dynamic = 'force-dynamic';
 
-// A graph failure drops the source pages and keeps the rest: a sitemap with
-// fewer URLs removes nothing from the index, and a 500 serves none.
+// A sitemap with fewer URLs removes nothing from the index, and a 500 serves none.
 const sourceIds = async (): Promise<string[]> => {
     try {
         return (await loadSources()).map((source) => source.id);
@@ -36,8 +34,7 @@ const docsUrls = async (): Promise<string[]> => {
     }
 };
 
-// The API reference's pages, while it is served (apiReferenceServed). No
-// reference built drops them.
+// No reference built drops its pages.
 const apiReferenceUrls = async (): Promise<string[]> => {
     if (!apiReferenceServed(process.env)) {
         return [];

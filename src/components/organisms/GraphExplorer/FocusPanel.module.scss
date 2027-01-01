@@ -37,7 +37,6 @@
     gap: rem(6) rem(12);
     min-width: 0;
 
-    // A dcid wider than the line takes a line of its own, then breaks at the edge.
     > * {
         min-width: 0;
     }

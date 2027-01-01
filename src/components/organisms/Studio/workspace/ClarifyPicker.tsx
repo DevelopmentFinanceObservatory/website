@@ -38,7 +38,6 @@ type ClarifyPickerProps = {
     onSkip: () => void;
 };
 
-// How long a clicked option stays marked before the next question opens.
 const MARK_MS = 180;
 
 const OptionContent = ({ option }: { option: ClarifyOption }) => (
@@ -53,8 +52,6 @@ const OptionContent = ({ option }: { option: ClarifyOption }) => (
     </>
 );
 
-// The free-text answer field with its own Send. `onDraft` reports each
-// edit, so a caller that remounts the field can keep what was typed.
 const TextAnswer = ({
     labelledBy,
     initial,
@@ -64,8 +61,6 @@ const TextAnswer = ({
 }: {
     labelledBy: string;
     initial: string;
-    // Ticked options let Send go with an empty box, and `onSubmit` then
-    // gets an empty string.
     ticked?: boolean;
     onDraft?: (text: string) => void;
     onSubmit: (text: string) => void;
@@ -116,7 +111,6 @@ const TextAnswer = ({
     );
 };
 
-// The rows of a multi-select question, each toggling its own tick box.
 const MultiOptions = ({
     question,
     ticked,
@@ -153,19 +147,15 @@ const MultiOptions = ({
     </div>
 );
 
-// The ticked ids after toggling `id`, in the question's option order.
 const toggled = (question: ClarifyQuestion, ticked: string[], id: string): string[] =>
     question.options
         .map((option) => option.id)
         .filter((optionId) => (optionId === id ? !ticked.includes(id) : ticked.includes(optionId)));
 
-// One question: a click answers the pause at once, and Skip dismisses the
-// whole pause when the frame permits it. It renders only the controls the
-// frame declares. `showText` is derived in clarify.ts, which guarantees at
-// least one control renders even when the frame offers no options and no
-// skip. A unit question shows the unit chips with Send. Its Skip skips the
-// question when the question is skippable, else the whole pause. Either way
-// the harness goes on with the chips' starting unit.
+// One question: a click answers the pause at once, and Skip dismisses the whole pause when the
+// frame permits it. It renders only the controls the frame declares, and clarify.ts makes sure
+// there is at least one. On a unit question Skip skips the question when the question is skippable,
+// else the whole pause. Either way the harness goes on with the chips' starting unit.
 const OneQuestion = ({
     pause,
     question,
@@ -270,7 +260,6 @@ const OneQuestion = ({
     );
 };
 
-// Answered questions on the dot rail; each row reopens its question.
 const Rail = ({
     pause,
     stepper,
@@ -329,7 +318,6 @@ const Rail = ({
     );
 };
 
-// A reopened unit question's chips start on the unit already chosen.
 const reopenedOffer = (offer: UnitOffer, answer: ElicitationAnswer | undefined): UnitOffer =>
     answer?.kind === 'unit'
         ? {
@@ -342,10 +330,6 @@ const reopenedOffer = (offer: UnitOffer, answer: ElicitationAnswer | undefined):
           }
         : offer;
 
-// The open question of a multi-question pause: its options as a radiogroup
-// labelled by the question and the counter, the free-text field and its own
-// Skip, or for a unit question the unit chips with Send and Skip. The option
-// already chosen (on a reopened question) or just clicked is marked.
 const OpenQuestion = ({
     question,
     index,
@@ -371,9 +355,8 @@ const OpenQuestion = ({
 }) => {
     const questionId = useId();
     const countId = useId();
-    // The radiogroup has one Tab stop: the option last focused, else the
-    // chosen one, else the first. Arrow keys move focus (see SeveralQuestions)
-    // and `onFocus` moves the stop with it.
+    // The radiogroup has one Tab stop: the option last focused, else the chosen one, else the
+    // first. Arrow keys move focus and `onFocus` moves the stop with it.
     const [focusedId, setFocusedId] = useState<string | null>(null);
     const [ticked, setTicked] = useState<string[]>(
         answer?.kind === 'options' ? answer.option_ids : [],
@@ -472,11 +455,8 @@ const OpenQuestion = ({
     );
 };
 
-// Several questions, one at a time. A click marks the option, records it
-// and opens the next unanswered question. Answered questions sit on the dot
-// rail. After the last, "Check your answers" lists them all with one Send,
-// the only control that replies. The stepper's rules live in
-// clarifyStepper.ts.
+// Several questions, one at a time. After the last, "Check your answers" lists them all with one
+// Send, the only control that replies. The stepper's rules are in clarifyStepper.ts.
 const SeveralQuestions = ({
     pause,
     onAnswer,
@@ -486,13 +466,11 @@ const SeveralQuestions = ({
 }) => {
     const [stepper, setStepper] = useState(startStepper);
     const [marked, setMarked] = useState<string | null>(null);
-    // Unsent text per question id. The open step remounts on every move, so
-    // its field would lose what was typed. The draft outlives that and goes
-    // when the question's answer is recorded.
+    // Unsent text per question id. The open step remounts on every move, so its field would lose
+    // what was typed. A draft goes when the question's answer is recorded.
     const [drafts, setDrafts] = useState<Record<string, string>>({});
-    // Bumps on every move. It keys the open step, so the step remounts
-    // (replaying its rise and resetting its text field), and it triggers the
-    // focus move.
+    // Bumps on every move. It keys the open step, so the step remounts, and it triggers the focus
+    // move.
     const [moves, setMoves] = useState(0);
     const cardRef = useRef<HTMLDivElement>(null);
     const sendRef = useRef<HTMLElement>(null);
@@ -500,9 +478,6 @@ const SeveralQuestions = ({
 
     useEffect(() => () => window.clearTimeout(markTimer.current), []);
 
-    // After a move, focus lands on the open question's marked option (or its
-    // first), its first unit chip, its text field when it offers no options,
-    // or Send.
     useEffect(() => {
         if (moves === 0) {
             return;
@@ -569,12 +544,12 @@ const SeveralQuestions = ({
         }
     };
 
-    // Keys 1-9 pick an option of the open question, one per press, and the
-    // arrows move focus between its options. Typing in the text field and keys
-    // held with Ctrl, Alt or Cmd (browser and OS shortcuts) are left alone.
+    // Keys 1-9 pick an option of the open question, one per press, and the arrows move focus
+    // between its options. Typing in the text field and keys held with Ctrl, Alt or Cmd (browser
+    // and OS shortcuts) are left alone.
     const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-        // Focus moves after each answer. A held Enter must stop before it
-        // can activate the next question or the check step's Send.
+        // Focus moves after each answer, so a held Enter must stop before it can activate the next
+        // question or the check step's Send.
         if (event.key === 'Enter' && event.repeat) {
             event.preventDefault();
 
@@ -674,9 +649,6 @@ const SeveralQuestions = ({
     );
 };
 
-// A clarify turn replaces the input with a picker card until it's answered
-// or skipped. A pause with one question shows the one-click card, and several
-// questions show the stepper.
 const ClarifyPicker = ({ clarify, onAnswer, onSkip }: ClarifyPickerProps) => {
     const [first] = clarify.questions;
 

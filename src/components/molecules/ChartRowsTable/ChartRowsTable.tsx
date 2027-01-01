@@ -14,8 +14,7 @@ const cellOf = (row: Row, column: TableColumn): string => {
     return (column === 'unit' ? shownUnit(row.unit, row.value) : row[column]) ?? '';
 };
 
-/** "Showing 250 of 2,000 rows, 2016–2023.", and "Showing none of 2,000
- *  rows." for a table the page has no rows left for. */
+/** "Showing 250 of 2,000 rows, 2016–2023.", or "Showing none of 2,000 rows." */
 export const shownRowsNote = ({
     rows,
     totalRows,
@@ -25,10 +24,7 @@ export const shownRowsNote = ({
         ? `Showing ${count(rows.length)} of ${count(totalRows)} rows, ${formatWindow(shownWindow)}.`
         : `Showing none of ${count(totalRows)} rows.`;
 
-/** The rows a chart's table shows, one per series and period, as server
- *  HTML, under `caption` and the values every row shares
- *  (`tableColumnsOf`). Every row is in the HTML; the frame scrolls past a
- *  set height under a header that stays put. */
+/** Every row is in the server HTML, and the frame scrolls past a set height. */
 export const ChartRowsTable = ({
     caption,
     table,
@@ -46,8 +42,7 @@ export const ChartRowsTable = ({
     };
 
     return (
-        // The frame scrolls, so it takes focus for a keyboard reader to
-        // scroll it.
+        // The frame scrolls, so it takes focus for a keyboard reader to scroll it.
         <div className={styles.frame} role="region" aria-label={caption} tabIndex={0}>
             <table className={styles.table}>
                 <caption>

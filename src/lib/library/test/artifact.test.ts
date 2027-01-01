@@ -104,7 +104,6 @@ test('the filters offer what the artifacts carry, with counts', () => {
         ['live'],
     );
 
-    // A stale link's picks are listed last, by name, with a count of 0.
     const stale = filterOptions([ethiopia], {
         types: ['chart', 'key_number', 'bogus'],
         topics: ['Gone'],

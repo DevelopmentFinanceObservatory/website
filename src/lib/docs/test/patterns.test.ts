@@ -1,9 +1,3 @@
-/**
- * The Build tab's patterns over the fixture corpus plus a
- * `build/patterns` folder: the pattern list with each pattern's building
- * blocks, the twins and llms.txt, and the corpus schema's refusal of
- * `blocks` that is not a list of paths.
- */
 import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,8 +10,6 @@ const FIXTURE = path.join(import.meta.dirname, 'fixtures/corpus');
 
 const page = (front: string, body = 'Body.\n') => `---\n${front}---\n\n${body}`;
 
-/** The fixture corpus in a temporary directory, with `files` written over it
- *  and `patterns` added to the `build` folder's nav. */
 const corpusWith = (files: Record<string, string>): string => {
     const dir = mkdtempSync(path.join(tmpdir(), 'docs-patterns-'));
 
@@ -66,7 +58,6 @@ test('patterns list by title with their building blocks by page title', () => {
         patterns(corpus).map(({ url, draft, blocks }) => ({ url, draft, blocks })),
         [
             { url: '/docs/build/patterns/saved', draft: false, blocks: [] },
-            // A block naming no page drops out, and a repeated one shows once.
             {
                 url: '/docs/build/patterns/live',
                 draft: true,

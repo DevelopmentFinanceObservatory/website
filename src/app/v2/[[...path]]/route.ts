@@ -2,7 +2,6 @@ import type { NextRequest } from 'next/server';
 
 import { forwardV2 } from '@/lib/proxy/v2';
 
-// dfo-apis's /v2 routes under the site's own /v2/* (src/lib/proxy/v2).
 const proxy = (req: NextRequest, { params }: { params: Promise<{ path?: string[] }> }) =>
     params.then(({ path }) => forwardV2(req, path ?? []));
 

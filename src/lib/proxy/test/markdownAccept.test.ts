@@ -1,7 +1,3 @@
-/**
- * Which `Accept` headers select a docs page's Markdown twin, and which paths
- * have one.
- */
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -42,10 +38,8 @@ test('markdownTwinPath maps docs pages and leaves other paths alone', () => {
         ['/docs', '/docs.md'],
         ['/docs/build/keys-and-limits', '/docs/build/keys-and-limits.md'],
         ['/docs/build/keys-and-limits.md', null],
-        // The site's own route, outside the corpus, has no twin.
         ['/docs/status', null],
         ['/docs/statuses', '/docs/statuses.md'],
-        // Corpus pages beside the feed route keep their twins; the feed has none.
         ['/docs/tech-blog', '/docs/tech-blog.md'],
         ['/docs/tech-blog/two-ids-for-every-number', '/docs/tech-blog/two-ids-for-every-number.md'],
         ['/docs/tech-blog/rss.xml', null],
@@ -62,9 +56,8 @@ test('markdownTwinPath maps docs pages and leaves other paths alone', () => {
     }
 });
 
-// The directories under `dir` that hold a page or route, outside dynamic
-// segments, as URL paths under `prefix`. A directory that holds neither only
-// groups the routes below it.
+// A directory with no page or route only groups the routes below it, and dynamic segments are left
+// out.
 const routesUnder = (dir: string, prefix: string): string[] =>
     readdirSync(dir, { withFileTypes: true })
         .filter((entry) => entry.isDirectory() && !entry.name.startsWith('['))

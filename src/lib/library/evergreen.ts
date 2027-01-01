@@ -35,26 +35,20 @@ import { PERIOD_DEADLINE_MS, type PeriodsFound } from './periods';
 export { MODEL, T_HIGH, T_KIND, T_LOW } from './evergreenRule';
 
 /*
- * The evergreen check the publish and edit routes run on an artifact's text
- * (./evergreenRule.ts has the rule and the questions). It fails closed. When
- * TypeSafe cannot answer, the route answers 503 `evergreen_check_unavailable`
- * and nothing is stored, since a publish that skipped the check would show
- * the stale text the check exists to stop. Publishing stays closed until
- * TypeSafe answers again. Pages and other routes never call TypeSafe, so a
- * missing key or an outage touches only these two routes. No line logged
- * here carries the text.
- * TypeSafe's own errors echo their input, so neither their message nor the
- * SDK's logger is used.
+ * The evergreen check the publish and edit routes run on an artifact's text. It fails closed: when
+ * TypeSafe cannot answer, nothing is stored, since a publish that skipped the check would show the
+ * stale text the check exists to stop.
+ *
+ * No line logged here has the text. TypeSafe's errors echo their input, so neither their message
+ * nor the SDK's logger is used.
  */
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
 /**
- * The client's settings. Each attempt is capped at 5 s and the model is
- * pinned. A 429, a 5xx or a dropped connection gets one retry after the
- * SDK's backoff of under a second, whatever Retry-After the answer asks for,
- * and a timeout gets none. The SDK's logger is off, since its lines can
- * carry the request.
+ * A 429, a 5xx or a dropped connection gets one retry after the SDK's backoff of under a second,
+ * whatever Retry-After the answer asks for, and a timeout gets none. The SDK's logger is off, since
+ * its lines can contain the request.
  */
 export const CLIENT_CONFIG = {
     defaultModel: MODEL,
@@ -67,8 +61,7 @@ export { CHECK_DEADLINE_MS, MAX_CANDIDATES, REQUEST_CONCURRENCY } from './evergr
 
 let shared: TypeSafeClient | undefined;
 
-// The client for TYPESAFE_API_KEY, made at the first check that has a key.
-// Without one the check is unavailable, logged as `missing_key`.
+// Made at the first check that has a key. Without one the check is unavailable.
 const sharedClient = (): TypeSafeClient => {
     const apiKey = process.env.TYPESAFE_API_KEY?.trim();
 
@@ -79,14 +72,12 @@ const sharedClient = (): TypeSafeClient => {
     return (shared ??= new TypeSafeClient({ ...CLIENT_CONFIG, apiKey }));
 };
 
-/** What the log lines name the artifact by. That is its id on an edit and
- *  its publish key on a publish, which has no id yet. */
+/** The id on an edit and the publish key on a publish, which has no id yet. */
 export type EvergreenSubject = { artifact: string } | { publishKey: string };
 
 const warn = (message: string, fields: Record<string, unknown>) =>
     console.warn(JSON.stringify({ severity: 'WARNING', message, ...fields }));
 
-// A failure of the check that is not the SDK's own error.
 class CheckFailure extends Error {
     readonly reason: 'unanswered' | 'model' | 'missing_key' | 'timeout';
 
@@ -96,14 +87,11 @@ class CheckFailure extends Error {
     }
 }
 
-// A request TypeSafe refuses for the text it holds, as malformed (400) or
-// too large (413), which a retry would send again unchanged. Every other
-// status means the check could not run.
+// These refuse the text itself. Every other status means the check could not run.
 const refusedRequest = (error: unknown): error is APIError =>
     error instanceof APIError && (error.status === 400 || error.status === 413);
 
-// Why the check could not run, as a word for the log line. The SDK's error
-// messages can carry the request, so only its classes are named.
+// Only the SDK's error classes are named, since its messages can contain the request.
 const causeOf = (error: unknown): string => {
     if (error instanceof CheckFailure) {
         return error.reason;
@@ -117,15 +105,10 @@ const causeOf = (error: unknown): string => {
         return 'connection';
     }
 
-    // Otherwise a missing key or a request the SDK refused to send.
     return error instanceof APIError ? 'http' : 'client';
 };
 
-/**
- * The answer when TypeSafe gave none. A request TypeSafe refused for its
- * content is 502 `evergreen_check_refused`, which a retry would not mend,
- * and anything else is 503 `evergreen_check_unavailable` with Retry-After.
- */
+/** 502 when TypeSafe refused the text, which a retry would not mend, else 503 with Retry-After. */
 const unavailable = (error: unknown, subject: EvergreenSubject): Response => {
     const refused = refusedRequest(error);
 
@@ -156,7 +139,6 @@ const unavailable = (error: unknown, subject: EvergreenSubject): Response => {
           });
 };
 
-// Asks about one sentence, and answers what TypeSafe said.
 const judge = async (client: TypeSafeClient, candidate: Candidate, signal: AbortSignal) => {
     const { model, answers } = await client.systemOne(
         { ...evergreenRequest(candidate), model: MODEL },
@@ -170,15 +152,10 @@ const judge = async (client: TypeSafeClient, candidate: Candidate, signal: Abort
     return answers;
 };
 
-/** What the modes of the data cards the artifact shows come to
- *  (./periods.ts), asked only when some checked sentence names a year
- *  (`namesYear`). It ends when `signal` does. */
+/** Asked only when some checked sentence names a year (`namesYear`). */
 export type PeriodLookup = (signal: AbortSignal) => Promise<PeriodsFound>;
 
-// Whether every data card is known to be fixed. A card whose periods are not
-// known to be fixed may roll, so a failed lookup, one past its deadline, or
-// one that found no mode counts as rolling, and is logged by its
-// machine-readable cause alone.
+// A card not known to be fixed may roll, so a failed or late lookup counts as rolling.
 const periodsFixed = async (
     lookup: PeriodLookup,
     deadline: number,
@@ -213,9 +190,6 @@ const periodsFixed = async (
     }
 };
 
-/** How `evergreenCheck` runs: the artifact's `mode`, the TypeSafe client,
- *  the whole check's deadline in milliseconds, and the live artifact's
- *  `periods` lookup. */
 export type CheckOptions = {
     mode?: 'live' | 'snapshot';
     client?: () => TypeSafeClient;
@@ -223,10 +197,9 @@ export type CheckOptions = {
     periods?: PeriodLookup;
 };
 
-// Runs `work` on every candidate, `REQUEST_CONCURRENCY` at a time, in order.
-// The first failure cancels the rest and is thrown. When `deadline` passes
-// first, the check fails as a timeout, even where a request that ignored
-// the cancellation still answered.
+// `REQUEST_CONCURRENCY` at a time. The first failure cancels the rest and is thrown. When
+// `deadline` passes first, the check fails as a timeout, even where a request that ignored the
+// cancellation still answered.
 const everyCandidate = async <TResult>(
     candidates: readonly Candidate[],
     work: (candidate: Candidate, signal: AbortSignal) => Promise<TResult>,
@@ -258,7 +231,6 @@ const everyCandidate = async <TResult>(
     );
     const rejected = runs.flatMap((run) => (run.status === 'rejected' ? [run.reason] : []));
 
-    // The failure that cancelled the rest, else the deadline's cancellation.
     if (rejected.length > 0) {
         throw rejected.find((reason) => !(reason instanceof APIUserAbortError)) ?? rejected[0];
     }
@@ -270,41 +242,24 @@ const everyCandidate = async <TResult>(
     return results;
 };
 
-/** A sentence that passed with a warning, as the routes return it. */
 export type EvergreenNotice = Omit<EvergreenWarning, 'noul'>;
 
-/** The check's result. `refusal` is the answer to send; `warnings` go out
- *  with the route's own answer. */
 export type EvergreenCheck = { refusal: Response } | { warnings: EvergreenNotice[] };
 
 const notices = (warnings: readonly EvergreenWarning[]): EvergreenNotice[] =>
     warnings.map(({ pointer, start, end, quote, kind }) => ({ pointer, start, end, quote, kind }));
 
 /**
- * Checks `text` against the evergreen rule, one request per sentence, up to
- * `REQUEST_CONCURRENCY` at once. When nothing is refused the result is the
- * warnings, one per sentence `decide` passed with a warning, and none when
- * there is no text to check or the artifact is a snapshot, whose text is not
- * checked. Otherwise it is the refusal to send. That is 400
- * `evergreen_too_long` at the field that takes the text past
- * `MAX_CANDIDATES` sentences, with `limit`, before any call. It is 400
- * `not_evergreen` with one entry in `errors` per refused sentence, `pointer`
- * naming the first one's field and the `warnings`, or 503
- * `evergreen_check_unavailable` with Retry-After when TypeSafe cannot answer
- * (no key, a timeout, a 5xx, a 4xx other than 400 or 413, an unanswered
- * question or another model), or 502 `evergreen_check_refused` when TypeSafe
- * refuses the text with a 400 or a 413. The whole check stops after
- * `deadline`. When a sentence in any field names a year and `periods` says
- * every data card is fixed, the year rules spare the title and headings, and
- * a sentence passes unless its `value`, `ranking` or `change` Noul names a
- * claim (`decide`). The lookup starts once
- * there is a client and runs beside the requests, for at most
- * `PERIOD_DEADLINE_MS`. A failure, or a card whose mode it cannot name,
- * counts as rolling and is logged as `library_period_mode_unknown` with its
- * `cause`. `subject` names the
- * artifact in the log lines. `library_evergreen_not_evergreen` logs each
- * refused sentence and `library_evergreen_doubt` each warned one, with its
- * field, offsets, kind and all five Nouls, and without its text.
+ * Checks `text` one request per sentence. A snapshot's text is not checked. The refusal is one of:
+ * - 400 `evergreen_too_long`, before any call, at the field that takes the text past
+ *   `MAX_CANDIDATES`.
+ * - 400 `not_evergreen`, with one entry in `errors` per refused sentence, and the `warnings`.
+ * - 503 `evergreen_check_unavailable`, when TypeSafe cannot answer, leaves a question unanswered or
+ *   answers with another model.
+ * - 502 `evergreen_check_refused`, when TypeSafe refuses the text.
+ *
+ * When `periods` says every data card is fixed, the year rules spare the title and headings
+ * (`decide`). A lookup that fails or cannot name a card's mode counts as rolling.
  */
 export const evergreenCheck = async (
     text: EvergreenText,
@@ -346,8 +301,7 @@ export const evergreenCheck = async (
 
     try {
         const typesafe = client();
-        // Started once there is a client, so a check that cannot run reads
-        // no card.
+        // Started once there is a client, so a check that cannot run reads no card.
         const fixedPeriods =
             periods && candidates.some(namesYear)
                 ? periodsFixed(periods, Math.min(PERIOD_DEADLINE_MS, deadline), subject)

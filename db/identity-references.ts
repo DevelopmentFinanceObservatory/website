@@ -10,37 +10,14 @@ import { asRecord } from '../src/lib/asRecord.ts';
 import { userSubject } from '../src/lib/tokens/subject.ts';
 
 /**
- * The website's part of an identity snapshot (db/collect-identity-references.ts):
- * every dataset (`spec_`) and computed frame (`ops_`) id the database stores,
- * as the JSON Lines file dfo-apis' `scripts/identity_assemble.py` joins with
- * the parts of the other two services. dfo-apis defines the format in
- * `src/dfo_apis/maintenance/identity_parts.py`.
+ * The website's part of an identity snapshot. dfo-apis defines the format
+ * (`src/dfo_apis/maintenance/identity_parts.py`) and joins the parts. The run writes nothing to the
+ * database.
  *
- * The run writes nothing to the database, and reads it in one repeatable-read
- * transaction, through cursors of FETCH_ROWS rows. It takes references from
- * SOURCES. In a saved Studio document (`conversation.data`, `share.data`) a
- * reference is:
- *
- * - a `spec_id` member, with the `content_version` beside it: a card's
- *   `frame`, `unitChange` and `cardChanges`, and an answer's chips;
- * - an `id` or `ref` member beside a `content_version`: what a card's
- *   description describes, cites, draws on and read as input;
- * - an id inside any other string or member name that has no whitespace: a
- *   scope choice (`spec_…:sector`), a slot or step name (`source_spec_…`),
- *   and a link (`/api/datasets/spec_…/cv_…`, `/data?spec=spec_…&v=cv_…`),
- *   whose version it takes.
- *
- * An id in a string with whitespace, such as a link in a reply or a message a
- * person typed, makes no reference line. The search below reports it, and its
- * version, where no line names them.
- *
- * The run accounts for every column of the database. Each is read by a
- * source, declared in UNREAD, or of a type that cannot hold an id, and any
- * other stops the run. Every read and unread column is then searched whole
- * for ids and versions, and what no line names goes into the trailer: under
- * `usage_log` from USAGE_LOG, and under `unextracted` and
- * `unextracted_versions` from the rest. The matching runs in the database, so ids, versions and, from
- * `share_ref`, identity documents are all that leave it.
+ * In a saved Studio document an id in a string with whitespace, such as a message a person typed,
+ * makes no reference line. Every column is read by a source, declared in UNREAD, or of a type that
+ * cannot have an id, and any other stops the run. What no line names goes into the trailer. Only
+ * ids, versions and, from `share_ref`, identity documents leave the database.
  */
 
 const ID = '(?:spec_[0-9a-f]{32}|ops_[0-9a-f]{6,64})';
@@ -49,32 +26,25 @@ const SPEC_ID = `^${ID}$`;
 const CONTENT_VERSION = '^(cv_[0-9a-f]{32}|ocv_[0-9a-f]{6,64})$';
 const COLLECTION_ID = '^col_[0-9a-zA-Z_]{1,64}$';
 
-// An id and the version that follows it in a link or a pin, if one does.
 // `","content_version":"` is a pair in JSON packed into a string.
 const PAIR_IN_TEXT = `${ID_IN_TEXT}(?:(?:[/@:,|]|/versions/|[?&](?:v|version|content_version)=|","content_version":")(o?cv_[0-9A-Za-z_-]+))?`;
 
-// A version anywhere in a text, with the id before it where at most 60
-// characters part them and none is a bracket, an id or a version, so the two
-// belong together. An id further off is taken as unknown.
+// A version, with the id before it only where at most 60 characters part them and none is a
+// bracket, an id or a version, so the two belong together.
 const VERSION_IN_TEXT = `(?:${ID_IN_TEXT}(?:(?!spec_|ops_|o?cv_)[^][{}]){1,60})?(o?cv_[0-9a-f]{6,64})(?![0-9a-f])`;
 
-/** The rows one `FETCH` reads. A saved conversation can run to megabytes. */
 const FETCH_ROWS = 50;
 
-/** How long one statement may run. */
 const STATEMENT_TIMEOUT = '300s';
 
 export type SourceName = 'share_ref' | 'conversation.data' | 'share.data';
 
-/** A check stopped the run. The message holds table and column names, codes
- *  and counts alone, so the command prints it. */
+/** The message has table and column names, codes and counts alone, so the command may print it. */
 export class CollectionRefused extends Error {
     override name = 'CollectionRefused';
 }
 
-// One reference as the database returns it: `id` is null when the stored
-// value is no `spec_` or `ops_` id, and `collection` says it is a `col_` id.
-// `dropped` marks a version outside its grammar.
+// `id` is null when the value is no `spec_` or `ops_` id. `dropped` marks a malformed version.
 type Found = {
     id: string | null;
     collection: boolean;
@@ -85,9 +55,7 @@ type Found = {
 
 type Source = {
     columns: readonly string[];
-    /** One row per stored row, its `refs` a JSON array of Found. */
     rows: string;
-    /** Rows whose `n` add up to the references, counted by another route. */
     count: string;
 };
 
@@ -98,11 +66,9 @@ const found = (id: string, version: string, extra = ''): string =>
         'version', CASE WHEN ${version} ~ '${CONTENT_VERSION}' THEN ${version} END,
         'dropped', ${version} !~ '${CONTENT_VERSION}'${extra})`;
 
-// The objects and arrays of a document `t.data` with a member that can be a
-// reference. Reading the members of the others, such as a chart's points,
-// would hold many times the document's size in memory, and so would the test of
-// every member's name, so a document gets that one only when its text shows an
-// id inside a name.
+// Reads only the objects that can have a reference, since reading every member, such as a chart's
+// points, takes many times the document's size in memory. Names are tested only when the text shows
+// an id inside one.
 const holders = (named: string): string => `'strict $.** ? (
     @.type() == "object" && (exists(@.spec_id) || exists(@.content_version)
         || exists(@.* ? (@ like_regex "spec_|ops_"))${named})
@@ -111,10 +77,8 @@ const HOLDERS = `CASE WHEN t.data::text ~ '${ID}(?:[^"\\\\]|\\\\.)*":'
     THEN ${holders(' || exists(@.keyvalue() ? (@.key like_regex "spec_|ops_"))')}
     ELSE ${holders('')} END::jsonpath`;
 
-// The references of a saved document, by a walk over the members of its
-// holders. `stated` is a member that holds an id by its name.
-// `jsonb_path_query` lists the members because `jsonb_each` keeps memory for
-// each object it is called on until the statement ends.
+// `jsonb_path_query` lists the members because `jsonb_each` keeps memory for each object it is
+// called on until the statement ends.
 const documentRows = (table: string): string => `
     SELECT (
         SELECT jsonb_agg(${found('r.id', 'r.version')})
@@ -146,9 +110,7 @@ const documentRows = (table: string): string => `
     ) AS refs
     FROM ${table} t`;
 
-// The same references counted in the document's text: the ids in its strings
-// that have no whitespace, less those in the members that state an id by
-// their name, plus one for each of those members.
+// The same references counted from the document's text, as a check on the rows.
 const documentCount = (table: string): string => `
     SELECT (
         SELECT coalesce(sum(regexp_count(s.word, '${ID_IN_TEXT}')), 0)
@@ -265,25 +227,19 @@ const UNREAD_COLUMNS: readonly (readonly [table: string, columns: string, reason
     ['webmail_domain', 'domain', 'a public list of email domains'],
 ];
 
-/** Why no reference is taken from each of these columns of schema `public`.
- *  Each is still searched for ids. A migration that adds a column stops the
- *  run until the column is declared here or read by a source. */
+/** Why each column gives no reference. A new column stops the run until declared or read. */
 export const UNREAD: ReadonlyMap<string, string> = new Map(
     UNREAD_COLUMNS.flatMap(([table, columns, reason]) =>
         columns.split(' ').map((column) => [`public.${table}.${column}`, reason] as const),
     ),
 );
 
-/** The column of usage records, whose ids open nothing. Its unnamed ids and
- *  versions are reported apart, under its name in the part. */
+/** Ids in usage records open nothing, so the unnamed ones are reported apart. */
 const USAGE_LOG = { column: 'public.event.props', name: 'event.props' } as const;
 
-/** The one column the runtime role may lack a grant on: migration 0000 grants
- *  it the tables created after it, and drizzle creates this one first. */
+/** Drizzle creates it before migration 0000 grants the runtime role later tables. */
 const UNGRANTED = 'public.__drizzle_migrations.hash';
 
-// The types whose values cannot hold an id, as `format_type(type, NULL)`
-// prints them. An array is as its element.
 const IDLESS_TYPES = new Set([
     'bigint',
     'boolean',
@@ -330,11 +286,9 @@ export type Trailer = {
     text_ids: Record<string, TextIds>;
     /** Each version no line names, as `<id>@<version>` where its id is known. */
     unextracted_versions: string[];
-    /** The columns each of `unextracted_versions` was found in. */
     version_columns: Record<string, string[]>;
     usage_log: Record<typeof USAGE_LOG.name, UsageLog>;
-    /** The ids of the `share_ref` identities left out for not reading as one
-     *  (`identityDocument`). */
+    /** The ids of the `share_ref` identities that `identityDocument` left out. */
     definitions_withheld: string[];
     read_at: { website: [string, string] };
 };
@@ -347,8 +301,7 @@ const bump = (counts: Partial<Record<SourceName, number>>, source: SourceName): 
     counts[source] = (counts[source] ?? 0) + 1;
 };
 
-// A name in an identity is a graph id or a code, neither of which has
-// whitespace or an `@`, so a sentence or an address is not one.
+// A graph id or a code has no whitespace or `@`, so a sentence or an address is refused.
 const name = z
     .string()
     .max(1024)
@@ -412,17 +365,14 @@ const identitySchema = z.strictObject({
     }),
 });
 
-/** A stored identity as a line may carry it: a version 1 identity document,
- *  or null. The browser sent it, and the share route checked only that it is
- *  an object, so one with any other member, or a value that could be a
- *  person's words, is left out. */
+/** The browser sent it, so an identity with an unknown member or free text is left out. */
 export const identityDocument = (value: unknown): Record<string, unknown> | null => {
     const identity = asRecord(value);
 
     return identity && identitySchema.safeParse(identity).success ? identity : null;
 };
 
-// The rows of `sql`, FETCH_ROWS a statement.
+// Reads through a cursor, FETCH_ROWS rows a statement.
 async function* rowsOf<Row extends object>(client: PoolClient, sql: string): AsyncGenerator<Row> {
     await client.query(`DECLARE identity_rows NO SCROLL CURSOR FOR ${sql}`);
 
@@ -445,9 +395,7 @@ const refuseAny = (problem: string, names: string[]): void => {
     }
 };
 
-// How each column of the database is treated, by table. Refuses a table
-// outside `public`, a column that is not declared and whose type can hold an
-// id, a source's column the database lacks, and a column the role cannot read.
+// Refuses a column that is undeclared and can have an id, is missing, or cannot be read.
 const treatColumns = async (client: PoolClient): Promise<Map<string, Map<string, Treatment>>> => {
     const readers = new Map<string, SourceName[]>();
 
@@ -518,8 +466,7 @@ const treatColumns = async (client: PoolClient): Promise<Map<string, Map<string,
     return tables;
 };
 
-// The ids and the versions in the text of each of `columns`, repeats
-// included, as `i0`, `v0`, `i1`, `v1`…
+// Selects `i0`, `v0`, `i1`, `v1`…, repeats included.
 const searchSql = (table: string, columns: string[]): string =>
     `SELECT ${columns
         .map((name, index) => {
@@ -532,10 +479,8 @@ const searchSql = (table: string, columns: string[]): string =>
         .join(', ')} FROM ${table.split('.').map(quoted).join('.')} t`;
 
 /**
- * Reads every reference in one snapshot of the database, passes each line of
- * the part to `write`, the header first and the trailer last, and resolves
- * what it found. Throws a CollectionRefused, with no trailer written, when a
- * column is not accounted for or a source's count differs from its rows.
+ * Throws a CollectionRefused, with no trailer written, when a column is not accounted for or a
+ * source's count differs from its rows.
  */
 export const collectPart = async (
     pool: Pool,
@@ -582,7 +527,6 @@ const collectIn = async (
     const written: Trailer['counts'] = { ...counts };
     const collections: Trailer['collections'] = {};
     const otherIds: Trailer['other_ids'] = {};
-    // Each id, each version and each `<id>@<version>` a line holds.
     const named = new Set<string>();
     const withheld = new Set<string>();
 
@@ -723,10 +667,8 @@ const UPLOAD_TIMEOUT_MS = 10 * 60_000;
 
 export type Fetch = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
-/** Where a part goes: a new local file, or a new object in a bucket. */
 export type Target = { file: string } | { bucket: string; object: string };
 
-/** The target `out` names, or null for a `gs://` URI without an object. */
 export const targetOf = (out: string): Target | null => {
     if (!out.startsWith('gs://')) {
         return out.trim() === '' ? null : { file: path.resolve(out) };
@@ -737,9 +679,7 @@ export const targetOf = (out: string): Target | null => {
     return bucket && object ? { bucket, object } : null;
 };
 
-// Copies the finished part to a new object as the runtime service account,
-// whose token the metadata server gives. `ifGenerationMatch=0` makes Cloud
-// Storage refuse a name that is taken.
+// `ifGenerationMatch=0` makes Cloud Storage refuse a name that is taken.
 const upload = async (
     file: string,
     { bucket, object }: { bucket: string; object: string },
@@ -801,10 +741,7 @@ const copyTo = async (scratch: string, file: string): Promise<void> => {
     }
 };
 
-/**
- * Writes with `fill` into a scratch file and then puts that at `target`, so a
- * run that fails leaves nothing there. Refuses a target that exists.
- */
+/** Writes a scratch file first, so a failed run leaves nothing. Refuses an existing target. */
 export const place = async <T>(
     target: Target,
     fetchImpl: Fetch,
@@ -839,7 +776,6 @@ export const place = async <T>(
     }
 };
 
-/** Collects the part and puts it at `target`. */
 export const writePart = (
     pool: Pool,
     { release, target, fetchImpl = fetch }: { release: string; target: Target; fetchImpl?: Fetch },
@@ -848,12 +784,7 @@ export const writePart = (
         collectPart(pool, { release, write: (line) => append(`${line}\n`) }),
     );
 
-/**
- * Writes the owner subject of each share made while signed in, as the JSON
- * object that dfo-apis' `admin map-components --owner-export` reads, and
- * returns how many shares it names. The API stores no owner when it makes a
- * share.
- */
+/** The JSON that dfo-apis' `admin map-components --owner-export` reads. */
 export const writeShareOwners = (
     pool: Pool,
     { target, fetchImpl = fetch }: { target: Target; fetchImpl?: Fetch },
@@ -872,8 +803,7 @@ export const writeShareOwners = (
         return rows.length;
     });
 
-/** The one line a run ends with. A database or file error can quote a stored
- *  value, a role or a path, so its class, code and code lines stand for it. */
+/** An error can quote a stored value, a role or a path, so its class and codes stand for it. */
 export const outcomeLine = (
     outcome: { release: string; trailer: Trailer } | { shares: number } | { error: unknown },
 ): Record<string, unknown> => {

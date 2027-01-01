@@ -1,7 +1,4 @@
-/**
- * `statFace`: a stat card's number, suffix and caption per unit kind, the
- * value scaled by its magnitude before it is compacted.
- */
+/** The value is scaled by its magnitude before it is compacted. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -386,7 +383,6 @@ test('figureText writes a value in its unit, in each form', () => {
         [37_000, 'USDollar', 'cell', '37.0 K'],
         [37_012.254, 'USDollar', 'grouped', '37,012.25'],
         [37_012.2541234, 'USDollar', 'exact', '37,012.2541234'],
-        // The unit's words state the magnitude.
         [441.9, dollars({ magnitude: 'millions' }), 'cell', '441.9'],
         [5.333, 'Percent', 'short', '5.33%'],
         [2, '%', 'short', '2%'],
@@ -398,7 +394,6 @@ test('figureText writes a value in its unit, in each form', () => {
         [0.07, 'RelativeChange', 'exact', '7%'],
         [2.2e-16, 'RelativeChange', 'short', '0%'],
         [0.3 - 0.1 - 0.2, 'Percent', 'grouped', '0%'],
-        // Only zero reads 0.
         [0, 'USDollar', 'short', '0'],
         [0.0042, 'USDollar', 'short', '0.0042'],
         [-0.0042, 'USDollar', 'cell', '-0.0042'],

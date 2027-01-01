@@ -2,10 +2,9 @@ import { setImmediate } from 'node:timers/promises';
 import type { TestContext } from 'node:test';
 
 /**
- * Puts `setTimeout` and `AbortSignal.timeout` on one clock that stands still
- * outside `run`. `run` moves it 100 ms at a time until `pending` settles, and
- * gives its value with the milliseconds that passed. `after` answers `reply`
- * once `ms` have passed on that clock, or fails when `signal` aborts first.
+ * The clock stands still outside `run`, which moves it 100 ms at a time until `pending` settles and
+ * gives its value with the milliseconds that passed. `after` answers `reply` once `ms` have passed,
+ * or fails when `signal` aborts first.
  */
 export const fakeClock = (t: TestContext) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });

@@ -20,11 +20,6 @@ import { createTestDatabase } from './harness.ts';
 
 const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
 
-/**
- * `shareTokens.ts` against the migrated tables as the runtime role: a user
- * reads back the token they put and replaces it, another user neither reads
- * nor overwrites it, and deleting the user deletes their tokens.
- */
 test('share write tokens', async (t) => {
     const database = await createTestDatabase();
     t.after(() => database.teardown());
@@ -51,7 +46,6 @@ test('share write tokens', async (t) => {
     assert.equal(await putShareToken(db, { ...owner, writeToken: 'shw_two' }), true);
     assert.equal(await readShareToken(db, owner), 'shw_two');
 
-    // Putting the token already held changes nothing; a new token restamps the row.
     const createdAt = async () =>
         (
             await database
@@ -88,13 +82,11 @@ test('share write tokens', async (t) => {
     assert.equal(await readShareToken(db, owner), null);
     assert.equal(await putShareToken(db, { ...owner, writeToken: 'shw_two' }), true);
 
-    // A fenced account, or one gone, stores no token.
     await fenceShareTokens(db, 'other');
     assert.equal(
         await putShareToken(db, { ...other, shareId: 'Zz9yXw8v', writeToken: 'shw_x' }),
         false,
     );
-    // A fence older than 15 minutes is one a failed deletion left behind.
     await database
         .runtimePool()
         .query(`update "user" set deleting_at = now() - interval '16 minutes' where id = 'other'`);
@@ -104,7 +96,6 @@ test('share write tokens', async (t) => {
     );
     await deleteShareToken(db, { ...other, shareId: 'Zz9yXw8v' });
 
-    // An attempt lifts only its own fence, and sets afresh only its own.
     const first = await fenceShareTokens(db, 'other');
     const second = await fenceShareTokens(db, 'other');
 

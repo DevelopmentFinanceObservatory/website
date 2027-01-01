@@ -7,11 +7,9 @@ import { INTERRUPT_TEXT_MAX, type InterruptTextCount } from '@/lib/studio/interr
 const LIMIT = INTERRUPT_TEXT_MAX.toLocaleString('en-GB');
 
 /**
- * The count against the harness's limit on an amendment or a free-text
- * answer, shown near the limit and past it. The field points at it with
- * `aria-describedby={id}`. A separate live region says only when the text
- * crosses into "near" or "over", so a screen reader is not read the count on
- * every keystroke.
+ * The count against the harness's limit, shown near the limit and past it. The field points at it
+ * with `aria-describedby={id}`. A separate live region says only when the text crosses into "near"
+ * or "over", so a screen reader is not read the count on every keystroke.
  */
 const CharCount = ({ id, text }: { id: string; text: InterruptTextCount }) => (
     <>

@@ -2,15 +2,10 @@
 import type { Glide } from './board.ts';
 import type { Rect } from './layout.ts';
 
-/** The view move an outline made: the scroll it left, the columns the rows
- *  wrapped at, when it went, and the glide that carried it. */
 type Move = { from: number; cols: number; at: number; glide: Glide };
 
 type Outline = Pick<Rect, 'col' | 'row'> & { mark: number; expected: boolean };
 
-/** Whether a placeholder of the batch `fresh` is drawn by the element that drew
- *  an expected card's outline in `before`, the placeholders last drawn, and
- *  stands at the corner it stood at. */
 export const takesOutline = (fresh: readonly Outline[], before: readonly Outline[]): boolean =>
     before.some(
         (old) =>
@@ -21,29 +16,25 @@ export const takesOutline = (fresh: readonly Outline[], before: readonly Outline
     );
 
 /**
- * What a turn's outlines did to the view, until the turn ends: an expected
- * card's (`expected` while it stands), and the batches that take its place.
- * The scroll the first of them left is the way back, which stands while the
- * view is where they put it. Turn numbers repeat from one conversation to the
- * next, so an outline counts only on the board it stood on: `board` is the
- * saved layout the canvas opened with, a new object for each conversation.
+ * What a turn's outlines did to the view, until the turn ends. The scroll the first of them left is
+ * the way back. Turn numbers repeat between conversations, so `board` (the saved layout the canvas
+ * opened with, a new object for each conversation) says which one an outline belongs to.
  */
 export const createOutlineView = () => {
     let outline: { turn: number; board: unknown; expected: boolean; move: Move | null } | null =
         null;
 
-    // What turn `turn`'s outlines did on `board`.
     const of = (turn: number, board: unknown) =>
         outline?.turn === turn && outline.board === board ? outline : null;
 
     return {
-        /** Turn `turn`'s outline stands and its turn looks for data. */
         stand: (turn: number, board: unknown) => {
             outline = { turn, board, expected: true, move: of(turn, board)?.move ?? null };
         },
-        /** The turn's outline sent the view to itself. One that moved the view
-         *  on from where an earlier one had put it keeps that one's way back,
-         *  unless the reader has used the canvas since (`readerAt`). */
+        /**
+         * One that moved the view on from where an earlier one had put it keeps that one's way
+         * back, unless the reader has used the canvas since (`readerAt`).
+         */
         moved: (move: Move, readerAt: number) => {
             if (!outline) return;
 
@@ -52,7 +43,6 @@ export const createOutlineView = () => {
 
             outline.move = on ? { ...move, from: last.from } : move;
         },
-        /** The reader jumped to a card, so the view is theirs. */
         jumped: () => {
             if (outline?.move) {
                 outline.move = {
@@ -61,9 +51,6 @@ export const createOutlineView = () => {
                 };
             }
         },
-        /** A batch of turn `turn` came. Whether the view went to the expected
-         *  card's outline it replaces, which leaves the view where it is while
-         *  the batch stands at the outline's corner (takesOutline). */
         replaced: (turn: number, board: unknown): boolean => {
             const was = of(turn, board);
             const move = was?.move ?? null;
@@ -72,12 +59,12 @@ export const createOutlineView = () => {
 
             return !!was?.expected && !!move && Math.abs(move.glide.top() - move.from) >= 1;
         },
-        /** Turn `turn` ended or paused. The scroll to go back to, or null
-         *  when a card of the turn landed (`drew`), its outlines moved
-         *  nothing, the reader has used the canvas since (`readerAt`),
-         *  something else has moved the view, or the rows have rewrapped, since
-         *  `from` then shows other cards. A pause on a plan leaves the plan's
-         *  outline standing (`waits`), and the way back with it. */
+        /**
+         * The scroll to go back to, or null when a card of the turn landed (`drew`), its outlines
+         * moved nothing, the reader has used the canvas since (`readerAt`), something else has
+         * moved the view, or the rows have rewrapped, since `from` then shows other cards. A pause
+         * on a plan leaves the plan's outline and the way back standing (`waits`).
+         */
         ended: (
             turn: number,
             board: unknown,

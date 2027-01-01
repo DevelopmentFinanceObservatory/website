@@ -5,8 +5,6 @@ import { readBoundedText } from '../boundedBody.ts';
 
 const CHUNK = 1024;
 
-// An endless chunked body: every pull enqueues one CHUNK of 'x'. Counts the
-// bytes the reader drew from it and whether it was cancelled.
 const endlessBody = () => {
     const seen = { bytes: 0, cancelled: false };
     const body = new ReadableStream<Uint8Array>({
@@ -27,7 +25,6 @@ test('readBoundedText stops a chunked body at the cap and reads no further', asy
 
     assert.equal(await readBoundedText(body, 10 * CHUNK), null);
     assert.ok(seen.cancelled);
-    // The cap, the chunk that crossed it, and at most one chunk queued ahead.
     assert.ok(seen.bytes <= 12 * CHUNK, `read ${seen.bytes} bytes`);
 });
 

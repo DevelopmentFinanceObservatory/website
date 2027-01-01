@@ -10,9 +10,8 @@ import { CONTENT_PAD } from '../layout';
 
 import type { TextWidget } from '@/lib/chat/widgets';
 
-// A user note: title + body, no chrome bar (nothing to source or attribute).
-// Its height follows the content: the card measures its natural (unclipped)
-// height after layout and asks the sheet for that many cells — no resize.
+// A user note, with nothing to source or attribute, so no bottom bar. The card measures its natural
+// height after layout and asks the sheet for that many cells.
 const TextCard = ({
     widget,
     widthCells,
@@ -35,9 +34,8 @@ const TextCard = ({
 
         const edges = cardEdges(getComputedStyle(card), 'vertical');
         const chrome = edges.padding + edges.border;
-        // offsetHeight, NOT getBoundingClientRect (the lift transform
-        // inflates the bounding box). A fifth of a cell of slack absorbs
-        // fluid rounding.
+        // `offsetHeight`, since the lift transform inflates `getBoundingClientRect`. A fifth of a
+        // cell of slack absorbs fluid rounding.
         const need = (inner.offsetHeight + chrome) / cell;
 
         const rows = Math.max(1, Math.ceil(need - 0.2));
@@ -45,8 +43,8 @@ const TextCard = ({
         return contentFit(rows, rows + CONTENT_PAD);
     }, []);
 
-    // Measured on mount and whenever the text, the title or the width changes,
-    // since the board waits for a report at each width it draws the card at.
+    // The width is in the token, since the board waits for a report at each width it draws the card
+    // at.
     useFittedRows({
         cardRef,
         widthCells,
@@ -57,8 +55,8 @@ const TextCard = ({
 
     return (
         <article ref={cardRef} className={styles.card}>
-            {/* data-card-frame: a press in the gaps between head and body moves the card;
-                data-selectable: a mouse press on the body selects its text (cardPress.ts). */}
+            {/* `data-card-frame`: a press in the gaps between head and body moves the card.
+                `data-selectable`: a mouse press on the body selects its text (`cardPress.ts`). */}
             <div ref={innerRef} className={styles.textInner} data-card-frame="">
                 <CardHead {...extras} />
                 <p className={styles.textBody} data-selectable="">

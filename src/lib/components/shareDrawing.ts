@@ -4,8 +4,6 @@ import { COMPONENT_ID } from './paths.ts';
 const positive = (value: string | null): number | undefined =>
     value && /^[1-9][0-9]{0,9}$/.test(value) ? Number(value) : undefined;
 
-/** The item `page` draws in `slot`, or null for a slot that shows none. Throws the fault of an item
- *  that may be drawn on another try. */
 const drawnIn = (page: Component, slot: number): Component | null => {
     const item = page.items[slot - 1];
 
@@ -18,15 +16,11 @@ const drawnIn = (page: Component, slot: number): Component | null => {
     return null;
 };
 
-/** The drawing a link names, and the page it is on. */
 type SharedDrawing = { page: Component; card: Component };
 
 /**
- * The drawing a slot-only link names: the one slot `slot` of the published
- * page `id` shows. A live slot gives its current drawing and a frozen slot the
- * drawing saved in it, so a link published while the page was live keeps
- * answering after the owner freezes the page. Null for a note, an unavailable
- * item and a slot the page does not have.
+ * A frozen slot gives the drawing saved in it, so a link published while the page was live keeps
+ * answering after the owner freezes it.
  */
 export const readSlotDrawing = async (
     backend: ComponentBackend,

@@ -12,8 +12,10 @@ const WORDS: Record<Exclude<MarkState, 'unknown'>, string> = {
     failed: 'Hit an error:',
 };
 
-/** A 12 px status circle, with the status in words for screen readers. An
- *  unknown status keeps the circle's space and says nothing. */
+/**
+ * A status circle, with the status in words for screen readers. An unknown status keeps the
+ * circle's space and says nothing.
+ */
 export const Mark = ({ state }: { state: MarkState }) => (
     <>
         <span className={styles.mark} data-state={state} aria-hidden="true" />

@@ -1,8 +1,8 @@
 /**
- * Runs the docs URL tests against the production build (`pnpm build` first)
- * serving the fixture corpus, on a throwaway database:
+ * Runs the docs URL tests against the production build (`pnpm build` first) with the fixture
+ * corpus, on a throwaway database:
  *
- *   node e2e/docs/local.ts
+ * node e2e/docs/local.ts
  */
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';

@@ -5,8 +5,6 @@ import type { ServiceStatus } from './statusData';
 
 import Icon from '@/components/atoms/Icon/Icon';
 
-// The status chip: a small square (or a check for "Resolved") and the
-// label on the status colour.
 const StatusChip = ({
     status,
     label,

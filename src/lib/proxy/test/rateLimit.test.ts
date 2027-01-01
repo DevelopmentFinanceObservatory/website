@@ -1,8 +1,6 @@
 /**
- * `rateLimit.ts`'s limiter on a migrated database: an address and an account
- * count apart, each against its own limit, on each surface; and a count that
- * fails or is slow does not let a burst through, since the instance counts it
- * in memory. With no env set, the allowances are the documented defaults.
+ * A count that fails or is slow does not let a burst through, since the instance counts it in
+ * memory. With no env set, the allowances are the documented defaults.
  */
 import '../../test/serverModules.ts';
 
@@ -106,14 +104,12 @@ test('limiter: counts an address and an account apart, per surface, at the limit
         );
 
         assert.equal(rows[0].count, 3);
-        // The same key's per-window count is separate.
         assert.equal((await limiter.hitKey('api', 'k1', 2)).remaining, 1);
     });
 
     await t.test(
         'a caller refused on the shared count stays refused when it then fails',
         async () => {
-            // Postgres answers, then stops answering, within one window.
             let down = false;
             const real = drizzle(pool);
             const flaky = {
@@ -132,7 +128,6 @@ test('limiter: counts an address and an account apart, per surface, at the limit
             down = true;
             assert.equal((await limiter.hitKey('api', 'acct:flaky', 1)).allowed, false);
 
-            // A caller with room left goes on from its shared count, not from zero.
             down = false;
             assert.equal((await limiter.hitKey('api', 'acct:room', 3)).remaining, 2);
             down = true;
@@ -163,8 +158,6 @@ test('limiter: counts an address and an account apart, per surface, at the limit
             assert.equal((await limiter.admit(plan('a'))).refusedBy, 'minute');
             assert.equal((await limiter.admit(plan('b'))).refusedBy, null);
 
-            // The in-memory count goes on from the shared counts it saw: the
-            // visitor's own, and the backstop its admitted calls spent.
             down = true;
             assert.equal((await limiter.admit(plan('a'))).refusedBy, 'backstop');
             assert.equal((await limiter.admit(plan('c'))).refusedBy, 'backstop');
@@ -191,7 +184,6 @@ test('limiter: counts an address and an account apart, per surface, at the limit
 
             assert.equal(rows[0].count, 0);
 
-            // With the database down, the count goes on from the refunded one.
             down = true;
             assert.equal((await limiter.hitDaily('apiday:key:refund', 1)).allowed, true);
             assert.equal((await limiter.hitDaily('apiday:key:refund', 1)).allowed, false);
@@ -229,7 +221,6 @@ test('limiter: a count that fails is counted in memory instead of passing, and w
     );
     assert.equal(warned.length, 4);
 
-    // Keyed callers fall back the same way, each account apart.
     assert.equal((await limiter.hitKey('api', 'acct:a', 1)).allowed, true);
     assert.equal((await limiter.hitKey('api', 'acct:a', 1)).allowed, false);
     assert.equal((await limiter.hitKey('api', 'acct:b', 1)).allowed, true);
@@ -282,12 +273,9 @@ test('limiter: a count that times out falls back too', async () => {
 
     assert.equal((await limiter.hitKey('mcp', 'x', 1)).allowed, true);
     assert.equal((await limiter.hitKey('mcp', 'x', 1)).allowed, false);
-    // The daily count falls back on its own one-day window.
     assert.equal((await limiter.hitDaily('x', 1)).allowed, true);
     assert.equal((await limiter.hitDaily('x', 1)).allowed, false);
 
-    // An admission replays its whole order in memory: the daily stages on
-    // the one-day window, so the day the hitDaily calls spent refuses it.
     const admission = await limiter.admit({
         minute: { key: 'mcp:y', limit: 5 },
         day: { key: 'x', limit: 1 },

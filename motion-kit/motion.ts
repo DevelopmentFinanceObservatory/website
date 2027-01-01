@@ -5,31 +5,20 @@ import type { StateClasses } from './stateClasses.ts';
 import { WRAPPER } from './spec.ts';
 
 /**
- * The app's own motion, read as data before the film's stylesheet drops
- * it. The fragment is loaded in Chrome under the stylesheet with its motion
- * kept (`filmCss(…, { keepMotion: true })`), so the cascade, custom
- * properties and the `animation` and `transition` shorthands resolve as the
- * Studio resolves them.
+ * The app's motion, read as data in Chrome before the film's stylesheet drops it, so the cascade,
+ * custom properties and shorthands resolve as the Studio resolves them.
  *
- * - `animations`: every element (and `::before`/`::after`) whose computed
- *   `animation-name` is not `none`, with the animation's timing.
- * - `keyframes`: the declared steps of each keyframes rule those name.
- * - `transitions`: what a state class or attribute toggle changes and how
- *   it eases there. A toggle is a state class a component adds beside one of
- *   the element's classes (stateClasses.ts), or a value the stylesheet names
- *   for an attribute the element carries (`[data-active="true"]`). A toggle
- *   is listed when it changes the computed value of a property the element,
- *   or one inside it, transitions in the state it lands in.
+ * A toggle is a state class a component adds (stateClasses.ts), or a value the stylesheet names for
+ * an attribute. It is listed when it changes the computed value of a property that the element, or
+ * one inside it, transitions in the state it lands in.
  */
 
-/** An element of the fragment: a hook (`v`), `sel` inside a hook, or `sel`
- *  alone from the fragment's root, as the runtime's `q(v, sel)` reads. */
+/** A hook (`v`), `sel` inside a hook, or `sel` alone, as the runtime's `q(v, sel)` reads. */
 export type Target = { v?: string; sel?: string };
 
 export type AnimationEntry = Target & {
     pseudo?: '::before' | '::after';
     name: string;
-    // Seconds.
     duration: number;
     timing: string;
     delay: number;
@@ -48,8 +37,6 @@ export type TransitionTiming = {
 };
 
 export type TransitionEntry = {
-    // `add` or `remove` for a class; `set` gives an attribute the value the
-    // key names.
     toggle: 'add' | 'remove' | 'set';
     on: Target;
     element: Target;
@@ -59,14 +46,10 @@ export type TransitionEntry = {
 export type Motion = {
     keyframes: Record<string, Keyframe[]>;
     animations: AnimationEntry[];
-    // By toggle: `.class` or `[attribute="value"]`.
     transitions: Record<string, TransitionEntry[]>;
 };
 
-// --- stylesheet ---------------------------------------------------------------
-
-/** Each `data-*` or `aria-*` attribute an `[name="value"]` selector
- *  tests, with the values it tests for. */
+/** The values each `data-*` or `aria-*` attribute's selectors test for. */
 export const attributeValues = (css: string): Record<string, string[]> => {
     const values = new Map<string, Set<string>>();
 
@@ -88,8 +71,7 @@ export const attributeValues = (css: string): Record<string, string[]> => {
 
 const OFFSET = /^(from|to|(-?[\d.]+)%)$/;
 
-/** The declared steps of every `@keyframes` rule named in `names`. The last
- *  rule of a name wins, as in the cascade. */
+/** The last rule of a name wins, as in the cascade. */
 export const keyframesOf = (css: string, names: Set<string>): Record<string, Keyframe[]> => {
     const found: Record<string, Keyframe[]> = {};
 
@@ -135,8 +117,6 @@ export const keyframesOf = (css: string, names: Set<string>): Record<string, Key
     return found;
 };
 
-// --- in the browser -----------------------------------------------------------
-
 type PageInput = {
     wrapper: string;
     stateClasses: StateClasses;
@@ -172,7 +152,6 @@ const readPage = ({ wrapper, stateClasses, attributes }: PageInput): PageOutput 
         return { sel: path ? `.${wrapper} ${path}` : `.${wrapper}` };
     };
 
-    // A computed list split at its top-level commas.
     const list = (value: string): string[] => {
         const parts: string[] = [];
         let depth = 0;
@@ -193,7 +172,6 @@ const readPage = ({ wrapper, stateClasses, attributes }: PageInput): PageOutput 
     };
     const seconds = (value: string) =>
         Math.round(parseFloat(value) * (value.endsWith('ms') ? 1 : 1000)) / 1000;
-    // The ith entry of a list the browser repeats to the names' length.
     const nth = (values: string[], index: number) => values[index % values.length]!;
 
     const animations: AnimationEntry[] = [];
@@ -230,7 +208,6 @@ const readPage = ({ wrapper, stateClasses, attributes }: PageInput): PageOutput 
         }
     }
 
-    // The properties `element` transitions in its current state, with how.
     const transitioned = (element: Element): TransitionTiming[] => {
         const style = getComputedStyle(element);
         const properties = list(style.transitionProperty);
@@ -259,8 +236,7 @@ const readPage = ({ wrapper, stateClasses, attributes }: PageInput): PageOutput 
     type Toggle = { key: string; toggle: TransitionEntry['toggle']; on: Element; flip: () => void };
 
     const toggles: Toggle[] = [];
-    // An attribute's values: those the stylesheet tests for and those the
-    // fragment's elements carry, so an active tab can turn inactive too.
+    // With the values the fragment's elements have, so an active tab can turn inactive too.
     const valuesOf = new Map(
         Object.entries(attributes).map(([name, values]) => [name, new Set(values)]),
     );
@@ -307,18 +283,15 @@ const readPage = ({ wrapper, stateClasses, attributes }: PageInput): PageOutput 
         }
     }
 
-    // Values are compared at rest: with every animation and transition off,
-    // so a running entrance or a transition a toggle starts cannot show
-    // its start value. The timings are read with them back on.
+    // With motion off, so a running animation or transition cannot show its start value.
     const still = document.createElement('style');
 
     still.textContent =
         '*, *::before, *::after { animation: none !important; transition: none !important; }';
     document.head.append(still);
 
-    // Computed values from the typed OM: unlike getComputedStyle's resolved
-    // values, a box's size or grid tracks do not change with its layout, so
-    // a toggle that only hides an ancestor changes nothing here.
+    // From the typed OM: unlike getComputedStyle's values, sizes do not change with layout, so a
+    // toggle that only hides an ancestor changes nothing here.
     const at = (element: Element, properties: TransitionTiming[]) => {
         const style = element.computedStyleMap();
 
@@ -362,8 +335,7 @@ const readPage = ({ wrapper, stateClasses, attributes }: PageInput): PageOutput 
     return { animations, transitions, refused };
 };
 
-/** The motion of the fragment loaded in `page` under the stylesheet with
- *  its motion kept, `motionCss`. Throws on a transition it cannot read. */
+/** `motionCss` is the stylesheet with its motion kept. Throws on a transition it cannot read. */
 export const readMotion = async (
     page: Page,
     { motionCss, stateClasses }: { motionCss: string; stateClasses: StateClasses },

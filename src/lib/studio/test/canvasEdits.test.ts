@@ -57,7 +57,6 @@ test('a refused or failed edit is reported and releases the next edit', async ()
             },
         });
 
-        // Each edit says whether the harness answered it with a manifest.
         assert.equal(await edits.enqueue('session', remove), false);
         assert.equal(await edits.enqueue('session', add), true);
         assert.equal(calls, 2);
@@ -142,9 +141,7 @@ test('an edit refused as busy or briefly unavailable is sent again after the wai
     );
     const cases: [string, unknown[], number[], unknown][] = [
         ['busy, then answered', [busy, busy, busy, busy, manifest], [4000, 4000, 4000, 4000], null],
-        // A busy 409 is sent CANVAS_EDIT_BUSY_ATTEMPTS times in all.
         ['busy throughout', [busy, busy, busy, busy, busy], [4000, 4000, 4000, 4000], busy],
-        // Busy answers spend none of the 503 sends.
         [
             'busy, then unavailable',
             [busy, busy, unavailable, unavailable, manifest],
@@ -152,7 +149,6 @@ test('an edit refused as busy or briefly unavailable is sent again after the wai
             null,
         ],
         ['unavailable, then answered', [unavailable, manifest], [1000], null],
-        // A 503 is sent CANVAS_EDIT_ATTEMPTS times in all.
         [
             'unavailable throughout',
             [unavailable, unavailable, unavailable],
@@ -204,9 +200,7 @@ test("a busy edit is sent again while the page's own turn runs, then gets the bu
     //  sends during the turn, the edit lands]
     const cases: [string, number, number, boolean][] = [
         ['a long turn, then answered', 12, 10, true],
-        // The turn ends after 3 sends: 5 more busy sends, then the rollback.
         ['the turn ends, still busy', Infinity, 3, false],
-        // A turn that outlasts CANVAS_EDIT_TURN_WAIT_MS stops holding the edit.
         ['the turn never ends', Infinity, Infinity, false],
     ];
 
@@ -266,7 +260,6 @@ test('leaving the conversation ends the wait of an edit to be sent again', async
         },
         onManifest: () => {},
         onFailure: () => assert.fail('a left conversation hears no failure'),
-        // A wait that ends when aborted, or else when the test wakes it.
         sleep: (_ms, signal) =>
             new Promise((resolve, reject) => {
                 void waking.promise.then(resolve);
@@ -278,7 +271,6 @@ test('leaving the conversation ends the wait of an edit to be sent again', async
     await new Promise((resolve) => setTimeout(resolve, 0));
     edits.reset();
 
-    // The next edit of the same session goes out without waiting on it.
     const next = edits.enqueue('session', add);
 
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -294,27 +286,22 @@ test("a harness card's add or remove shows at once, and a refusal rolls it back"
     const sent = withCardsSent(withCardsSent(new Map(), remove), restore);
 
     assert.deepEqual(shownCanvas(canvas, sent)?.ids, ['cmp_2', 'cmp_3']);
-    // Refused: with nothing in flight the canvas is the manifest's again.
     assert.equal(
         shownCanvas(canvas, withCardsSettled(withCardsSettled(sent, remove), restore)),
         canvas,
     );
-    // A remove then an add of the same card in flight show the add.
     assert.deepEqual(
         shownCanvas(canvas, withCardsSent(withCardsSent(new Map(), remove), add))?.ids,
         ['cmp_1', 'cmp_2'],
     );
-    // Pins are not card edits.
     assert.equal(shownCanvas(canvas, withCardsSent(new Map(), [pinEdit([], 'cmp_1')])), canvas);
 
-    // With no manifest baseline, the edits show on the cards the page shows.
     const pageIds = ['cmp_1', 'cmp_2', 'text_1'];
 
     assert.deepEqual(shownCanvas(null, sent, pageIds)?.ids, ['cmp_2', 'text_1', 'cmp_3']);
     assert.equal(shownCanvas(null, new Map(), pageIds), null);
     assert.equal(shownCanvas(null, sent), null);
 
-    // The session gone: the cards turn local as the user left them.
     const widgets = ['cmp_1', 'cmp_2', 'cmp_3'].map((id) => ({ id }));
 
     assert.deepEqual(sessionLeftCards(shownCanvas(canvas, sent)?.ids ?? null, widgets), {
@@ -347,7 +334,6 @@ test('only a "no block" refusal names cards the harness does not hold', () => {
 
     assert.deepEqual(refusedRemoves(operations, noBlock), ['cmp_1']);
 
-    // Any other failure only rolls the edit back.
     for (const failure of [busy, new Error('offline'), undefined]) {
         assert.deepEqual(refusedRemoves(operations, failure), []);
     }
@@ -355,7 +341,6 @@ test('only a "no block" refusal names cards the harness does not hold', () => {
 
 test('with no manifest baseline, the edits show on the cards the page draws at each render', () => {
     const widgets = [{ id: 'cmp_1' }, { id: 'cmp_2' }];
-    // The page's rule for a canvas: the held cards, or with none every card.
     const visible = (canvas: CanvasBaseline | null) =>
         canvas ? widgets.filter(({ id }) => canvas.ids.includes(id)) : widgets;
     const ids = () => editedCanvasCards(null, withCardsSent(new Map(), remove), visible);
@@ -365,15 +350,12 @@ test('with no manifest baseline, the edits show on the cards the page draws at e
         ['cmp_2'],
     );
 
-    // A running turn draws a card while the remove is in flight.
     widgets.push({ id: 'cmp_3' });
     assert.deepEqual(
         ids().map(({ id }) => id),
         ['cmp_2', 'cmp_3'],
     );
 
-    // With a baseline the manifest decides, and with nothing in flight the
-    // page's own rule does.
     const canvas: CanvasBaseline = { compositionId: 'cps_1', revision: 1, ids: ['cmp_1', 'cmp_3'] };
 
     assert.deepEqual(
@@ -414,16 +396,13 @@ test("a harness card's pin is the manifest's, shown at once and settled by the a
 
     assert.deepEqual(shownPins(canvas, new Map()), ['cmp_a']);
 
-    // Pin b: shown at once while the edit is in flight.
     const pin: MutationOperation[] = [{ op: 'pin', component_id: 'cmp_b' }];
     const sent = withPinsSent(new Map(), pin);
 
     assert.deepEqual(shownPins(canvas, sent), ['cmp_a', 'cmp_b']);
 
-    // The harness refused it: the manifest decides again.
     assert.deepEqual(shownPins(canvas, withPinsSettled(sent, pin)), ['cmp_a']);
 
-    // It accepted it: the answer's manifest holds the pin.
     const answered =
         takeManifest(
             canvas,
@@ -437,7 +416,6 @@ test("a harness card's pin is the manifest's, shown at once and settled by the a
 });
 
 test('a pin on a card a turn removed rolls back, and Add brings it back as the manifest says', () => {
-    // A turn took cmp_b off; the page pinned it before the manifest arrived.
     const canvas = takeManifest(null, pinnedManifest(5, [['cmp_a', false]]))?.baseline ?? null;
     const pin: MutationOperation[] = [{ op: 'pin', component_id: 'cmp_b' }];
     const failed = withPinsSettled(withPinsSent(new Map(), pin), pin);
@@ -464,7 +442,6 @@ test('a failed Remove of a pinned card leaves it pinned, and two edits settle in
         'cmp_a',
     ]);
 
-    // Unpin then pin again: the later edit shows until both have settled.
     const unpin: MutationOperation[] = [{ op: 'unpin', component_id: 'cmp_a' }];
     const pin: MutationOperation[] = [{ op: 'pin', component_id: 'cmp_a' }];
     const both = withPinsSent(withPinsSent(new Map(), unpin), pin);
@@ -482,7 +459,6 @@ test("a canvas without the manifest's pins leaves them to the save, and local pi
     assert.equal(shownPins({ compositionId: null, revision: -1, ids: ['cmp_a'] }, new Map()), null);
     assert.equal(shownPins(null, new Map()), null);
 
-    // The document keeps a local or text card's pin and takes the harness's.
     const harness = (id: string) => id.startsWith('cmp_');
 
     assert.deepEqual(withHarnessPins(['local_1', 'cmp_old', 'text_1'], ['cmp_a'], harness), [

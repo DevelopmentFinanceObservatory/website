@@ -1,24 +1,18 @@
 /**
- * The Library's evergreen rule. An artifact's text says what its data
- * measures and how to read it, and leaves the figures to the data, since the
- * data refreshes after publication and the text does not. Pure, so the
- * publish and edit routes (./evergreen.ts), the fit script
- * (scripts/fit-evergreen.mjs) and the replay tests send and read the same
- * questions.
+ * The Library's evergreen rule. An artifact's text says what its data measures and how to read it,
+ * and leaves the figures to the data, since the data refreshes after publication and the text does
+ * not. Pure, so the routes, the fit script (scripts/fit-evergreen.mjs) and the replay tests send
+ * and read the same questions.
  *
- * Each text field is split into candidate sentences, and each candidate goes
- * to TypeSafe in a request of its own, whose state holds that sentence and
- * its part alone. One Noul asks whether a data refresh could make the
- * sentence false, and decides. Four more ask whether it states a value, a
- * ranking, a change or a period, and the highest of them names the kind of
- * claim a refusal or a warning reports. `decide` reads one request's
- * answers.
+ * Each candidate sentence goes to TypeSafe in a request with that sentence and its part alone. One
+ * Noul asks whether a data refresh could make the sentence false, and decides. Four more ask
+ * whether it states a value, a ranking, a change or a period, and the highest names the kind of
+ * claim reported.
  */
 
 import { createHash } from 'node:crypto';
 
-/** The Jev release the threshold was fitted against. A new release needs a
- *  new fit (scripts/fit-evergreen.mjs) before it replaces this one. */
+/** The thresholds were fitted against this release, so a new one needs a new fit. */
 export const MODEL = 'jev-1.14.0';
 
 /** A sentence whose refresh Noul is at or above this is refused. */
@@ -27,27 +21,17 @@ export const T_HIGH = 0.8;
 /** A sentence between this and `T_HIGH` passes with a warning. */
 export const T_LOW = 0.3;
 
-// The highest kind Noul a refusal also needs. A refresh Noul of at least
-// T_HIGH with no kind Noul this high passes with a warning, since the
-// sentence then names no claim the author could take out.
+// A refusal needs this kind Noul too. Below it, no claim can be named for the author to take out.
 export const T_KIND = 0.5;
 
-/** Requests in flight at once for one text. */
 export const REQUEST_CONCURRENCY = 8;
 
-/** The most a check waits for all its requests, across retries. The
- *  requests still running then are cancelled and the check is
- *  unavailable. */
+/** Across retries. Requests still running then are cancelled and the check is unavailable. */
 export const CHECK_DEADLINE_MS = 12_000;
 
-/** The most sentences one check takes, before any call. At
- *  `REQUEST_CONCURRENCY` in flight that is 20 rounds, which at the 0.29 s
- *  95th-percentile request time recorded by the fit take about 6 s, half of
- *  `CHECK_DEADLINE_MS`. */
+/** About half of `CHECK_DEADLINE_MS` at the 95th-percentile request time the fit recorded. */
 export const MAX_CANDIDATES = 20 * REQUEST_CONCURRENCY;
 
-/** Where text of `candidates` runs past `MAX_CANDIDATES`. That is the field
- *  of the first sentence over the limit, or null within it. */
 export const overBudget = (
     candidates: readonly { field: EvergreenField }[],
 ): { pointer: `/${EvergreenField}` } | null => {
@@ -60,11 +44,8 @@ export const EVERGREEN_FIELDS = ['title', 'description', 'contentTitle', 'conten
 
 export type EvergreenField = (typeof EVERGREEN_FIELDS)[number];
 
-/** The text fields to check, as the routes store them (`readArtifactText`).
- *  A field left out or null is not checked. */
 export type EvergreenText = Partial<Record<EvergreenField, string | null>>;
 
-/** One candidate sentence. `text` is `field`'s value from `start` to `end`. */
 export type Candidate = {
     field: EvergreenField;
     start: number;
@@ -74,8 +55,6 @@ export type Candidate = {
 
 export type ClaimKind = 'figure' | 'ranking' | 'trend' | 'recency';
 
-/** One refused sentence. `pointer` names the field as `readPublish` names
- *  it, and `quote` is the field's own text from `start` to `end`. */
 export type EvergreenRefusal = {
     pointer: `/${EvergreenField}`;
     start: number;
@@ -85,9 +64,7 @@ export type EvergreenRefusal = {
     reason: string;
 };
 
-/** A sentence that passed with a refresh Noul between `T_LOW` and
- *  `T_HIGH`. The routes return it without `noul`, so the author can look at
- *  it, and log it without `quote`. */
+/** The routes return it without `noul`, and log it without `quote`. */
 export type EvergreenWarning = Omit<EvergreenRefusal, 'reason'> & { noul: number };
 
 export const REASONS: Record<ClaimKind, string> = {
@@ -97,20 +74,14 @@ export const REASONS: Record<ClaimKind, string> = {
     recency: 'Ties what the data shows to a period, which a data update moves on.',
 };
 
-/** The reason for a title or section heading that names a year range
- *  (`namesYearRange`). */
 export const YEAR_RANGE_REASON =
     'Names a year range, which the chart outgrows when new data arrive.';
 
-/** The reason for a title or section heading that names the year the data
- *  covers (`namesDataYear`). */
 export const DATA_YEAR_REASON = 'Names the year the data covers, which a data update moves past.';
 
-/** The fix every refusal points to, sent as the problem's `detail`. */
 export const EVERGREEN_FIX =
     'Some text states what the data shows now, which a data update can make false. Say what the chart measures or how to read it, and leave the numbers to the chart.';
 
-// Words a full stop ends without ending the sentence.
 const ABBREVIATIONS = new Set([
     'approx',
     'cf',
@@ -131,9 +102,8 @@ const ABBREVIATIONS = new Set([
     'vs',
 ]);
 
-// Words that open a sentence. A full stop after an initial or a one-letter
-// word ends the sentence when one of them follows ("in the U.S. The bars"),
-// and otherwise does not ("J. Smith", "U.S. Treasury").
+// After an initial, a full stop ends the sentence only before one of these ("in the U.S. The bars",
+// but "U.S. Treasury").
 const OPENERS = new Set([
     'a',
     'all',
@@ -169,28 +139,20 @@ const OPENERS = new Set([
     'while',
 ]);
 
-// A list marker, heading mark or quote mark at the start of a line, which
-// the candidate leaves out. A numbered item has at most two digits, so a
-// line that opens with a year such as "2024. " keeps it.
+// A numbered item has at most two digits, so a line that opens with a year keeps it.
 const LINE_MARKER = /^(?:[-*+•]\s+|\d{1,2}[.)]\s+|#{1,6}\s+|>\s*)+/;
 
-// Sentence-ending punctuation, any closing quotes, brackets or emphasis
-// marks after it, and the space before the next sentence.
+// With any closing quotes, brackets or emphasis marks.
 const SENTENCE_END = /[.!?]+["'”’)\]*_]*\s+/g;
 
-// What the next sentence starts with. That is a capital or a digit, after
-// at most an emphasis mark and an opening quote or bracket.
 const SENTENCE_START = /^(?:\*{1,2}|_{1,2})?["'“‘([]?[\p{Lu}\p{Nd}]/u;
 
 const HAS_LETTER = /\p{L}/u;
 
 const HAS_DIGIT = /\p{Nd}/u;
 
-// U.S., U.K., an initial such as "J." or a one-letter word.
 const INITIALS = /^(?:\p{L}\.)*\p{L}$/u;
 
-// Whether a full stop after `before` leaves the sentence going on into
-// `next`.
 const continuesAfter = (before: string, next: string): boolean => {
     const word = (before.split(/\s/).at(-1) ?? '').replace(/^[("'“‘[*_]+/, '').toLowerCase();
 
@@ -203,12 +165,9 @@ const continuesAfter = (before: string, next: string): boolean => {
     return INITIALS.test(word) && !OPENERS.has(following);
 };
 
-// A list item's marker, and sentence-ending punctuation in its text.
 const LIST_ITEM = /^\s*(?:[-*+•]|\d{1,2}[.)])\s+/;
 const ENDS_SENTENCE = /[.!?]["'”’)\]*_]*(?:\s|$)/;
 
-// How many of `lines` from `from` on are list items with no sentence-ending
-// punctuation, one after another.
 const listRun = (lines: readonly RegExpExecArray[], from: number): number => {
     let count = 0;
 
@@ -226,21 +185,11 @@ const listRun = (lines: readonly RegExpExecArray[], from: number): number => {
 };
 
 /**
- * The sentences of `text` as offsets into it, in order. Each line is split
- * apart, with its list or heading marker left out, then split after a full
- * stop, `!` or `?` that a space and a capital, a digit or an emphasis mark
- * follow. A full stop after an abbreviation does not end a sentence, nor
- * does a decimal point. One after an initial ends it only before a word that
- * opens a sentence (`OPENERS`). A piece with no letter but a digit, such as
- * a year or a figure, stays with a sentence beside it. One that opens a
- * sentence joins the sentence after it, and one that ends a line or fills
- * one joins the sentence before it. A piece with neither is no sentence. A
- * line ending in a colon runs on through the list items after it whose text
- * has no full stop, `!` or `?` (`listRun`).
+ * Offsets into `text`, in order. A piece with a digit but no letter, such as a year, joins a
+ * sentence beside it, and a piece with neither is no sentence. A line ending in a colon runs on
+ * through the list items after it that have no sentence-ending punctuation.
  */
 export const sentenceSpans = (text: string): { start: number; end: number }[] => {
-    // Each piece, and whether it has a letter. A piece with neither a letter
-    // nor a digit is left out.
     const pieces: { start: number; end: number; lettered: boolean }[] = [];
     const push = (start: number, end: number, lineStart: number) => {
         const piece = text.slice(start, end);
@@ -254,8 +203,6 @@ export const sentenceSpans = (text: string): { start: number; end: number }[] =>
         } else if (!HAS_DIGIT.test(trimmed)) {
             return;
         } else if (last && last.start >= lineStart) {
-            // A figure that ends a line, as in "It rose. 25%.", goes with the
-            // sentence before it.
             last.end = span.end;
         } else {
             pieces.push({ ...span, lettered: false });
@@ -285,7 +232,6 @@ export const sentenceSpans = (text: string): { start: number; end: number }[] =>
                 continue;
             }
 
-            // A piece with no letter, such as a year, runs on into the next.
             if (!HAS_LETTER.test(body.slice(start, stop))) {
                 continue;
             }
@@ -296,9 +242,7 @@ export const sentenceSpans = (text: string): { start: number; end: number }[] =>
 
         push(from + start, from + body.length, line.index);
 
-        // A line ending in a colon and the list items after it that are no
-        // sentence of their own make one sentence, since each item says
-        // nothing without the line that introduces it.
+        // Each item says nothing without the line that introduces it, so they make one sentence.
         const items = line[0].trimEnd().endsWith(':') ? listRun(lines, index + 1) : 0;
         const last = pieces.at(-1);
 
@@ -310,9 +254,7 @@ export const sentenceSpans = (text: string): { start: number; end: number }[] =>
         }
     }
 
-    // A line holding only a figure, as in a list of values, goes with the
-    // sentence before it, or the one after it when it comes first. Alone, it
-    // is a sentence of its own.
+    // A line with only a figure goes with the sentence before it, or else the one after it.
     const spans: { start: number; end: number }[] = [];
     let pending: number | null = null;
 
@@ -338,8 +280,6 @@ export const sentenceSpans = (text: string): { start: number; end: number }[] =>
     return spans;
 };
 
-/** Every candidate sentence of `text`, field by field in `EVERGREEN_FIELDS`
- *  order. */
 export const candidatesOf = (text: EvergreenText): Candidate[] =>
     EVERGREEN_FIELDS.flatMap((field) => {
         const value = text[field];
@@ -354,40 +294,24 @@ export const candidatesOf = (text: EvergreenText): Candidate[] =>
             : [];
     });
 
-// The fields the year rules apply to.
 const HEADING_FIELDS: ReadonlySet<EvergreenField> = new Set(['title', 'contentTitle']);
 
-// Two years from 1900 to 2099 joined by "to", "through", a hyphen or a dash,
-// or by "between" and "and".
+// Joined by "to", "through", a hyphen or a dash, or by "between" and "and".
 const YEAR_RANGE =
     /\b(?:19|20)\d{2}\s*(?:-|–|—|to|through)\s*(?:19|20)\d{2}\b|\bbetween\s+(?:19|20)\d{2}\s+and\s+(?:19|20)\d{2}\b/iu;
 
-/** Whether `candidate` is a title or section heading that names a year
- *  range, which `decide` refuses whatever the answers unless every data card
- *  draws fixed periods (`DecideContext.fixedPeriods`). A range in a
- *  description or section text is left to the questions. */
 export const namesYearRange = (candidate: Candidate): boolean =>
     HEADING_FIELDS.has(candidate.field) && YEAR_RANGE.test(candidate.text);
 
-// A year from 1900 to 2099 as the object of "in", "for", "during", "as of" or
-// "at end", or ending the text after a comma, a colon or a dash. A year followed by
-// "prices" or "dollars" is a price base.
+// As the object of a preposition, or ending the text. "2020 prices" is a price base.
 const DATA_YEAR =
     /\b(?:in|for|during|as of|at (?:the )?end(?: of)?)\s+(?:19|20)\d{2}\b(?!\s+(?:constant\s+)?(?:prices|(?:US\s+)?dollars))|[,:\-–—]\s*(?:19|20)\d{2}\s*$/giu;
 
-// Words before a year that make it a base year, a start, a method date or a
-// goal's date, which a data update leaves true.
+// A base year, a start, a method date or a goal's date, which a data update leaves true.
 const NOT_DATA_YEAR =
     /\b(?:since|from|compared with|relative to|before|after|base year|prices|constant\b.*\bprices|(?:target|goal|agenda|deadline)(?:\s+(?:for|of))?)\s*$/iu;
 
-/** Whether `candidate` is a title or section heading that names the year the
- *  data covers, as in "Total ODA in 2023" or "Giving by donor, 2023", which
- *  `decide` refuses whatever the answers unless every data card draws fixed
- *  periods (`DecideContext.fixedPeriods`). A year after "since", "from",
- *  "compared with", "relative to", "before", "after", "base year",
- *  "constant ... prices" or "prices", or after "target", "goal", "agenda"
- *  or "deadline" and an optional "for" or "of", or before "prices" or
- *  "dollars", does not count. */
+/** As in "Total ODA in 2023" or "Giving by donor, 2023". */
 export const namesDataYear = (candidate: Candidate): boolean =>
     HEADING_FIELDS.has(candidate.field) &&
     [...candidate.text.matchAll(DATA_YEAR)].some(
@@ -401,8 +325,7 @@ const PARTS: Record<EvergreenField, string> = {
     content: 'section text',
 };
 
-/** The questions each request asks. `stale` decides; the other four name
- *  the kind of claim. */
+/** `stale` decides. The other four name the kind of claim. */
 export const QUESTION_NAMES = ['value', 'ranking', 'change', 'period', 'stale'] as const;
 
 export type QuestionName = (typeof QUESTION_NAMES)[number];
@@ -416,7 +339,6 @@ const KIND_OF: Record<Exclude<QuestionName, 'stale'>, ClaimKind> = {
 
 type Criterion = { what?: string; not_for?: string; examples: string[] };
 
-/** The body of one TypeSafe request, less its model. */
 export type EvergreenRequest = {
     state: { part: string; sentence: string };
     questions: Record<
@@ -429,9 +351,7 @@ export type EvergreenRequest = {
     >;
 };
 
-// Each example is a sentence of labelled.json, which the fit leaves out of
-// scoring (`EXAMPLE_SENTENCES`), or one written for the criteria that no
-// scored set holds.
+// No example may be in a scored set, so the fit leaves `EXAMPLE_SENTENCES` out of scoring.
 const QUESTIONS: EvergreenRequest['questions'] = {
     value: {
         type: 'noul',
@@ -526,7 +446,7 @@ const QUESTIONS: EvergreenRequest['questions'] = {
     },
 };
 
-/** The sentences the questions' criteria quote, which no scored set holds. */
+/** The sentences the questions' criteria quote, which no scored set may have. */
 export const EXAMPLE_SENTENCES: ReadonlySet<string> = new Set(
     QUESTION_NAMES.flatMap((name) =>
         [QUESTIONS[name].criteria.true, QUESTIONS[name].criteria.false].flatMap((criterion) =>
@@ -535,15 +455,12 @@ export const EXAMPLE_SENTENCES: ReadonlySet<string> = new Set(
     ),
 );
 
-/** The request for one candidate: its sentence and part as the state, and
- *  every question about `sentence`. */
 export const evergreenRequest = (candidate: Candidate): EvergreenRequest => ({
     state: { part: PARTS[candidate.field], sentence: candidate.text },
     questions: QUESTIONS,
 });
 
-/** A digest of `request`, which a recording stores so that a change to the
- *  questions or the request's shape invalidates it. */
+/** Stored in a recording, so a change to the questions or the request invalidates it. */
 export const requestDigest = (request: EvergreenRequest): string =>
     createHash('sha256').update(JSON.stringify(request)).digest('hex');
 
@@ -553,7 +470,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const probability = (value: unknown): number | null =>
     typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1 ? value : null;
 
-/** The Noul of a recorded or returned answer, or null when it is not one. */
 export const noulOf = (answer: unknown): number | null =>
     isRecord(answer) && answer.type === 'noul' ? probability(answer.noul) : null;
 
@@ -562,14 +478,12 @@ const KIND_QUESTIONS = ['value', 'ranking', 'change', 'period'] as const satisfi
     'stale'
 >[];
 
-// The kind questions that name a claim when periods are fixed. A period
-// that a data update leaves as it is cannot go stale.
+// A period that a data update leaves as it is cannot go stale.
 const FIXED_KIND_QUESTIONS = ['value', 'ranking', 'change'] as const satisfies readonly Exclude<
     QuestionName,
     'stale'
 >[];
 
-// The highest Noul among `names`, with the kind it names.
 const topKind = (
     nouls: Record<QuestionName, number>,
     names: readonly Exclude<QuestionName, 'stale'>[],
@@ -579,9 +493,6 @@ const topKind = (
     return { kind: KIND_OF[best], kindNoul: nouls[best] };
 };
 
-/** A request's answers: every Noul by question, the refresh Noul, and the
- *  highest kind Noul with the kind it names. Null when any question has no
- *  Noul answer. */
 export type Score = {
     nouls: Record<QuestionName, number>;
     stale: number;
@@ -609,41 +520,25 @@ export type EvergreenDecision =
     | { outcome: 'passed' }
     | { outcome: 'unanswered' };
 
-/** What refused a sentence: `namesYearRange`, `namesDataYear`, or the
- *  Nouls. */
 export type RefusalRule = 'year_range' | 'data_year' | 'nouls';
 
-/** The thresholds `decide` applies, which the fit sweeps. */
 export type Thresholds = { stale: number; kind: number };
 
-/** What else `decide` knows of the artifact. `fixedPeriods` says every data
- *  card it shows draws periods that a data update leaves as they are, so
- *  `decide` lifts the year rules and reads no `period` Noul. */
+/** `fixedPeriods`: a data update leaves the periods of every card shown as they are. */
 export type DecideContext = { fixedPeriods?: boolean };
 
-// A year from 1900 to 2099, which every year rule's match holds.
+// Every year rule's match contains one, so `namesYear` covers them all.
 const ANY_YEAR = /\b(?:19|20)\d{2}\b/u;
 
-/** Whether `candidate`, in any field, names a year from 1900 to 2099, the
- *  case for which the check looks up `DecideContext.fixedPeriods`. Every
- *  sentence a year rule refuses names one. */
 export const namesYear = (candidate: Candidate): boolean => ANY_YEAR.test(candidate.text);
 
 /**
- * What the answers to `evergreenRequest(candidate)` call for. A title or
- * section heading that names a year range (`namesYearRange`) or the year the
- * data covers (`namesDataYear`) is refused, unless `context.fixedPeriods`
- * holds, when the answers decide it as they decide any sentence. Any
- * other sentence is refused when its refresh Noul is at least
- * `thresholds.stale` and its highest kind Noul at least `thresholds.kind`.
- * It passes with a warning when the refresh Noul is that high but no kind
- * Noul is, or when the refresh Noul is between `T_LOW` and
- * `thresholds.stale`. Under `context.fixedPeriods` the highest kind Noul is
- * that of `value`, `ranking` or `change`, since a fixed period cannot go
- * stale, and a sentence with none of them at `thresholds.kind` passes
- * without a warning, since the period is the only claim Jev sees in it.
- * When any question has no Noul answer, the decision is
- * unanswered, and the caller treats the check as unavailable.
+ * A title or section heading that names a year range or the year the data covers is refused
+ * whatever the answers, unless `context.fixedPeriods`. Any other sentence is refused when its
+ * refresh Noul and its highest kind Noul both reach their thresholds. It passes with a warning when
+ * only the refresh Noul does, or when that lies between `T_LOW` and `thresholds.stale`. When any
+ * question has no Noul answer the decision is unanswered, and the caller must treat the check as
+ * unavailable.
  */
 export const decide = (
     candidate: Candidate,
@@ -657,7 +552,6 @@ export const decide = (
         return { outcome: 'unanswered' };
     }
 
-    // Fixed periods cannot move, so the period Noul names no claim to refuse.
     const score = context.fixedPeriods
         ? { ...scored, ...topKind(scored.nouls, FIXED_KIND_QUESTIONS) }
         : scored;
@@ -691,8 +585,7 @@ export const decide = (
 
     const claims = score.kindNoul >= thresholds.kind;
 
-    // Under fixed periods a sentence that claims no value, ranking or change
-    // has nothing a data update can make false.
+    // Under fixed periods, nothing else in the sentence can become false.
     if (context.fixedPeriods && !claims) {
         return { outcome: 'passed' };
     }
@@ -711,8 +604,6 @@ export const decide = (
         : { outcome: 'passed' };
 };
 
-/** The fields of `next` whose text differs from `stored`'s, which an edit
- *  checks. A field cleared to null has nothing to check and is left out. */
 export const changedText = (stored: EvergreenText, next: EvergreenText): EvergreenText =>
     Object.fromEntries(
         EVERGREEN_FIELDS.flatMap((field) =>

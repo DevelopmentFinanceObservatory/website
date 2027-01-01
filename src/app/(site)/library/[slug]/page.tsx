@@ -19,8 +19,7 @@ type LibraryArtifactPageProps = {
     searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
 
-// The revision of the share's record the artifact's embed found a card moved
-// on under (ArtifactEmbed). The page's cards come from a record no older.
+// The revision at which the embed found a card moved on. The page reads a record no older.
 const seenRevisionOf = async (searchParams: LibraryArtifactPageProps['searchParams']) =>
     shareRevisionOfQuery((await searchParams)?.[SHARE_REVISION_PARAM]);
 
@@ -40,8 +39,7 @@ export const generateMetadata = async ({
         return NOT_FOUND_METADATA;
     }
 
-    // A withdrawn artifact's address answers 200, since Next has no
-    // page-level 410, so it asks search engines to drop it.
+    // Answers 200, since Next has no page-level 410, so search engines are asked to drop it.
     if (found.status === 'withdrawn') {
         return {
             title: 'Withdrawn artifact — DFO',
@@ -65,8 +63,6 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
         notFound();
     }
 
-    // An admin can name, or change, the artifact on show a withdrawn one's
-    // address links to.
     const replacements =
         (await libraryAdmin()) !== null
             ? (await replacementChoices()).filter((choice) => choice.id !== found.artifact.id)
@@ -78,8 +74,8 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
                 <WithdrawnArtifact
                     artifact={found.artifact}
                     replacements={replacements}
-                    // The Edit dialog's Delete lands here when the replacement it
-                    // named was withdrawn before the withdrawal committed.
+                    // The replacement the Edit dialog's Delete named was itself withdrawn
+                    // meanwhile.
                     replacementLost={(await searchParams)?.['replacement'] === 'withdrawn'}
                 />
             </main>
@@ -106,16 +102,12 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
         );
     }
 
-    // The share's citable address, as the embed text route gives it
-    // (`citedShareOf`): the artifact's page while the Library is open, else
-    // the share's own.
+    // The artifact's page while the Library is open, else the share's.
     const { citeAs: shareCiteAs } = citedBy(
         found.artifact.shareId,
         view === 'open' ? found.artifact : null,
     );
-    // The page cites itself, in preview too. The embed text cites the share
-    // by its citable address (`shareCiteAs`), which is this page only while the
-    // Library is open.
+    // The page cites itself, in preview too, where the embed text cites the share's address.
     const citeAs = citableAddress(found.artifact.shareId, found.artifact.slug);
 
     return (
@@ -123,8 +115,8 @@ const LibraryArtifactPage = async ({ params, searchParams }: LibraryArtifactPage
             <LibraryArtifact
                 artifact={found.artifact}
                 chartData={charts}
-                // The page link alone when the share's read failed or ran
-                // late, which the Embed panel asks the route to complete.
+                // The page link alone when the share's read failed or ran late. The Embed panel
+                // asks again.
                 embedText={
                     embedText ??
                     embedPageFallback(found.artifact.mode, new URL(shareCiteAs).pathname)

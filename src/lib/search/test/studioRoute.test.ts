@@ -1,4 +1,3 @@
-/** `studioRoute.ts`: whether a visitor is a guest, and the free prompts they used. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

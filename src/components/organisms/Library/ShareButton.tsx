@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 
 import Button from '@/components/atoms/Button/Button';
 
-/** Copies the artifact's citable URL, and says so for a moment. */
 const ShareButton = ({ url }: { url: string }) => {
     const [copied, setCopied] = useState(false);
 

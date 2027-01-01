@@ -14,9 +14,7 @@ const ORIGIN = 'https://developmentfinance.org';
 
 type Listener = (event: unknown) => void;
 
-// An iframe as the script reads it: its `src`, its `height` attribute, its
-// window, which records the messages posted to it (or throws with `throws`),
-// and its `load` listeners.
+// Its window records the messages posted to it, or throws with `throws`.
 const frame = (
     src: string,
     { height = null, throws = false }: { height?: string | null; throws?: boolean } = {},
@@ -49,9 +47,7 @@ const frame = (
 
 type Frame = ReturnType<typeof frame>;
 
-// A host page holding `frames`, with the script run `runs` times from `src`,
-// its tag carrying `dataOrigin` in `data-origin` when given. A run that
-// throws is caught. `send` delivers a message to every listener the script
+// The script runs `runs` times from `src`. `send` delivers a message to every listener the script
 // added, and `run` runs the script once more.
 const host = (
     frames: Frame[],
@@ -80,9 +76,7 @@ const host = (
     const run = () => {
         try {
             vm.runInContext(embedHostScript(), context);
-        } catch {
-            // A frame that throws when asked, as `frame({ throws: true })` does.
-        }
+        } catch {}
     };
 
     for (let each = 0; each < runs; each += 1) {

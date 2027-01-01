@@ -1,15 +1,10 @@
-/**
- * The demo spec: one Studio conversation, frozen in its running state, that
- * the generator renders to static markup. Every shape below is the app's
- * own type, so a spec says exactly what the Studio would hold.
- */
+/** One Studio conversation, frozen in its running state, in the app's types. */
 
 import type { ChatMessage, PlanState } from '../src/components/organisms/Studio/hooks/useChat.ts';
 import type { Widget } from '../src/lib/chat/widgets.ts';
 import type { ActivityEntry } from '../src/lib/studio/activity.ts';
 
-/** Where a card sits on the whiteboard, in grid cells. `w` and `h` default
- *  to the span the Studio gives a fresh card of that kind (`spawnSpan`). */
+/** In grid cells. `w` and `h` default to the Studio's span for that kind (`spawnSpan`). */
 export type CardSlot = { col: number; row: number; w?: number; h?: number };
 
 export type DemoCard = { widget: Widget; slot: CardSlot };
@@ -17,29 +12,20 @@ export type DemoCard = { widget: Widget; slot: CardSlot };
 export type Viewport = { width: number; height: number };
 
 export type DemoSpec = {
-    // The conversation title in the tools row.
     title: string;
-    // The prompt the film types into the chat input.
     question: string;
-    // The transcript. A bot message's `plan` is the plan the user approved
-    // for that answer, shown under it.
     messages: ChatMessage[];
-    // The plan awaiting approval, as useChat holds it.
     plan?: PlanState;
     activity?: ActivityEntry[];
     cards: DemoCard[];
-    // CSS px at a 16 px root; 1280×800 when absent.
     viewport?: Viewport;
 };
 
 export const DEFAULT_VIEWPORT: Viewport = { width: 1280, height: 800 };
 
-/** The narrowest viewport a demo renders at: below it the Studio takes its
- *  phone layout (`breakpoint(phone)`, under 660 px), which the generator
- *  does not model. */
+/** Below this the Studio takes its phone layout, which the generator does not model. */
 export const MIN_DEMO_WIDTH = 660;
 
-// What PlanCard and PlanLedger read from a PlanState.
 const PLAN_FIELDS = [
     'title',
     'summary',
@@ -61,13 +47,10 @@ const PLAN_FIELDS = [
     'notice',
 ] as const satisfies readonly (keyof PlanState)[];
 
-/** The design cell in px at a 16 px root (GRID_CELL in GridPattern). */
 export const CELL = 20;
 
-/** The class of the element that wraps the fragment and scopes its CSS. */
 export const WRAPPER = 'dfo-ui';
 
-/** The root font size the fragment is laid out at. */
 export const ROOT_FONT_SIZE = 16;
 
 const fail = (message: string): never => {
@@ -77,12 +60,7 @@ const fail = (message: string): never => {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/**
- * The spec as parsed JSON, checked for what the generator relies on: the
- * required fields, card ids that are unique and usable as hook names, and
- * bot messages that render (an empty one renders nothing, so it would have
- * no element to carry its hook).
- */
+/** An empty bot message is refused: it would have no element for its hook. */
 export const readSpec = (raw: unknown): DemoSpec => {
     if (!isRecord(raw)) {
         return fail('expected an object');
@@ -181,9 +159,6 @@ export const readSpec = (raw: unknown): DemoSpec => {
     return spec;
 };
 
-// --- page capture -------------------------------------------------------------
-
-/** A `data-v` hook stamped on the one element `selector` finds. */
 export type PageHook = { v: string; selector: string };
 
 export type PageStep =
@@ -194,16 +169,11 @@ export type PageStep =
     | { type: 'scroll'; selector?: string; y: number }
     | { type: 'capture'; state: string };
 
-/** A route of the running site, driven through `steps` and snapshotted at
- *  each `capture` step. */
 export type PageSpec = {
     name: string;
-    // The route with its query, e.g. "/data?q=kenya+debt".
     path: string;
-    // CSS px; 1280×800 when absent.
     viewport?: Viewport;
     hooks?: PageHook[];
-    // A spec with no capture step captures once at the end, as "page".
     steps?: PageStep[];
 };
 
@@ -287,12 +257,7 @@ const readStep = (raw: unknown, index: number): PageStep => {
     return raw as PageStep;
 };
 
-/**
- * The page spec as parsed JSON, checked for what the capture relies on: a
- * name and a route, a whole-px viewport, hooks with unique names usable as
- * `data-v` values, known steps with their fields, and capture states that
- * are unique and usable as file names.
- */
+/** Hook names must be usable as `data-v` values, and capture states as file names. */
 export const readPageSpec = (raw: unknown): PageSpec => {
     if (!isRecord(raw)) {
         return failPage('expected an object');
@@ -362,7 +327,6 @@ export const readPageSpec = (raw: unknown): PageSpec => {
     return raw as PageSpec;
 };
 
-/** The spec's steps, ending in a capture of "page" when none captures. */
 export const pageSteps = (spec: PageSpec): PageStep[] => {
     const steps = spec.steps ?? [];
 

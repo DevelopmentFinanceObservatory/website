@@ -3,22 +3,16 @@ import classNames from 'classnames';
 import styles from './UsageMeter.module.scss';
 
 type UsageMeterProps = {
-    // Calls counted so far in the period. A count that includes refused calls
-    // can exceed `limit`; the bar stops at full. Null when the count cannot be
-    // read, shown as a dash over an empty bar.
+    // Refused calls can take the count past `limit`. Null when the count cannot be read.
     used: number | null;
     limit: number;
     // Read out with the numbers, for example "MCP calls today".
     label: string;
-    // 'stacked' puts the count above the bar; 'inline' puts it to the right.
+    // 'stacked' puts the count above the bar, 'inline' to its right.
     layout?: 'stacked' | 'inline';
     className?: string;
 };
 
-/**
- * A thermometer: a bar filled to `used / limit`, with the count above it.
- * It turns red at the limit.
- */
 const UsageMeter = ({ used, limit, label, layout = 'stacked', className }: UsageMeterProps) => {
     const known = used !== null;
     const count = known ? used.toLocaleString('en-GB') : '–';

@@ -62,7 +62,6 @@ for (const [code, message] of [
             }),
             { code: 'version_withdrawn', message },
         );
-        // The version's facts, then its citation.
         assert.deepEqual(callers, ['ip:reader', 'ip:reader']);
     });
 }

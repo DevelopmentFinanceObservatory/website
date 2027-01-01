@@ -58,99 +58,39 @@ import {
 import { readVisitor, visitorLimitsOn } from './visitor';
 
 /**
- * The platform proxy: the DFO APIs and the MCP servers mirrored 1:1 under the
- * site's own domain, so one public host serves the browser and outside
- * callers alike (most engine routes ship no CORS headers, and the harness
- * token must not reach a client). An /api/*, /openapi.json or /mcp call, and
- * a /codes call the route forwards, is rate-limited per IP: /mcp on its own
- * allowance, the rest on 'api' (src/lib/proxy/rateLimit; the X-RateLimit-*
- * headers and x-dfo-limit-tier go out only on a counted call). While visitor
- * limits are on, an anonymous 'api' call with the site's visitor token is
- * counted per visitor instead (src/lib/proxy/access). Each anonymous 'api'
- * call is also counted on a daily allowance, the visitor's or the address's
- * cookieless one, and on its address's daily ceiling
- * (src/lib/proxy/rateLimit's ANONYMOUS_DAILY_LIMIT and ADDRESS_DAILY_LIMIT).
- * A call on the 'api' surface may carry an API key, as `Authorization: Bearer
- * dfo_…` or `X-API-Key: dfo_…` (src/lib/proxy/apiKey), and is then counted
- * against the key's account at the account's limit and against the account's
- * daily quota, or refused with a 401 when the key is not valid
- * (src/lib/proxy/access). A read the edge cache answers never reaches the
- * proxy, so it is neither counted nor checked. A route whose upstream counts
- * its calls (`upstreamCounts`, the `/v2` gateway) has a key checked and
- * counts nothing here. A CORS preflight (an OPTIONS with Origin and
- * Access-Control-Request-Method) that forward() counts spends the 'preflight'
- * allowance of its address, apart from the call it clears, with no key,
- * visitor or daily count. On /mcp and on the Studio route a key is ignored:
- * the call is anonymous and counted by address. The key is forwarded only as
- * the bearer of a call that sets `passKey` (the `/v2` gateway), whose
- * upstream counts it. dfo-apis gets no caller Authorization at all. A call is
- * forwarded with its method, query, body, content headers, user-agent,
- * x-dfo-client and every mcp-* header (src/lib/proxy/headers), and the
- * upstream's response streamed back: SSE (search resolve, studio turns, MCP)
- * and file downloads both depend on nothing being buffered here. Every body
- * goes back unencoded, as fetch decoded it. Next drops the Content-Encoding
- * and Content-Length of a route handler's Response and does not compress one,
- * so compression for clients comes from Cloudflare in front of production.
- *
- * An answer to a call that carries an Authorization or X-API-Key header,
- * whatever its value and whatever the status (a 304, 401 or 429 included),
- * goes out `Cache-Control: private, no-store` with its X-RateLimit-*
- * headers, so no browser or shared cache can hand it to a later call that
- * skips the key check and the count. Cloudflare's cache skips such a call by
- * the same test (dfo-infra, infra/stacks/edge/cloudflare_rules.tf). Any other
- * answer keeps the upstream's Cache-Control, or `no-cache` when it sends
- * none, and adds Authorization and X-API-Key to its Vary unless it is
- * `no-store`, so no cache, a browser's private one included, answers a keyed
- * call from a keyless copy (cacheForCaller).
- *
- * The first chunk of a body is read before the response goes out, so a body
- * that fails before its first byte is answered with a logged 502 problem
- * document. A body that fails after that reaches the client as the upstream's
- * status with a body that ends in an error. An event stream goes out unread,
- * so a failure there always takes the second form.
+ * The platform proxy: the DFO APIs and the MCP servers mirrored under the site's domain, so one
+ * public host serves the browser and outside callers alike, and the harness token never reaches a
+ * client. src/lib/proxy/access decides who a call is and what it counts against.
  *
  * Upstreams:
- *   /v2/*, /v/{cv}                   → SEARCH_API_BASE (dfo-apis, src/lib/searchApi)
- *   /openapi.json                    → SEARCH_API_BASE's /v2/openapi.json, cut
- *                                    to this host's paths (src/lib/proxy/openapi)
- *   /codes/{code}                    → SEARCH_API_BASE, the same path
- *   /api/studio/turn|interrupt|cancel|composition|state|resume
- *                                    → STUDIO_API_BASE (dfo-ai), STUDIO_TOKEN
+ * /v2/*, /v/{cv}, /openapi.json, /codes/{code} → SEARCH_API_BASE (dfo-apis)
+ * /api/studio/* → STUDIO_API_BASE (dfo-ai), STUDIO_TOKEN
+ * /mcp, /mcp/* → STUDIO_API_BASE/mcp/, MCP_API_TOKEN, and its public assets with no token
  *
- * A call to SEARCH_API_BASE carries the site's ID token on Cloud Run
- * (src/lib/apisAuth matches on the target's origin), and names the caller in
- * x-dfo-caller and its surface in x-dfo-surface beside the
- * x-dfo-caller-principal secret (setApisCaller in src/lib/proxy/caller),
- * matched on the same origin. A call the docs playground built
- * (src/lib/proxy/playground) also carries `x-dfo-source: docs-playground`.
- * The caller is `ip:` and a digest of the address, or `user:` and a digest of
- * the account for a call with a valid key, and for a signed-in browser's call
- * on a route that reads the session (`sessionUser`, the `/v2` gateway). The
- * other upstreams get none of them. A route names the caller to one in
- * x-dfo-caller and x-dfo-account instead.
+ * Credentials: the caller's Authorization never reaches dfo-apis, and a caller's API key goes
+ * upstream only as the bearer of a call that sets `passKey`. Only a call to SEARCH_API_BASE's
+ * origin gets the site's ID token and the caller secret.
  *
- * The unversioned /api/search|datasets|graph|studio/* paths rewrite onto the
- * same handlers (next.config.ts), so both addresses answer alike.
- *   /mcp, /mcp/*                   → STUDIO_API_BASE/mcp/ (dfo-ai's combined
- *                                    MCP server), MCP_API_TOKEN, x-dfo-caller
- *   /mcp/presentation/theme-*.css, prefab-<version>/*, fonts/*
- *                                  → STUDIO_API_BASE, no token (forwardAsset)
+ * Streaming: nothing is buffered here, since SSE and file downloads depend on it. Only the first
+ * chunk of a body is read before the response goes out, so a body that fails before its first byte
+ * is a logged 502. One that fails later reaches the client as the upstream's status with a body
+ * that ends in an error, as a failed event stream always does. Bodies go back unencoded: Next drops
+ * a route handler's Content-Encoding, and Cloudflare compresses in production.
  *
- * The public MCP URL is `/mcp`. Next redirects `/mcp/` to `/mcp` with a 308,
- * which keeps the method and body, so a client that follows redirects works
- * with either form.
+ * Caching: an answer to a call that has an Authorization or X-API-Key header, whatever its value
+ * and the status, goes out `private, no-store`, so no cache can hand it to a later call that skips
+ * the key check and the count. Cloudflare's cache skips such a call by the same test (dfo-infra,
+ * infra/stacks/edge/cloudflare_rules.tf). Any other answer that a cache may store adds both headers
+ * to its Vary, so no cache answers a keyed call from a keyless copy.
  */
 export const STUDIO_API_BASE = process.env.STUDIO_API_BASE ?? 'http://localhost:8080';
 
-// The caller, for the limit: see limiterKeyFor in caller.ts.
 const limiterKey = limiterKeyFor(trustedHops(process.env));
 
 export const clientIp = (req: NextRequest): string =>
     limiterKey(req.headers.get('x-forwarded-for'));
 
-// The tag secrets, read per call so a test can set them. Unset, no key is
-// accepted: src/instrumentation.ts refuses to start in production without
-// them while keys are on, and otherwise every key is a 401.
+// Read per call so a test can set them. Unset, every key is a 401.
 const keyTagValid = (key: string): boolean => {
     let secrets: string[];
 
@@ -163,8 +103,6 @@ const keyTagValid = (key: string): boolean => {
     return hasValidTag(key, secrets);
 };
 
-// The accounts' counts and key lookups, as forward() reaches them. A test
-// swaps a field for a fake.
 export const accessDeps: AccessDeps = {
     verifier: createKeyVerifier(keyDb, cacheLifetimes(process.env.API_KEY_CACHE_S)),
     tagValid: keyTagValid,
@@ -186,8 +124,7 @@ export const accessDeps: AccessDeps = {
     defaultDailyLimit: ACCOUNT_DAILY_LIMIT,
 };
 
-// One structured line per call that carried a key. The key's public id and
-// the account are named; the key and its hash never are.
+// Names the key's public id and the account, never the key or its hash.
 const logKeyUse = (surface: Surface | undefined, { identity, outcome }: Access): void => {
     if (!outcome) {
         return;
@@ -206,10 +143,8 @@ const logKeyUse = (surface: Surface | undefined, { identity, outcome }: Access):
 };
 
 /**
- * Count an anonymous call on `surface` from `req` as forward() does, by
- * visitor or by address (src/lib/proxy/access), any key ignored. For a
- * caller that counts before forward() runs and passes the result as
- * `counted`. `daily` says whether the call spends the daily allowances.
+ * For a caller that counts before forward() runs and passes the result as `counted`. Any key is
+ * ignored.
  */
 export const countAnonymous = (
     req: NextRequest,
@@ -225,101 +160,60 @@ export const countAnonymous = (
     });
 
 export type ForwardOptions = {
-    // Which allowance applies (see rateLimit's LIMITS); unset, no limit.
     surface?: Surface;
-    // The decision on a call the caller has already counted as anonymous
-    // (the Studio proxy counts before it reads a body, with countAnonymous),
-    // so forward() counts nothing more: a key on it is stripped and ignored.
+    // Set when the caller has already counted the call as anonymous. A key on it is ignored.
     counted?: Access;
-    // The upstream URL to hit (path + query already resolved).
     target: string;
-    // Whether the target is a first-party dfo-apis `/internal/*` route, sent
-    // with the site's proof (apisFirstPartyFetch) and no redirect.
+    // The target is a dfo-apis `/internal/*` route, sent with the site's proof and no redirect.
     firstParty?: boolean;
-    // A bearer the proxy attaches on the caller's behalf; when unset, the
-    // caller's own Authorization header goes through instead.
+    // Attached on the caller's behalf. Unset, the caller's Authorization goes through instead.
     bearer?: string;
-    // Mint a visitor token for the verified key owner, signed-in user or guest.
     visitorToken?: (headers: Headers, userId: string | null) => string | undefined;
-    // Send a caller's API key to dfo-apis as it came, in place of a visitor
-    // token for its account. dfo-apis then applies and counts its limits.
+    // Send the caller's API key to dfo-apis, which then applies and counts its limits.
     passKey?: boolean;
-    // A public component create requires a verified visitor at this gateway.
     requireVisitor?: boolean;
-    // Carry a server-minted visitor token to the Studio harness.
     studioVisitorToken?: () => Promise<string | undefined>;
     studioAddress?: () => string | undefined;
     // Keep an editable component JSON representation stable through the gateway.
     identityEncoding?: boolean;
-    // The x-dfo-caller value to send to an upstream other than dfo-apis,
-    // which gets its own (src/lib/proxy/caller), resolved once after the rate
-    // limit and admit checks, as `account` is. Any value the client sent is
-    // dropped either way.
+    // For an upstream other than dfo-apis. Resolved late, so a refused call costs no lookup.
     caller?: () => Promise<string | undefined>;
-    // The x-dfo-account digest to send to an upstream other than dfo-apis
-    // (src/lib/proxy/account), resolved once after the rate limit and admit
-    // checks so a refused call costs no lookup. Any value the client sent is
-    // dropped either way.
+    // The x-dfo-account digest, with the same rules as `caller`.
     account?: () => Promise<string | undefined>;
-    // Headers carried beyond the defaults (src/lib/proxy/headers).
     pass?: HeaderPass;
-    // How the x-dfo-caller digest sent to dfo-apis folds the client address
-    // (src/lib/proxy/caller); unset, limiterBucket's /64.
+    // How the x-dfo-caller digest folds the client address. Unset, limiterBucket's /64.
     callerBucket?: CallerBucket;
-    // What to answer when the upstream is unreachable.
     unreachable: string;
-    // How long the relay waits on the upstream: `headersMs` for its status
-    // and headers, `bodyIdleMs` between chunks of a body that is not an event
-    // stream (an event stream's reader holds its own stall timeout). Past
-    // either, the upstream call is cancelled: before the first byte the
-    // client gets the unreachable problem, after it the body errors. Unset,
-    // the relay waits as long as the client does. `streamMs`, when set, caps
-    // the whole of an event stream, from its headers: past it the upstream
-    // call is cancelled and the stream ends.
+    // `headersMs` bounds the wait for the upstream's status and headers, and `bodyIdleMs` the wait
+    // between chunks of a body that is not an event stream, whose reader has its own stall timeout.
+    // `streamMs` caps the whole of an event stream, from its headers. Unset, the relay waits as
+    // long as the client does.
     timeouts?: { headersMs: number; bodyIdleMs: number; streamMs?: number };
-    // The request body to send in place of the client's, which the caller has
-    // already read, or prepares after the caller is admitted.
+    // Sent in place of the client's body. A function runs after the caller is admitted.
     body?: string | (() => Promise<string | Response>);
-    // Runs after the rate limit and before the upstream call; a Response it
-    // returns is the answer instead (the Studio's prompt allowance).
+    // Runs after the rate limit. A Response it returns is the answer instead.
     admit?: () => Promise<Response | null>;
-    // Hears the upstream call go out, and an answer that refuses it.
     onUpstream?: (step: 'sent' | 'refused') => void;
-    // Runs before the upstream call, with the headers that call goes with, so a
-    // read it makes names the same caller. A Response it returns is relayed as
-    // the upstream's own, in place of the call, and a throw answers as an
+    // Runs before the upstream call, with that call's headers, so a read it makes names the same
+    // caller. A Response it returns is relayed as the upstream's, and a throw answers as an
     // unreachable upstream.
     guard?: (headers: Headers) => Promise<Response | null>;
-    // Reshapes the upstream response, answered to a call sent with `headers`,
-    // before it is relayed (/openapi.json's public document). A throw, such as
-    // a body that fails while it is read, answers as an unreachable upstream.
+    // A throw answers as an unreachable upstream.
     rewrite?: (upstream: Response, headers: Headers) => Promise<Response>;
-    // The signed-in user's id for a call with no valid API key, null for a
-    // guest. dfo-apis counts a relayed caller in the tier the site vouches
-    // for, so a call to it from a signed-in browser names the user's account
-    // in x-dfo-caller, as a keyed call names its key's account. A read that
-    // rejects, or has not answered within SESSION_TIMEOUT_MS, sends the call
-    // as anonymous. Unset, no session is read.
+    // Null for a guest. Read for a call to dfo-apis with no valid API key, since dfo-apis counts a
+    // relayed caller in the tier the site vouches for. A read that rejects, or takes longer than
+    // SESSION_TIMEOUT_MS, sends the call as anonymous.
     sessionUser?: () => Promise<string | null>;
-    // Whether the upstream counts the call (the `/v2` gateway: dfo-apis counts
-    // every caller the site names). forward() then checks a key and names the
-    // caller, the key's account, else the signed-in user's, else the address,
-    // and counts nothing itself (identifyCaller in ./access), so the
-    // upstream's 429 and quota headers are the only ones the client gets. A
-    // CORS preflight still spends the 'preflight' allowance.
+    // Whether the upstream counts the call (the `/v2` gateway). forward() then checks a key, names
+    // the caller and counts nothing, so the upstream's 429 and quota headers are the only ones the
+    // client gets. A CORS preflight still spends the 'preflight' allowance.
     upstreamCounts?: boolean;
-    // Reshapes every answer the proxy makes itself, a refusal or an
-    // unreachable upstream, before it goes out: the `/v2` gateway's problem
-    // shape (v2ProblemOf in ./problem).
+    // Reshapes every answer the proxy makes itself, such as into the `/v2` problem shape.
     ownAnswer?: (answer: Response) => Promise<Response>;
 };
 
-// How long forward() waits on a session read before it names the caller by
-// address instead.
 const SESSION_TIMEOUT_MS = 1_000;
 
-/** The signed-in user's id `sessionUser` reads, or null for a guest, a read
- *  that fails and a read past the timeout. */
 export const sessionId = async (
     sessionUser: () => Promise<string | null>,
 ): Promise<string | null> => {
@@ -338,7 +232,7 @@ export const sessionId = async (
 
         return userId;
     } catch (error) {
-        // A session read error can carry the cookie it read, so only its name.
+        // A session read error can contain the cookie it read, so only its name.
         console.error(
             'forward: the session was not read for x-dfo-caller',
             error instanceof Error ? error.name : 'unknown',
@@ -350,21 +244,18 @@ export const sessionId = async (
     }
 };
 
-// The visitor sees a refused first-party read as the card's failure alone, so the log names its
-// cause, a missing or refused service token among them.
+// Named in the log because the visitor sees only that the card failed.
 const logFirstPartyFailure = (
     target: string,
     { status, code }: { status?: number; code?: unknown },
 ): void =>
     console.error('first-party read failed', { path: new URL(target).pathname, status, code });
 
-// The body of a first-party refusal is read before it is relayed, to log its code. A problem
-// document is about a kilobyte.
+// The body of a first-party refusal is read before it is relayed, to log its code.
 const REFUSAL_MAX_BYTES = 65_536;
 const REFUSAL_TIMEOUT_MS = 5_000;
 
-/** The whole of a refusal's `body`, or null when it fails, runs past
- *  REFUSAL_MAX_BYTES or is not all here within REFUSAL_TIMEOUT_MS. */
+/** Null past REFUSAL_MAX_BYTES or REFUSAL_TIMEOUT_MS, or when the body fails. */
 const readRefusal = async (body: ReadableStream<Uint8Array> | null): Promise<Buffer | null> => {
     if (!body) return Buffer.alloc(0);
 
@@ -400,8 +291,7 @@ const problemCode = (body: Buffer): unknown => {
     }
 };
 
-// Whether `target` is on dfo-apis, read from SEARCH_API_BASE at call time as
-// src/lib/apisAuth reads it.
+// Read from SEARCH_API_BASE at call time, as src/lib/apisAuth reads it.
 const isApisTarget = (target: string): boolean => {
     const base = process.env.SEARCH_API_BASE?.trim();
 
@@ -413,7 +303,6 @@ const isApisTarget = (target: string): boolean => {
 const isEventStream = (headers: Headers): boolean =>
     /^text\/event-stream\s*(?:;|$)/i.test(headers.get('content-type') ?? '');
 
-// One read of `reader`, rejecting when `idleMs` passes first; unset, no bound.
 const readWithin = async (
     reader: ReadableStreamDefaultReader<Uint8Array>,
     idleMs: number | undefined,
@@ -439,11 +328,9 @@ const readWithin = async (
     }
 };
 
-// Reads the first chunk of `body`, rejecting if the upstream fails first, and
-// returns a stream that yields that chunk and then pulls the rest as the
-// client reads, so nothing more is buffered. With `idleMs`, a read that waits
-// longer cancels the upstream body: the first rejects, a later one errors the
-// stream.
+// Rejects if the upstream fails before the first chunk, and otherwise returns a stream that yields
+// that chunk and pulls the rest as the client reads, so nothing more is buffered. A read that waits
+// past `idleMs` cancels the upstream body.
 const peeked = async (
     body: ReadableStream<Uint8Array>,
     idleMs?: number,
@@ -484,12 +371,7 @@ const peeked = async (
     });
 };
 
-/**
- * `refusal` with the call's x-dfo-limit-tier, which `admit` answers after the
- * call spent its count: the Studio's prompt allowance, for one, answers a 429
- * of its own. The rate headers stay off, since they describe a count other
- * than the one that refused. A refusal that names a tier keeps its own.
- */
+/** The rate headers stay off, since they describe a count other than the one that refused. */
 const withTier = (refusal: Response, { tier }: Access): Response => {
     if (!tier || refusal.headers.has(LIMIT_TIER_HEADER)) {
         return refusal;
@@ -509,7 +391,6 @@ const withTier = (refusal: Response, { tier }: Access): Response => {
 const KEYED_CACHE = 'private, no-store';
 const CREDENTIAL_VARY = ['Authorization', 'X-API-Key'];
 
-/** Whether a call carries a credential header, whatever its value. */
 export const carriesCredential = (headers: Headers): boolean =>
     headers.has('authorization') || headers.has(API_KEY_HEADER);
 
@@ -519,9 +400,7 @@ const directivesOf = (cacheControl: string | null): Set<string> =>
     );
 
 /**
- * Whether any cache, a browser's private one included, may store an answer
- * that has `cacheControl`. An answer with none is the proxy's own refusal,
- * since a relayed answer gets `no-cache` at least.
+ * An answer with no Cache-Control is the proxy's refusal: a relayed one gets `no-cache` at least.
  */
 const anyCacheable = (cacheControl: string | null): boolean =>
     cacheControl !== null && !directivesOf(cacheControl).has('no-store');
@@ -542,10 +421,6 @@ const appendVary = (headers: Headers, names: readonly string[]): void => {
     }
 };
 
-/**
- * Apply the module comment's caching rule to `response`, the headers of the
- * answer to a call with `request` headers.
- */
 const cacheForCaller = (request: Headers, response: Headers): void => {
     if (carriesCredential(request)) {
         response.set('Cache-Control', KEYED_CACHE);
@@ -558,15 +433,11 @@ const cacheForCaller = (request: Headers, response: Headers): void => {
     }
 };
 
-/** forward() before the caching rule. */
 const relay = async (req: NextRequest, options: ForwardOptions): Promise<Response> => {
-    // An answer the proxy makes itself, rather than relays.
     const own = async (made: Response): Promise<Response> =>
         options.ownAnswer ? await options.ownAnswer(made) : made;
-    // A CORS preflight (an OPTIONS that carries both Origin and
-    // Access-Control-Request-Method) spends the 'preflight' allowance, so it
-    // cannot spend the last call of the allowance of the read it clears, and it
-    // goes upstream with no body. Any other OPTIONS counts on its surface and
+    // A CORS preflight spends the 'preflight' allowance, so it cannot spend the last call of the
+    // read it clears, and goes upstream with no body. Any other OPTIONS counts on its surface and
     // is forwarded as it came.
     const isPreflight =
         req.method === 'OPTIONS' &&
@@ -574,7 +445,6 @@ const relay = async (req: NextRequest, options: ForwardOptions): Promise<Respons
         req.headers.has('access-control-request-method');
     const surface: Surface | undefined =
         options.surface !== undefined && isPreflight ? 'preflight' : options.surface;
-    // Who the caller is and whether it is within its allowance, decided once.
     const honorsKeys = options.counted === undefined && surfaceHonorsKeys(surface);
     const keysOn = keysEnabled();
     const access: Access =
@@ -696,8 +566,6 @@ const relay = async (req: NextRequest, options: ForwardOptions): Promise<Respons
 
     const hasBody = req.method !== 'GET' && req.method !== 'HEAD' && !isPreflight;
     const streamed = hasBody && sentBody === undefined;
-    // Cancels the upstream call when the client leaves, or when its headers
-    // take longer than `timeouts.headersMs`.
     const call = new AbortController();
     const leave = () => call.abort(req.signal.reason);
     const headersTimer = options.timeouts
@@ -741,8 +609,7 @@ const relay = async (req: NextRequest, options: ForwardOptions): Promise<Respons
                 ...(streamed ? { duplex: 'half' } : {}),
                 cache: 'no-store',
                 redirect: 'manual',
-                // A client that leaves takes the upstream call with it, a body
-                // that has gone quiet included.
+                // A client that leaves takes the upstream call with it, a quiet body included.
                 signal: call.signal,
             } as RequestInit));
     } catch (error) {
@@ -752,8 +619,7 @@ const relay = async (req: NextRequest, options: ForwardOptions): Promise<Respons
             });
         }
 
-        // No response, so the upstream is taken not to have received the
-        // call: a connection reset after the body went out reads the same.
+        // A connection reset after the body went out reads the same as a call never received.
         return own(unreachableProblem(options.unreachable, limitHeaders));
     } finally {
         clearTimeout(headersTimer);
@@ -766,10 +632,8 @@ const relay = async (req: NextRequest, options: ForwardOptions): Promise<Respons
         const refusalBody = await readRefusal(upstream.body);
         const code = refusalBody ? problemCode(refusalBody) : 'body_unread';
 
-        // `not_found` answers for a component that is not there or not the caller's to read, and
-        // also for the route itself where the API mounts its service or datasets group and not
-        // components, so that misconfiguration logs nothing here. A 404 with no such code is a
-        // route no /v2 app claims.
+        // `not_found` also answers where the API mounts no components group, so that fault logs
+        // nothing.
         if (code !== 'not_found' && !req.signal.aborted) {
             logFirstPartyFailure(options.target, { status, code });
         }
@@ -793,8 +657,6 @@ const relay = async (req: NextRequest, options: ForwardOptions): Promise<Respons
         });
     }
 
-    // The upstream answered `status`, so it received the call, and the
-    // problem document says so (upstream_status).
     const earlyFailure = (error: unknown, status: number): Promise<Response> => {
         // A client that left aborted the read itself, so no one is answered.
         if (!req.signal.aborted) {
@@ -851,13 +713,11 @@ const relay = async (req: NextRequest, options: ForwardOptions): Promise<Respons
     return new Response(body, { status: upstream.status, headers: out });
 };
 
-/** forward() with the caching rule applied to whatever it answers. */
 export const forward = async (req: NextRequest, options: ForwardOptions): Promise<Response> => {
     const answer = await relay(req, options);
 
     if (options.identityEncoding) return preserveValidator(req, answer);
 
-    // The rule changes nothing, so the answer goes out as it is.
     if (!carriesCredential(req.headers) && !anyCacheable(answer.headers.get('cache-control'))) {
         return answer;
     }
@@ -891,8 +751,7 @@ const preserveValidator = (req: NextRequest, answer: Response): Response => {
     });
 };
 
-// A static asset's request and response headers: conditional requests out,
-// type and caching back, so the browser's cache works through the proxy.
+// Conditional requests out, type and caching back, so the browser's cache works.
 const ASSET_REQUEST_HEADERS = ['accept', 'if-none-match', 'if-modified-since'];
 const ASSET_TIMEOUT_MS = 10_000;
 const ASSET_RESPONSE_HEADERS = [
@@ -904,12 +763,7 @@ const ASSET_RESPONSE_HEADERS = [
     'access-control-allow-origin',
 ];
 
-/**
- * GET a public static asset from `target` and return it with its own type
- * and cache headers. No token, no caller and no limit, since the asset is
- * public upstream too. Gives up after ASSET_TIMEOUT_MS with a 502 problem
- * document.
- */
+/** No token, no caller and no limit, since the asset is public upstream too. */
 export const forwardAsset = async (req: NextRequest, target: string): Promise<Response> => {
     const headers = new Headers();
 

@@ -1,8 +1,6 @@
 /**
- * The words on a docs page's link-preview card (src/app/docs-card) over the
- * fixture corpus, and the site's card (undefined) for a path the corpus lacks
- * or redirects and while no corpus is served. The route itself is a .tsx
- * module, which `node --test` cannot load.
+ * The route is a .tsx module, which `node --test` cannot load, so this tests the card's words
+ * alone.
  */
 import assert from 'node:assert/strict';
 import path from 'node:path';

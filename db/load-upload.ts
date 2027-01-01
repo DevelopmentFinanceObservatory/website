@@ -5,25 +5,19 @@ import { Writable } from 'node:stream';
 
 import type { Job, JobLoadMetadata, Table } from '@google-cloud/bigquery';
 
-/**
- * A load job's `configuration.load`, its destination table aside: the keys
- * the client takes beside it for the job itself, or as an alias, are left out.
- */
+/** Without the destination table and the keys the client takes for the job itself. */
 export type LoadConfiguration = Omit<
     JobLoadMetadata,
     'jobId' | 'jobPrefix' | 'location' | 'projectId' | 'reservation' | 'format'
 >;
 
-/** One load job's insert, its file still to be written to the stream loadUpload returns. */
 export type LoadRequest = {
     table: Table;
     metadata: LoadConfiguration;
     jobId: string;
-    /** The client's request headers, its credentials among them. */
     headers: Headers;
 };
 
-/** The URL of a load's multipart upload: the job insert and its file in one request. */
 export const uploadUrl = (table: Table): URL =>
     new URL(
         `${table.bigQuery.apiEndpoint}/upload/bigquery/v2/projects/${encodeURIComponent(table.dataset.projectId)}/jobs?uploadType=multipart`,
@@ -41,9 +35,7 @@ const reasonsOf = (list: ErrorList): string[] => [
     ),
 ];
 
-/** BigQuery's answer as an error, by its HTTP status, kept in `code` as the
- *  client's ApiError has it, and its reason words. BigQuery's own message can
- *  quote a row, so it is left out. */
+/** BigQuery's message can quote a row, so the error has only the status and reason words. */
 const refusal = (status: number | undefined, list: ErrorList): Error =>
     Object.assign(
         new Error(
@@ -57,12 +49,10 @@ const refusal = (status: number | undefined, list: ErrorList): Error =>
         { code: status, errors: reasonsOf(list).map((reason) => ({ reason })) },
     );
 
-/** The refusal an error of the client's stands for, or the error itself when
- *  BigQuery answered nothing. */
+/** The refusal a client error stands for, or the error itself when BigQuery answered nothing. */
 export const withoutRows = (error: unknown): unknown => {
     const { code, errors, response } = Object(error) as Record<string, unknown>;
 
-    // Node's AggregateError of refused connections has `errors` too, with no reason.
     const answered =
         response ||
         typeof code === 'number' ||
@@ -75,23 +65,17 @@ const refusalOf = (status: number, body: string): Error => {
     try {
         return refusal(status, (JSON.parse(body) as { error?: ErrorList } | null)?.error);
     } catch {
-        // A body that is not JSON gives no reason.
         return refusal(status, null);
     }
 };
 
 /**
- * The stream of one load's file, sent as BigQuery's multipart upload: the
- * job insert under `jobId` in the table's location, then the file as the
- * second part. Its HTTP request is the stream's own, so destroying the
- * stream aborts the request and closes its connection, whether or not the
- * body has ended.
+ * The HTTP request belongs to the stream, so destroying the stream aborts the request and closes
+ * its connection, whether or not the body has ended.
  *
- * The stream emits `job` once BigQuery answers the insert with its job, and
- * `complete` once that job is DONE without an error. It fails on any other
- * answer, with the HTTP status as the error's `code`, on a job DONE with an
- * error, and on a request that fails, with Node's error `code`. Its `finish`
- * waits for `complete`.
+ * The stream emits `job` once BigQuery answers the insert, and `complete` once that job is DONE
+ * without an error, which `finish` waits for. On failure the error's `code` is the HTTP status, or
+ * Node's code for a request that fails.
  */
 export const loadUpload = ({ table, metadata, jobId, headers }: LoadRequest): Writable => {
     const url = uploadUrl(table);
@@ -119,8 +103,7 @@ export const loadUpload = ({ table, metadata, jobId, headers }: LoadRequest): Wr
         signal: controller.signal,
     });
     let job: Job | undefined;
-    // The client stops reading the job once it has no `complete` listener.
-    // Its `error` listener stays, since a read already in flight still
+    // Stops the client's reads of the job. Its `error` listener stays, since a read in flight still
     // emits `error`, which throws with no listener.
     const stopPolling = () => job?.removeAllListeners('complete');
 
@@ -134,7 +117,6 @@ export const loadUpload = ({ table, metadata, jobId, headers }: LoadRequest): Wr
         },
         final(done) {
             request.end(`\r\n--${boundary}--\r\n`);
-            // `finish` waits for the job's end, as the client's stream does.
             stream.once('complete', () => done());
         },
         destroy(error, done) {
@@ -182,7 +164,6 @@ export const loadUpload = ({ table, metadata, jobId, headers }: LoadRequest): Wr
                 projectId: reference.projectId,
             });
             stream.emit('job', job);
-            // The client polls the job while it has a `complete` listener.
             job.on('error', (error: Error) => stream.destroy(error)).on('complete', () => {
                 stopPolling();
                 stream.emit('complete', job);

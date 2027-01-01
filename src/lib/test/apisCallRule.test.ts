@@ -1,9 +1,4 @@
-/**
- * The `dfo/apis-call` lint rule (scripts/eslint/apisCall.mjs) under the repository's own ESLint
- * configuration: a module that reads dfo-apis calls no fetch directly, whatever its name.
- *
- * The run type-checks the project, so this file takes several seconds.
- */
+/** The run type-checks the project, so this file takes several seconds. */
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +9,6 @@ import { ESLint } from 'eslint';
 const cwd = fileURLToPath(new URL('../../../', import.meta.url));
 const eslint = new ESLint({ cwd });
 
-/** The callees the rule refuses in `source`, read as the module `file`. */
 const refused = async (source: string, file = 'src/lib/search/versionRequest.ts') => {
     const [result] = await eslint.lintText(source, { filePath: `${cwd}${file}` });
 
@@ -56,7 +50,6 @@ test('a module that reads dfo-apis calls no fetch directly', async () => {
         'apisFetch',
         'Math.random() > 1 ? a : b',
     ]);
-    // A module the configuration names is outside the rule.
     assert.deepEqual(await refused(source, 'src/lib/docs/reference/served.ts'), []);
 });
 

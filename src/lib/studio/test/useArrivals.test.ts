@@ -1,8 +1,3 @@
-/**
- * `useArrivals`, driven through hookRuntime.ts: which card of a batch draws
- * the arrival wave, and whether the view goes to it. The hook is bundled with
- * `react` aliased to hookRuntime.ts and `@` to `src`.
- */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -120,7 +115,6 @@ test('the view goes to a card added below it, and stays on a still sheet', () =>
         return tops;
     };
 
-    // The card's foot, 42 cells down, stands 40 px clear of the view's.
     assert.deepEqual(scrolls(false), [42 * 20 + 40 - 400]);
     assert.deepEqual(scrolls(true), []);
 });

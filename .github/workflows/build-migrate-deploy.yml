@@ -1,24 +1,11 @@
 name: Build, migrate and deploy
 
-# The deploy steps deploy.yml (dev), deploy-prod.yml (production) and
-# deploy-v2.yml (v2) share. Called with the GitHub Environment to run in.
-# Every name comes from that environment's vars and secrets. The v2
-# environment has no Library share check Job, so that step and its name in the
-# configuration check apply to every environment but v2.
+# The deploy steps of dev, production and v2 (deploy/README.md). This workflow only
+# swaps the image on a service and Jobs that infra has defined.
 #
-# This workflow only swaps the image on a Cloud Run service and migration
-# Job that already exist. infra owns creating and configuring both. See
-# deploy/README.md for the division of responsibility and the vars and
-# secrets each environment needs.
-#
-# The service moves to an image only after the migration Job has run to
-# completion on that same image. The job builds and pushes the SHA-tagged
-# image, points the migration Job at it, executes it, then updates the
-# service. The Job applies forward-only migrations and is idempotent. Given
-# an image with nothing new to apply, it reports nothing to apply and exits
-# 0. Every deploy runs it rather than trying to detect whether it's needed.
-# A failed step stops the job before any step after it runs, so a failed
-# migration leaves the service on its current image.
+# The service moves only after the migration Job has run to its end on the same
+# image. The Job is idempotent, so every deploy runs it. A failed step stops the
+# rest, so a failed migration leaves the service on its image.
 
 on:
   workflow_call:
@@ -40,10 +27,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # This check runs before authentication, so a missing var or secret
-      # in the GitHub Environment fails here with a message naming what's
-      # missing, rather than as an opaque empty-input error inside the auth
-      # action.
+      # Before authentication, so that a missing name fails with a clear message and not
+      # as an empty input of the auth action.
       - name: Check the environment is configured
         env:
           ENVIRONMENT: ${{ inputs.environment }}
@@ -98,9 +83,8 @@ jobs:
           image="$REGION-docker.pkg.dev/$PROJECT_ID/$AR_REPO/dfo-website:$SHA"
           echo "image=$image" >> "$GITHUB_OUTPUT"
 
-      # Layers cache in the GitHub Actions cache under one scope, shared by
-      # dev and production deploys. mode=max keeps the builder stage's
-      # layers too, so a source-only change reuses the dependency install.
+      # mode=max keeps the builder stage's layers too, so a source-only change reuses
+      # the dependency install.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: build
         with:
@@ -111,19 +95,10 @@ jobs:
           cache-from: type=gha,scope=dfo-website
           cache-to: type=gha,mode=max,scope=dfo-website
 
-      # The Job and service updates below pin to the digest this push just
-      # produced, not to the mutable `:${{ github.sha }}` tag, so the
-      # service always gets the exact image the migration Job just ran,
-      # even if the same SHA gets retagged to something else in between.
-      # The tag itself is still pushed above (for `docker pull
-      # dfo-website:<sha>` and anything else that expects it). Only the
-      # ref this workflow acts on below is pinned.
-      #
-      # infra leaves this repo's Artifact Registry without immutable
-      # tags, because immutable tags also block deletion and a rebuild that
-      # replaces an existing SHA's digest would have no way back. Pinning
-      # here is a consumer-side control on top of that. Do not simplify
-      # this back to the tag.
+      # The Job and the service are pinned to the digest of this push, so that the
+      # service gets the exact image that the migration Job ran, even if the tag moves.
+      # infra leaves the registry's tags mutable, because immutable tags also block
+      # deletion. Do not simplify this back to the tag.
       - name: Resolve pinned image ref
         id: pinned
         env:
@@ -135,13 +110,7 @@ jobs:
           image="$REGION-docker.pkg.dev/$PROJECT_ID/$AR_REPO/dfo-website@$DIGEST"
           echo "image=$image" >> "$GITHUB_OUTPUT"
 
-      # The migration Job's `command` override to `node dist/migrate.cjs`
-      # lives in the Job's own Terraform definition, set once. This step
-      # only points the Job at the new image. deploy/Dockerfile bundles the
-      # migrate entrypoint into every website image, so whichever image the
-      # Job runs carries its own migrations. lifecycle.ignore_changes on
-      # the Job's image in Terraform keeps this update from reading as
-      # drift between deploys.
+      # Terraform sets the Job's command and ignores changes of its image.
       - name: Point the migration job at the new image
         env:
           JOB: ${{ vars.MIGRATE_JOB_WEBSITE }}
@@ -166,12 +135,8 @@ jobs:
             --project="$PROJECT_ID" \
             --wait
 
-      # Image-only update against the service infra already defined,
-      # using `--image` rather than `gcloud run services replace`, which
-      # takes a full manifest and would fight infra for ownership of
-      # scaling, secrets, and service-account config. This step runs only
-      # once the migration job above has exited 0, so the service never
-      # serves an image ahead of the schema it expects.
+      # `--image` alone, because `gcloud run services replace` takes a full manifest and
+      # would fight infra over scaling, secrets and accounts.
       - name: Point Cloud Run at the new image
         env:
           SERVICE: ${{ vars.SERVICE_WEBSITE }}
@@ -185,11 +150,8 @@ jobs:
             --project="$PROJECT_ID" \
             --quiet
 
-      # The event export Job (db/export-events.ts, `node
-      # dist/export-events.cjs`) runs on the image the service runs, so it
-      # moves only once the migrations that grant it its reads have run.
-      # infra defines the Job in production alone and sets
-      # EXPORT_JOB_WEBSITE only there, so dev skips this step.
+      # After the migrations, which grant the Job its reads. infra defines this Job in
+      # production alone, so dev and v2 skip the step.
       - name: Point the event export job at the new image
         if: vars.EXPORT_JOB_WEBSITE != ''
         env:
@@ -204,12 +166,8 @@ jobs:
             --project="$PROJECT_ID" \
             --quiet
 
-      # The Library share check Job (db/check-library-shares.ts, `node
-      # dist/check-library-shares.cjs`) reads `library_artifact`, so it moves
-      # only once the migrations that make that table have run. infra defines
-      # the Job and its daily schedule in both environments and sets
-      # LIBRARY_SHARE_CHECK_JOB_WEBSITE in each. An empty variable would leave
-      # the Job on an older image, so the step fails on one.
+      # After the migrations, which make the table it reads. An empty variable would
+      # leave the Job on an older image, so the step fails on one.
       - name: Point the Library share check job at the new image
         if: inputs.environment != 'v2'
         env:
@@ -228,8 +186,7 @@ jobs:
             --project="$PROJECT_ID" \
             --quiet
 
-      # The conversation erasure Job (db/erase-conversations.ts) reads columns
-      # its image's migrations add, so it too moves only after them.
+      # After the migrations, which add the columns it reads.
       - name: Point the conversation erasure job at the new image
         if: inputs.environment != 'v2'
         env:

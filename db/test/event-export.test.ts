@@ -116,7 +116,6 @@ test('exportRules changes with the HMAC key', () => {
 });
 
 test('exportRules changes with the SQL that reads a day', () => {
-    // The reader test checks that readDay sends ROW_SHAPE.READ_DAY_SQL.
     const sql = ROW_SHAPE.READ_DAY_SQL;
 
     ROW_SHAPE.READ_DAY_SQL = `${sql} `;
@@ -557,10 +556,8 @@ const GOLDEN_SAMPLE: SourceEvent[] = [
     }),
 ];
 
-// A row as versions 1 to 3 wrote it, before `day_visitor`.
 type PastRow = Omit<ExportRow, 'day_visitor'>;
 
-// Version 1 pinned the first four sample rows, which version 2 leaves as they were.
 const VERSION_1_ROWS: PastRow[] = [
     {
         id: 1,
@@ -621,7 +618,6 @@ const VERSION_1_ROWS: PastRow[] = [
     },
 ];
 
-// Rows 5 to 9 are the version 2 rows, and version 3 exports them unchanged.
 const VERSION_2_ROWS: PastRow[] = [
     ...VERSION_1_ROWS,
     {
@@ -632,7 +628,6 @@ const VERSION_2_ROWS: PastRow[] = [
         signed_in: false,
         visitor_hash: null,
         user_hash: null,
-        // `measures` holds a token with a space, so the whole list is dropped.
         props: { specIds: ['spec_a1', 'spec_b2'], internal_eng: true },
         export_rules: 'r',
     },
@@ -671,7 +666,6 @@ const VERSION_2_ROWS: PastRow[] = [
         signed_in: false,
         visitor_hash: null,
         user_hash: null,
-        // `-` stands for a part with no measure and passes.
         props: { measures: ['sv:Count_Person', '-'] },
         export_rules: 'r',
     },
@@ -683,13 +677,11 @@ const VERSION_2_ROWS: PastRow[] = [
         signed_in: false,
         visitor_hash: null,
         user_hash: null,
-        // Eleven measures is over the list cap, so the list is dropped.
         props: {},
         export_rules: 'r',
     },
 ];
 
-// Rows 10 and 11 are the version 3 rows.
 const VERSION_3_ROWS: PastRow[] = [
     ...VERSION_2_ROWS,
     {
@@ -718,8 +710,6 @@ const VERSION_3_ROWS: PastRow[] = [
         signed_in: false,
         visitor_hash: null,
         user_hash: null,
-        // A `via` the site never sends, a share id the rule does not take
-        // and a malformed `caller` are dropped.
         props: {
             specIds: ['spec_a1'],
             contentVersions: ['cv_9f2e'],
@@ -729,7 +719,6 @@ const VERSION_3_ROWS: PastRow[] = [
     },
 ];
 
-// Version 4 adds `day_visitor`, copied as it is, and the `page.view` event.
 const VERSION_4_ROWS: ExportRow[] = [
     ...VERSION_3_ROWS.map((row) => ({ ...row, day_visitor: null })),
     {
@@ -740,16 +729,12 @@ const VERSION_4_ROWS: ExportRow[] = [
         signed_in: false,
         visitor_hash: null,
         user_hash: null,
-        // `path` is no prop of page.view, so it is dropped.
         props: { internal_eng: false },
         export_rules: 'r',
         day_visitor: '0123456789abcdef0123456789abcdef',
     },
 ];
 
-// Version 5 keeps the router's `probability` on `search.studio_handoff` and
-// its `out_of_prompts` trigger, the `route_back`, `move_back`, `route_stay`
-// and `routing_off` search sources, and the `search.route_stay` event.
 const VERSION_5_ROWS: ExportRow[] = [
     ...VERSION_4_ROWS,
     {
@@ -772,7 +757,6 @@ const VERSION_5_ROWS: ExportRow[] = [
         signed_in: false,
         visitor_hash: null,
         user_hash: null,
-        // A route from the question read has no probability.
         props: { trigger: 'auto', probability: null },
         export_rules: 'r',
         day_visitor: null,
@@ -797,7 +781,6 @@ const VERSION_5_ROWS: ExportRow[] = [
         signed_in: false,
         visitor_hash: null,
         user_hash: null,
-        // `query` is no prop of search.route_stay, so it is dropped.
         props: { traceId: 'trace-1', trigger: 'out_of_prompts' },
         export_rules: 'r',
         day_visitor: null,
@@ -852,9 +835,7 @@ const VERSION_5_ROWS: ExportRow[] = [
     },
 ];
 
-// Each ROW_SHAPE_VERSION's rows for GOLDEN_SAMPLE under KEY, with rules
-// `r`. A change to the rows adds the next version with its rows, and an
-// entry never changes.
+// A change to the rows adds the next version with its rows, and an entry never changes.
 const GOLDEN_ROWS: Record<number, (PastRow | ExportRow)[]> = {
     1: VERSION_1_ROWS,
     2: VERSION_2_ROWS,
@@ -1012,10 +993,8 @@ test('exportDays adds every earlier day whose counts differ', async (t) => {
 const REPLACED: Load = { outcome: 'replaced', late: null };
 
 /**
- * An in-memory warehouse. Each partition is the parsed lines of its last
- * load, and a day is stale while any of its rows carries an `export_rules`
- * other than the run's. A load of a day in `failLoad` fails, its partition
- * kept, and a load of a day in `throwLoad` rejects.
+ * Each partition is the parsed lines of its last load, and a day is stale while any of its rows has
+ * an `export_rules` other than the run's.
  */
 const fakeWarehouse = (
     partitions: Map<string, unknown[]>,
@@ -1069,7 +1048,6 @@ const fakeWarehouse = (
 const fakeSource = (
     pages: Record<string, SourceEvent[][]>,
     failOn: readonly string[] = [],
-    // Source counts that differ from the rows a day reads.
     counted: Record<string, number> = {},
 ): EventSource => ({
     async dayCounts() {
@@ -1093,7 +1071,6 @@ const fakeSource = (
 
 const scratch = () => path.join(os.tmpdir(), `event-export-test-${randomBytes(4).toString('hex')}`);
 
-/** The day each of a run's day lines names, in order. */
 const dayLines = (logged: string[]) =>
     logged.filter((line) => /^\d{4}-\d{2}-\d{2}:/.test(line)).map((line) => line.slice(0, 10));
 
@@ -1130,11 +1107,6 @@ test('runExport backfills an empty table day by day and logs each day', async ()
     await assert.rejects(fs.access(scratchFile));
 });
 
-/**
- * A run of `days` on a fake clock: the start takes `setupMs` and each day's
- * read `perDayMs`, and the run stops at `stopAt`. Returns the days read and
- * loaded, the clock at the end, and whether the run rejected.
- */
 const timedRun = async ({
     days,
     partitions = new Map(),
@@ -1303,7 +1275,6 @@ test('runExport rechecks an earlier day whose counts differ until they match', a
         label: string;
         held: unknown[] | null;
         read: SourceEvent[];
-        // Source counts that differ from the rows each day reads.
         counted?: Record<string, number>;
         calls: string[];
         short: RegExp | null;
@@ -1436,7 +1407,6 @@ test('runExport loads the days after a failed one, then names every failed day',
                 { day: '2026-10-21', outcome: 'kept' },
                 { day: '2026-10-22', outcome: 'kept' },
             ]);
-            // The fakes' own errors: the source's failed read and the load's.
             assert.deepEqual(
                 error.errors.map((cause: Error) => cause.message),
                 ['connection lost', 'load job failed'],
@@ -1487,7 +1457,6 @@ test('runExport reloads the days holding rows under other rules, and retries a f
             [[at(i + 1, day)]],
         ]),
     );
-    // 18 and 20 October hold rows under old rules, 19 October under these.
     const partitions = new Map<string, unknown[]>(
         Object.entries(pages).map(([day, dayPages]) => [
             day,
@@ -1579,7 +1548,6 @@ test(
     async () => {
         const partitions = new Map<string, unknown[]>();
         const { warehouse, calls } = fakeWarehouse(partitions);
-        // The day each page query reads.
         const pages: string[] = [];
         const db = {
             query: async (sql: string, params: unknown[] = []) => {
@@ -1623,7 +1591,6 @@ test(
         );
 
         assert.ok(performance.now() - started < 1_000);
-        // 50 ms of 20 ms pages: no page starts past the deadline.
         assert.ok(pages.filter((day) => day === '2026-10-21').length <= 4);
         assert.deepEqual(calls, ['ensureTable', 'replace 2026-10-22']);
     },
@@ -1665,7 +1632,6 @@ test('bigQueryWarehouse creates the table, and counts rows and finds stale days 
                 calls.push(['createTable', name, options.schema]);
             },
             query: async (query: string, params?: unknown) => {
-                // The table itself, so each count is exact.
                 calls.push(['query', query.match(/FROM (\w+)/)?.[1], params]);
                 const stale = fields.includes('export_rules') ? [true, false] : [true, true];
                 return [
@@ -1726,7 +1692,6 @@ test('bigQueryWarehouse creates the table, and counts rows and finds stale days 
 test('runExportJob runs both exports, failed or not, then fails with every failure', async (t) => {
     const accountError = new Error('bigquery down');
     const eventError = new Error('2026-10-21: load job failed');
-    // The errors the run rejects with, each read back to the phase's own error.
     const cases: [string, () => Promise<void>, (error: unknown) => unknown[]][] = [
         ['the account export alone', async () => undefined, (error) => [(error as Error).cause]],
         [
@@ -1794,7 +1759,6 @@ test('runExportJob reports a failed example export under its own phase, events d
 
 const hang = () => new Promise<never>(() => undefined);
 
-/** What a run stopped by runAndExit's deadline reports, from its one logged error. */
 const stopReport = async (main: Parameters<typeof runAndExit>[0], deadlineMs = 20) => {
     const exits: number[] = [];
     const logged: unknown[] = [];
@@ -2164,12 +2128,9 @@ test('runAndExit passes main the deadline it stops the run at', async () => {
 });
 
 /**
- * Reads a migrated database as a login member of `website_export_reader`,
- * the way the Job's IAM user reads it, and checks each UTC day's rows
- * against Postgres's own per-day count. The page size is 2, so every day
- * spans pages, rows sit either side of a midnight, three rows share one
- * time across a page boundary, and each row's props hold a key no event
- * keeps. A short page ends a day's read without a further query.
+ * Logs in as a member of `website_export_reader`, as the Job's IAM user does. The page size is 2,
+ * so every day spans pages, rows sit either side of a midnight, three rows share one time across a
+ * page boundary, and each row's props have a key no event keeps.
  */
 test('the export reader reads every row of each UTC day and no other table', async (t) => {
     const database = await createTestDatabase();
@@ -2222,7 +2183,6 @@ test('the export reader reads every row of each UTC day and no other table', asy
     });
 
     const db = exportDb(readerPool);
-    // The statements readDay sends, by text.
     const pageQueries: string[] = [];
     const source = pgEventSource(
         {
@@ -2261,9 +2221,7 @@ test('the export reader reads every row of each UTC day and no other table', asy
     const pages = pageQueries.filter((text) => text === ROW_SHAPE.READ_DAY_SQL);
 
     assert.equal(pages.length, 6);
-    // Each page is one statement of its own, with no transaction around them.
     assert.equal(pages.length, pageQueries.length);
-    // The three rows that share 05:00 on 22 October span two pages.
     assert.deepEqual(ids, [1, 2, 3, 4, 5, 6, 7, 8]);
     assert.deepEqual(
         expected.map(({ count }) => count),

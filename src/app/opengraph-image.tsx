@@ -7,12 +7,7 @@ export const alt = SITE_CARD.alt;
 export const size = CARD_SIZE;
 export const contentType = CARD_TYPE;
 
-/**
- * The card every page without its own shows when its link is pasted: the
- * DFO mark over the full name and the hero's line, on the site's ground.
- * Slack shows the card as a thumbnail cropped to the centre 630px square,
- * so everything sits centred inside that square.
- */
+/** Slack crops the card to its centre 630px square, so everything sits inside it. */
 const OpenGraphImage = async () => {
     return new ImageResponse(
         <div

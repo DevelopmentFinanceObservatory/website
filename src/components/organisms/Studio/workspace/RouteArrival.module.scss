@@ -1,8 +1,6 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// The head of the transcript, across the panel's width (.chatScroll aligns
-// its messages to the right).
 .arrival {
     @include font-size(11px, 1.3);
 

@@ -1,20 +1,7 @@
 /**
- * The harness's answers to a card change, built from the card frames a
- * scenario recorded. An admitted change streams the frames of the harness's
- * change flow: steps u1 "Read the card", u2 "Read the data …" and u3
- * "Redraw the card", a `component.created` for a new card id that
- * `replaces` the old one with fresh offers and the old card's plan link,
- * `composition.updated` and `done`. The harness keeps the closing sentence
- * in the turn's record, so the stream sends no `message.complete`. A
- * refused change is a 422 `constraint_violation` with the harness's own
- * `detail` sentence.
- *
- * The new card keeps every recorded figure. A change of years keeps the
- * recorded points inside the new years. A change of unit names the new
- * unit where the payload names one and keeps the values, as the recorded
- * unit-change frame (src/lib/studio/test/fixtures/event-19) does. The new
- * card's offers name a new spec, `<old spec>_<new card id>`, as the
- * harness's offers name the spec the redraw resolved.
+ * The harness's answers to a card change, built from recorded card frames. A change of years keeps
+ * the recorded points inside the new years, and a change of unit renames the unit and keeps the
+ * values. The stream sends no `message.complete`, as the harness's does not.
  */
 import type { CardChange, ChangeAnswer, Player } from './harness.ts';
 import type { Frame, Manifest } from './scenario.ts';
@@ -36,7 +23,6 @@ type Envelope = {
     };
 };
 
-/** A 422 refusal in the harness's shape. */
 export const refused = (constraintId: string, detail: string, pointer: string): ChangeAnswer => ({
     refusal: {
         status: 422,
@@ -50,8 +36,6 @@ export const refused = (constraintId: string, detail: string, pointer: string): 
     },
 });
 
-// "2010 to 2024" where `text` states the old years, as the harness
-// retitles a card whose years changed.
 const retitled = (text: string, [was, wasEnd]: number[], [start, end]: number[]) =>
     text.replace(`${was} to ${wasEnd}`, `${start} to ${end}`);
 
@@ -68,8 +52,6 @@ const step = (id: string, label: string, produced: unknown = null): Frame => ({
     progress: null,
 });
 
-// The change flow's frames for card `old` redrawn as `envelope` under
-// `id`, on the canvas `manifest`.
 const redrawn = (
     old: Frame,
     manifest: Manifest,
@@ -122,7 +104,6 @@ const redrawn = (
     return frames.map((frame, seq) => ({ ...frame, seq }));
 };
 
-// The recorded card the request names, with its envelope copied under `id`.
 const cardOf = (player: Player, componentId: string, id: string) => {
     const old = player.card(componentId);
     const manifest = player.canvas;
@@ -148,7 +129,6 @@ const cardOf = (player: Player, componentId: string, id: string) => {
     };
 };
 
-// The card's offers under the new spec, with `patch` applied to each.
 const offersOf = (old: Frame, id: string, patch: { window?: Window; start?: Unit }) => {
     const changes = old.card_changes as { spec_id: string; window?: object } | undefined;
     const unit = old.unit_change as { spec_id: string; offer: object } | undefined;
@@ -175,8 +155,6 @@ const offersOf = (old: Frame, id: string, patch: { window?: Window; start?: Unit
     };
 };
 
-/** An admitted change of years (`apply_change` of kind `window`) of a
- *  recorded line chart, drawn as card `id`. */
 export const yearsRedraw = (
     player: Player,
     request: Record<string, unknown>,
@@ -231,8 +209,6 @@ export const yearsRedraw = (
     };
 };
 
-/** An admitted change of unit (`apply_unit`) of a recorded card, drawn as
- *  card `id`, in words `words` ("euros"). */
 export const unitRedraw = (
     player: Player,
     request: Record<string, unknown>,

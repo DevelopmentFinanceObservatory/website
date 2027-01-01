@@ -8,15 +8,12 @@ import { revealIndex } from '@/hooks/useReveal';
 
 export type TryChipsProps = {
     examples: string[];
-    // Runs the picked sentence.
     onPick: (text: string) => void;
     hidden?: boolean;
     className?: string;
 };
 
-// The bold "Try" label and example sentences as rounded chips, on the landing
-// prompt and on the answers that hold no data. Colours ride on the
-// --prompt-label and --prompt-chip-* tokens, as DataPrompt's do.
+// Colours come from the --prompt-label and --prompt-chip-* tokens, as DataPrompt's do.
 const TryChips = ({ examples, onPick, hidden, className }: TryChipsProps) => (
     <div
         className={classNames(styles.try, hidden && styles.tryHidden, className)}

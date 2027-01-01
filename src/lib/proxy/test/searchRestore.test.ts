@@ -24,7 +24,6 @@ const { gatewayDeps } = await import('../v2.ts');
 const { exportDigest } = await import('../account.ts');
 const { accountCaller, countedCaller } = await import('../caller.ts');
 
-// What the gateway left to run after each response.
 const afterResponse: (() => Promise<void>)[] = [];
 
 gatewayDeps.afterResponse = (task) => void afterResponse.push(task);
@@ -111,7 +110,6 @@ test('restore forwards only decoded edits and names the visitor with the gateway
         assert.notEqual(headers.get('authorization'), 'Bearer forged');
     }
 
-    // The signed-in visitor's restore writes an account line, the guest's none.
     const lines: { path: string; user_hash: string }[] = [];
     t.mock.method(console, 'log', (line: string) => lines.push(JSON.parse(line)));
     await Promise.all(afterResponse.map((task) => task()));

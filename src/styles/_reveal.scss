@@ -1,18 +1,12 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// Organic staggered entrances (pattern from lifestories' tag picker): mark
-// elements with data-reveal + `--i`. The entrance is a CSS animation, so it
-// starts when the HTML is styled, not when JavaScript hydrates: content above
-// the fold paints at once and counts for LCP, and without JavaScript
-// everything ends shown. The animations fill backwards only, so once they end
-// the element's own styles (and hovers) rule. useReveal parks an element
-// (data-reveal-parked) once it is fully off screen: the hidden pose, animation
-// none. When the element enters the reveal band again the attribute comes off
-// and the same animation replays. An element below the fold at load plays its
-// entrance unseen and is parked when the observer first reports it, so it
-// still reveals on scroll. A trigger group (data-reveal-group="trigger")
-// never moves itself; its children ride its parking.
+// Staggered entrances: mark elements with data-reveal and `--i`. The entrance is a CSS animation,
+// so content above the fold paints at once and counts for LCP, and without JavaScript everything
+// ends shown. The animations fill backwards only, so once they end the element's styles (and
+// hovers) rule. useReveal parks an element (data-reveal-parked) once it is fully off screen, and
+// the animation replays when it returns. A trigger group never moves itself; its children follow
+// its parking.
 [data-reveal]:not([data-reveal-parked]),
 [data-reveal-group]:not([data-reveal-group="trigger"], [data-reveal-parked]) {
     opacity: 1;
@@ -21,8 +15,6 @@
     animation:
         reveal-fade 0.7s $ease-out calc(var(--i, 0) * $reveal-stagger) backwards,
         reveal-rise 0.85s $ease-out calc(var(--i, 0) * $reveal-stagger) backwards;
-
-    // Hover colours on revealed elements ease (TryChips leans on this).
     transition:
         background-color 0.25s ease,
         color 0.25s ease;
@@ -42,8 +34,8 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    // Parked poses apply only where motion is allowed, so under reduced motion
-    // no leftover data-reveal-parked can hide an element.
+    // Parked poses apply only where motion is allowed, so under reduced motion no leftover
+    // data-reveal-parked can hide an element.
     [data-reveal][data-reveal-parked],
     [data-reveal-group]:not([data-reveal-group="trigger"])[data-reveal-parked],
     [data-reveal-group][data-reveal-parked] [data-reveal] {
@@ -54,22 +46,19 @@
     }
 }
 
-// Set on every element, so a box nested in a text reveal keeps its own scale.
+// Set on every element, so a box nested in a text reveal keeps its scale.
 [data-reveal],
 [data-reveal-group] {
     --reveal-from-scale: 0.985;
 }
 
-// Text never scales; it only fades and rises.
 [data-reveal="text"] {
     --reveal-from-scale: 1;
 }
 
-// data-reveal="soft" plays the stock entrance.
-
 @media (prefers-reduced-motion: reduce) {
-    // Everything shows at once; the selectors repeat the entrance selectors above
-    // at equal specificity and win because they are declared later.
+    // These repeat the entrance selectors above at equal specificity and win because they are
+    // declared later.
     [data-reveal]:not([data-reveal-parked]),
     [data-reveal-group]:not([data-reveal-group="trigger"], [data-reveal-parked]) {
         opacity: 1;

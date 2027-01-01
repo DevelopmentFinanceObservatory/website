@@ -1,9 +1,7 @@
 import { sendMail } from '../mail/send.ts';
 import { mailTransport } from '../mail/settings.ts';
 
-// Email half of the feedback backend, sent through the site's mail transport, the SES API when deployed and SMTP locally (src/lib/mail/settings).
-// FEEDBACK_TO is unset until ONE picks the inbox. data@one.org is the de facto DFO contact address if a default is ever wanted.
-// With no transport configured, email is off and the route relies on storage alone.
+// With no mail transport or no FEEDBACK_TO, email is off and the route relies on storage alone.
 
 export const mailerConfigured = (): boolean =>
     !('missing' in mailTransport(process.env)) &&

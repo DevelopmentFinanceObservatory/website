@@ -1,59 +1,36 @@
 /**
- * The Graph API's schema documents, as served under /internal/graph/schema, and
- * a guard per response that refuses an unexpected shape.
- *
- * A node, term or provenance names itself by `ref` (its dcid) and `label`
- * (its name), as the Graph surface does. Other members keep the server's
- * snake case and Data Commons nouns: `types` is `typeOf`, `sub_class_of` is
- * `subClassOf`, and so on. Each guard checks
- * every member of every node, pattern, term and finding, so a response
- * with a different shape fails at the point it enters, before any screen
- * reads it. A member drawn from a fixed list that may grow (`declared_by`,
- * a finding's `field`, `subject`, `severity` and `code`) passes as any
- * string, and the screens read a value they do not know with plain words.
+ * The Graph API's schema documents, and a guard per response that refuses an unexpected shape
+ * before any screen reads it. Members keep the server's snake case: `sub_class_of` is `subClassOf`.
+ * A member from a list that may grow (`declared_by`, a finding's `code`) passes as any string.
  */
 import { asRecord } from '../asRecord.ts';
 
-/**
- * The origins that declare a node, by the origin ids the Graph API uses
- * elsewhere: DFO, base Data Commons, or the UN System Data Commons.
- */
 export const DECLARERS = ['dfo', 'base', 'un_system'] as const;
 
 export type Declarer = (typeof DECLARERS)[number];
 
-/** True for an origin this page has words for. The server may send others. */
+/** The server may send others. */
 export const isDeclarer = (value: string): value is Declarer =>
     (DECLARERS as readonly string[]).includes(value);
 
-/** The nodes a Class lists as its instances: those typed by it or by any subclass. */
 export type SchemaInstances = {
-    /** The dcids of the instances read, sorted. */
     refs: string[];
     /**
-     * True when `refs` is every instance the graph holds. False for a base
-     * Data Commons class, whose list holds only the instances StatVars use,
-     * and for a list whose read stopped at its cap.
+     * False for a base class, listed only with the instances StatVars use, and for a capped read.
      */
     complete: boolean;
 };
 
-/** One value of an open property: a node by its ref, or a literal. */
 export type OpenValue = { readonly ref: string } | { readonly value: string };
 
-/**
- * Every outgoing property of a node besides the named fields, by property
- * dcid, each with its values sorted. Empty for a node with none.
- */
 export type OtherProperties = Readonly<Record<string, readonly OpenValue[]>>;
 
-/** One node of the schema document. Every list is sorted. */
+/** Every list is sorted. */
 export type SchemaNode = {
     ref: string;
     /** Null when the graph names the node only by its dcid. */
     label: string | null;
     description: string | null;
-    /** The node's `typeOf` values. */
     types: string[];
     alternate_name: string[];
     sub_class_of: string[];
@@ -63,59 +40,41 @@ export type SchemaNode = {
     range_includes: string[];
     classification_code: string[];
     /**
-     * The provenances declaring the node's `typeOf` arc. On a node view's
-     * neighbour, the provenances of the arcs read from it: a member's
-     * `typeOf`, an in-arc subject's `rangeIncludes`, `domainIncludes` or
-     * `subClassOf` arc, a chain class's `subClassOf` edges. Empty on a
-     * neighbour no arc was read from, such as a target of the centre's arcs.
+     * Those of the node's `typeOf` arc. On a node view's neighbour, those of the arcs read from it,
+     * so it can be empty.
      */
     provenances: string[];
-    /**
-     * The origin declaring the node: one of DECLARERS, or an origin the
-     * server names that DECLARERS lacks. Null when the graph names no
-     * declaring provenance for the node. On a node view's neighbour it follows
-     * from `provenances` as read there.
-     */
+    /** One of DECLARERS or another origin. Null when the graph names no declaring provenance. */
     declared_by: string | null;
-    /** Set on a Class that lists its instances, null on every other node. */
+    /** Null on every node but a Class that lists its instances. */
     instances: SchemaInstances | null;
     other_properties: OtherProperties;
 };
 
-/** GET /internal/graph/schema: the instance's model. */
 export type SchemaDocument = {
-    /** Null when the server has no generation to name. */
     generation: string | null;
     nodes: SchemaNode[];
 };
 
-/** One Class or Property on the graph. */
 export type SchemaTerm = {
     ref: string;
     label: string | null;
     types: ('Class' | 'Property')[];
     provenances: string[];
-    /** As on a schema node: one of DECLARERS, another origin, or null. */
     declared_by: string | null;
 };
 
-/**
- * GET /internal/graph/schema/terms: every Class and Property on the graph. GET
- * /internal/graph/schema/terms/un_system has the same shape and lists the terms
- * the UN System Data Commons declares.
- */
+/** GET /internal/graph/schema/terms, and /terms/un_system for the UN System's. */
 export type SchemaTerms = {
     generation: string | null;
     terms: SchemaTerm[];
 };
 
-/** How the graph search found a hit: the dcid as typed, a name, or a StatVar's description. */
 export type GraphSearchVia = 'dcid' | 'name' | 'indicator';
 
-/** A part of the graph search that can fail on its own. `labels` is the read of the hits' names and types. */
+/** Each part can fail alone. `labels` is the read of the hits' names and types. */
 export type GraphSearchSource = 'dcid' | 'names' | 'dfo' | 'base' | 'un_system' | 'labels';
 
-/** One node the graph search found. */
 export type GraphSearchHit = {
     ref: string;
     label: string | null;
@@ -124,33 +83,23 @@ export type GraphSearchHit = {
     via: GraphSearchVia;
 };
 
-/**
- * GET /internal/graph/schema/search: the nodes the graph finds for a query, the
- * exact dcid first, then names, then StatVars by description, and the parts
- * that did not answer.
- */
+/** GET /internal/graph/schema/search, with the parts that did not answer. */
 export type GraphSearch = {
     query: string;
     hits: GraphSearchHit[];
     unavailable: GraphSearchSource[];
 };
 
-/** The terms lists searched beside the model, each present once loaded. */
 export type OutsideTerms = {
-    /** The base terms list. */
     readonly base?: SchemaTerms;
-    /** The UN System Data Commons terms list. */
     readonly un?: SchemaTerms;
-    /** Whether the base switch is on and its list is still loading. */
     readonly baseLoading: boolean;
 };
 
 /**
- * Every term of the outside lists, one per ref. The UN System redeclares
- * some base classes (`Dataset`, `Topic`), and on a ref both lists hold the
- * base row wins. While the base list loads, the UN rows wait with it, so a
- * shared ref never reads as UN first and then flips to base. Once the base
- * list has failed, the UN rows stand alone.
+ * One row per ref. The UN System redeclares some base classes (`Dataset`, `Topic`), and the base
+ * row wins. While the base list loads, the UN rows wait with it, so a shared ref never reads as UN
+ * first and then flips to base. Once the base list has failed, the UN rows stand alone.
  */
 export const outsideTermList = ({ base, un, baseLoading }: OutsideTerms): readonly SchemaTerm[] => {
     const baseTerms = base?.terms ?? [];
@@ -159,7 +108,6 @@ export const outsideTermList = ({ base, un, baseLoading }: OutsideTerms): readon
     return [...baseTerms, ...un.terms.filter((term) => !seen.has(term.ref))];
 };
 
-/** One distinct way a provenance's StatVars use the model. */
 export type SchemaPattern = {
     population_type: string | null;
     measured_property: string;
@@ -168,29 +116,22 @@ export type SchemaPattern = {
     measurement_denominator: string | null;
     constraint_properties: string[];
     observation_properties: string[];
-    /**
-     * On an outside usage document, true when the StatVars' denominator arc
-     * names no value or only provisional nodes. Absent on the DFO document.
-     */
+    /** The denominator names no value or only provisional nodes. Absent on the DFO document. */
     measurement_denominator_unresolved?: boolean;
     stat_var_count: number;
-    /** Up to three StatVar dcids that follow the pattern. */
     examples: string[];
 };
 
-/** One value a constraint property takes, and how many StatVars take it. */
 export type SchemaValueCount = {
     value: string;
     stat_var_count: number;
 };
 
-/** The values one constraint property takes over a provenance's StatVars. */
 export type SchemaConstraintValues = {
     property: string;
     values: SchemaValueCount[];
 };
 
-/** The facet facts of a provenance's coverage series. */
 export type SchemaFacets = {
     units: string[];
     scaling_factors: string[];
@@ -199,74 +140,51 @@ export type SchemaFacets = {
     currencies: string[];
 };
 
-/** How one provenance's StatVars use the model. */
 export type ProvenanceUsage = {
     ref: string;
     label: string | null;
     description: string | null;
     stat_var_count: number;
-    /** Sorted by StatVar count, largest first. */
     patterns: SchemaPattern[];
-    /** One entry per constraint property that names a value. A pattern's constraint property can have none. */
+    /** A pattern's constraint property that names no value has no entry. */
     constraint_values: SchemaConstraintValues[];
     facets: SchemaFacets;
 };
 
-/** One node an outside usage document's patterns or constraint values name. */
 export type UsageTerm = {
     ref: string;
     /** Null when the arcs naming the node give no name, as for `Person`. */
     label: string | null;
-    /** Sorted. Empty when the arcs naming the node give none. */
     types: string[];
 };
 
-/**
- * GET /internal/graph/schema/usage: how each provenance uses the model. GET
- * /internal/graph/schema/usage/base and /internal/graph/schema/usage/un_system have
- * the same shape for the base and UN System Data Commons datasets the
- * deployment serves, and add `terms`.
- */
+/** GET /internal/graph/schema/usage. `/base` and `/un_system` under it add `terms`. */
 export type SchemaUsage = {
     provenances: ProvenanceUsage[];
-    /** On an outside usage document: every node its patterns and constraint values name, sorted by ref. */
+    /** Every node an outside usage document names, sorted by ref. */
     terms?: UsageTerm[];
 };
 
-/**
- * GET /internal/graph/schema/node/{dcid}: one node and its schema neighbours.
- * `{generation, nodes}` has the shape of a SchemaDocument.
- */
+/** GET /internal/graph/schema/node/{dcid}. Has the shape of a SchemaDocument too. */
 export type SchemaNodeView = {
     generation: string | null;
-    /** The node, with every outgoing arc the graph holds. `nodes` leaves it out. */
+    /** Has every outgoing arc the graph has. `nodes` leaves it out. */
     centre: SchemaNode;
-    /**
-     * The centre's neighbours, sorted by ref, each with its label, its types
-     * and the arcs the graph answered that tie it to the centre or to the
-     * centre's `subClassOf` chain.
-     */
+    /** Each has only the arcs that tie it to the centre or to the centre's `subClassOf` chain. */
     nodes: SchemaNode[];
     /**
-     * The listings that stopped at their cap, sorted by ref then property:
-     * `typeOf` on the centre for a value list's members, one of the centre's
-     * own schema arcs, `subClassOf+` on the centre while unread classes
-     * remain below it, `rangeIncludes/subClassOf+` on a Property centre
-     * for its range classes, `typeOf/rangeIncludes` on a value centre for
-     * its type classes, or `rangeIncludes` on a value's type class. Any
-     * entry means the view leaves out neighbours the graph holds. cutsOf
-     * in nodeView.ts maps each to the listings it cuts.
+     * Listings that stopped at their cap, so the view leaves out neighbours. `cutsOf` in
+     * nodeView.ts maps each to what it cuts.
      */
     capped: CappedListing[];
 };
 
-/** One listing of a node view that stopped at its cap, with the node listed and the arc it was listed by. */
 export type CappedListing = { ref: string; property: string };
 
-/** A constraint value as sent: a node dcid, or a literal or null the check flags. */
+/** A node dcid, or a literal or null, which the check flags. */
 export type CheckConstraintValue = string | number | boolean | null;
 
-/** One candidate StatisticalVariable definition. An empty string counts as absent. */
+/** An empty string counts as absent. */
 export type SchemaCheckRow = {
     dcid?: string | null;
     population_type?: string | null;
@@ -278,25 +196,18 @@ export type SchemaCheckRow = {
     observation_properties?: string[];
 };
 
-/** The most rows one check request carries. */
 export const CHECK_MAX_ROWS = 2000;
 
-/** The most constraint properties one check row names. */
 export const CHECK_MAX_CONSTRAINT_PROPERTIES = 16;
 
-/** The most observation properties one check row names. */
 export const CHECK_MAX_OBSERVATION_PROPERTIES = 4;
 
-/**
- * The longest string a check row may send: a definition field, an
- * observation property, a constraint property name or a constraint value.
- */
+/** Applies to every definition field, property name and constraint value. */
 export const CHECK_MAX_STRING_LENGTH = 512;
 
 /** How long the Graph API works on one check request before it answers 503 or 504. */
 export const CHECK_DEADLINE_MS = 30_000;
 
-/** POST /internal/graph/schema/check: 1 to CHECK_MAX_ROWS rows. */
 export type SchemaCheckRequest = {
     rows: readonly SchemaCheckRow[];
 };
@@ -318,11 +229,9 @@ export const FINDING_CODES = [
 
 export type FindingCode = (typeof FINDING_CODES)[number];
 
-/** True for a code this page has a message for. The server may send others. */
 export const isFindingCode = (code: string): code is FindingCode =>
     (FINDING_CODES as readonly string[]).includes(code);
 
-/** The row members a finding's `field` names. */
 export const CHECK_FIELDS = [
     'dcid',
     'population_type',
@@ -336,48 +245,33 @@ export const CHECK_FIELDS = [
 
 export type CheckField = (typeof CHECK_FIELDS)[number];
 
-/** True for a row member this page has words for. The server may name others. */
 export const isCheckField = (field: string): field is CheckField =>
     (CHECK_FIELDS as readonly string[]).includes(field);
 
-/** A finding's value as sent, or as served on `definition_differs`. */
 export type FindingValue = CheckConstraintValue | string[];
 
-/** One fault in one checked row. */
 export type SchemaFinding = {
-    /** The row's index in the request's `rows`. */
     row: number;
-    /** One of CHECK_FIELDS, or a row member the server names that CHECK_FIELDS lacks. */
     field: string;
-    /** The constraint or observation property the finding is about, else null. */
     property: string | null;
-    /**
-     * `property` when the finding judges the property itself, else `value`.
-     * Any other value reads as `value`.
-     */
+    /** `property` when the finding judges the property itself. Anything else reads as `value`. */
     subject: string;
-    /** What was sent for the judged cell: the property dcid when `subject` is `property`. */
+    /** The property dcid when `subject` is `property`. */
     value: FindingValue;
-    /** The served value on `definition_differs`, null otherwise. */
     served: FindingValue;
-    /** One of FINDING_CODES, or a code the server sends that FINDING_CODES lacks. */
     code: string;
     /** `error` or `warning`. Any other value reads as a warning. */
     severity: string;
 };
 
-/**
- * The answer to a check request. The rows checked are the first
- * `rows_checked` sent; the caller resumes at `rows_checked` when it is less
- * than the rows sent.
- */
+/** When `rows_checked` is less than the rows sent, the caller resumes at `rows_checked`. */
 export type SchemaCheckResponse = {
     generation: string | null;
     rows_checked: number;
     findings: SchemaFinding[];
 };
 
-/** A response whose shape differs from the one these types describe. */
+/** Thrown by every guard here, naming the first member out of shape. */
 export class WireShapeError extends Error {
     override name = 'WireShapeError';
 }
@@ -414,7 +308,6 @@ const oneOf =
         }
     };
 
-/** A list whose every element passes `item`. */
 const list =
     (item: Check): Check =>
     (value, path) => {
@@ -422,7 +315,6 @@ const list =
         for (let at = 0; at < value.length; at += 1) item(value[at], `${path}[${at}]`);
     };
 
-/** An object holding every one of `members`, and each of `optional` it holds passing its check. */
 const obj =
     (members: Record<string, Check>, optional: Record<string, Check> = {}): Check =>
     (value, path) => {
@@ -439,7 +331,6 @@ const obj =
 
 const strList = list(str);
 
-/** An open property's value: an object holding exactly one of `ref` and `value`, a string. */
 const openValue: Check = (value, path) => {
     const record = asRecord(value);
     const keys = record ? Object.keys(record) : [];
@@ -452,7 +343,6 @@ const openValue: Check = (value, path) => {
 
 const openValues = list(openValue);
 
-/** A map from property dcid to a list of open values. */
 const openMap: Check = (value, path) => {
     const record = asRecord(value);
     if (!record) return fail(path, 'an object');
@@ -574,7 +464,6 @@ const schemaCheckResponse = obj({
     ),
 });
 
-/** Refuses a list of entries that names one ref twice, naming the repeat. */
 const onePerRef = (entries: readonly { readonly ref: string }[], path: string): void => {
     const seen = new Set<string>();
     for (const [at, { ref }] of entries.entries()) {
@@ -601,10 +490,6 @@ const graphSearch = obj({
 
 // Each guard runs its checks, then narrows. The checks make the cast true.
 
-/**
- * The schema document, or a WireShapeError naming the first member out of
- * shape or the first ref listed twice.
- */
 export const readSchema = (body: unknown): SchemaDocument => {
     schemaDocument(body, 'schema');
     const document = body as SchemaDocument;
@@ -612,10 +497,6 @@ export const readSchema = (body: unknown): SchemaDocument => {
     return document;
 };
 
-/**
- * The terms list, or a WireShapeError naming the first member out of shape
- * or the first ref listed twice.
- */
 export const readTerms = (body: unknown): SchemaTerms => {
     schemaTerms(body, 'terms');
     const document = body as SchemaTerms;
@@ -623,10 +504,6 @@ export const readTerms = (body: unknown): SchemaTerms => {
     return document;
 };
 
-/**
- * The UN System Data Commons terms list, as readTerms reads it, keeping only
- * the rows whose `declared_by` is `un_system`.
- */
 export const readUnTerms = (body: unknown): SchemaTerms => {
     const document = readTerms(body);
     return {
@@ -635,10 +512,6 @@ export const readUnTerms = (body: unknown): SchemaTerms => {
     };
 };
 
-/**
- * The usage document, or a WireShapeError naming the first member out of
- * shape or the first ref listed twice.
- */
 export const readUsage = (body: unknown): SchemaUsage => {
     schemaUsage(body, 'usage');
     const document = body as SchemaUsage;
@@ -647,16 +520,11 @@ export const readUsage = (body: unknown): SchemaUsage => {
     return document;
 };
 
-/** A graph search answer, or a WireShapeError naming the first member out of shape. */
 export const readGraphSearch = (body: unknown): GraphSearch => {
     graphSearch(body, 'search');
     return body as GraphSearch;
 };
 
-/**
- * A node view, or a WireShapeError naming the first member out of shape or
- * the first neighbour listed twice.
- */
 export const readNodeView = (body: unknown): SchemaNodeView => {
     schemaNodeView(body, 'node');
     const view = body as SchemaNodeView;
@@ -664,7 +532,6 @@ export const readNodeView = (body: unknown): SchemaNodeView => {
     return view;
 };
 
-/** A check response, or a WireShapeError naming the first member out of shape. */
 export const readCheckResponse = (body: unknown): SchemaCheckResponse => {
     schemaCheckResponse(body, 'check');
     return body as SchemaCheckResponse;

@@ -2,15 +2,12 @@
 @use "mixins" as *;
 @use "breakpoints" as *;
 
-// The rem(836) content column's insets.
 .section {
     --search-inset: #{rem(30)};
 
     position: relative;
     background-color: var(--color-bg);
 }
-
-// --- Hero contents (the box itself is PageHero) -------------------------------
 
 .back {
     @include flex(row, flex-start, center);
@@ -30,7 +27,6 @@
     }
 }
 
-// The arrow sits in a small lighter square (a step up from the box).
 .backIcon {
     @include flex(row, center, center);
 
@@ -62,34 +58,26 @@
     letter-spacing: -0.01em;
 }
 
-// The tabs row hugs the box's bottom edge (the box has no bottom padding).
 .tabs {
     align-self: stretch;
     margin-top: auto;
 }
 
-// Visit Source inside the box — tablet / phone only.
 .visitInline {
     display: none;
     margin-bottom: rem(30);
 }
 
-// --- Body -------------------------------------------------------------------
-
-// rem(100) from the hero to the first separator; the content column is
-// rem(836) wide (plus the side insets), centred.
 .body {
     max-width: calc(#{rem(836)} + 2 * var(--search-inset));
     padding: rem(100) var(--search-inset) 0;
     margin-inline: auto;
 
-    // A tab switch scrolls here — flush with the viewport top: the bar hides
-    // on a downward scroll anyway, and the body's own top padding is the air.
+    // A tab switch scrolls here, flush with the viewport top: the bar hides on a downward scroll,
+    // and the body's top padding gives the space.
     scroll-margin-top: 0;
 }
 
-// Shown above the tab's body when the platform could not read part of the
-// document.
 .notice {
     @include font-size(17px, 1.3);
 
@@ -100,12 +88,10 @@
     letter-spacing: -0.01em;
 }
 
-// Overview: hairline-separated two-column blocks (title left, content right).
 .overview {
     @include flex(column, flex-start, stretch);
 }
 
-// Every separator sits rem(42) above and rem(42) below its content.
 .block {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -137,8 +123,6 @@
     max-width: rem(413);
 }
 
-// "Publisher", "Type", "Source data URL"… have rem(20) under each and rem(30)
-// above the ones that follow a value.
 .label {
     @include font-size(14px, 1.1);
 
@@ -154,7 +138,6 @@
     }
 }
 
-// A code box's label: rem(10) above the box (the plain rem(20) is for text).
 .labelCode {
     @include flex(row, flex-start, center);
 
@@ -182,8 +165,6 @@
     overflow-wrap: anywhere;
 }
 
-// Rendered Markdown: paragraphs and lists sit a rem(16) apart, the first
-// flush with the top.
 .markdown {
     > * + * {
         margin-top: rem(16);
@@ -199,8 +180,8 @@
         text-decoration: underline;
     }
 
-    // Long URLs and inline code break rather than push the column wider;
-    // a fenced block scrolls sideways instead of being clipped by the page.
+    // Long URLs and inline code break rather than push the column wider. A fenced block scrolls
+    // sideways, since the page would clip it.
     a,
     code {
         overflow-wrap: anywhere;
@@ -216,7 +197,6 @@
     }
 }
 
-// Methodology folds to a few lines behind "+ Read More".
 .proseClamped {
     display: -webkit-box;
     overflow: hidden;
@@ -232,7 +212,6 @@
     margin-top: rem(40);
 }
 
-// Version History: one group per change kind, its label above the notes.
 .changeGroup + .changeGroup {
     margin-top: rem(24);
 }
@@ -254,7 +233,6 @@
     list-style: none;
 }
 
-// Transformation Log: numbered white cards, the number glued to its box.
 .log {
     @include flex(column, flex-start, stretch);
 
@@ -291,8 +269,8 @@
         display: block;
     }
 
-    // Screen-tall at least, so a tab switch can always scroll the hero
-    // clean out of view — even for a short log.
+    // Screen-tall at least, so that a tab switch can always scroll the hero out of view, even for a
+    // short log.
     .body {
         min-height: 100svh;
     }
@@ -310,8 +288,6 @@
         @include font-size(36px, 1);
     }
 
-    // The page's phone gutter — the content runs wider than the desktop
-    // column's insets.
     .body {
         padding: rem(60) var(--page-gutter) 0;
     }

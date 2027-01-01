@@ -9,26 +9,18 @@ import {
 
 import { sheetTweenDuration } from '@/lib/studio/promptShell';
 
-// Marks the outgoing copy inside `.upper`, so a later snapshot leaves it out.
 const COPY = 'data-dock-tween-copy';
 
 const FADE_IN = 150;
 const FADE_OUT = 80;
-// The incoming content starts to show this long into a growing tween, and
-// shows over the last FOLD_FADE of a shrinking one.
 const OPEN_DELAY = 40;
 const FOLD_FADE = 140;
 
-/** `.upper` as drawn just before React commits a change of sheet. */
 type Snapshot = {
     height: number;
-    // Focus mode held the box, or was folding it, before the change.
     focus: boolean;
-    // Inert, id-stripped, and not yet in the document.
     copy: HTMLElement;
-    // The scroll offsets of the copy's scrolled parts, applied once it is drawn.
     scrolls: [Element, number, number][];
-    // `.upper`'s own children, to tell what React kept from what it drew anew.
     before: Element[];
 };
 
@@ -37,7 +29,7 @@ type Tween = {
     animations: Animation[];
     copy: HTMLElement | null;
     pinned: HTMLElement[];
-    // While true the dock's measure waits: the heights it reads are mid-tween.
+    // While true the dock's measure waits, since the heights it reads are mid-tween.
     held: boolean;
 };
 
@@ -61,7 +53,6 @@ const takeSnapshot = (upper: HTMLElement): Snapshot | null => {
 
     copy.querySelectorAll(`[${COPY}]`).forEach((part) => part.remove());
     copy.querySelectorAll('[id]').forEach((part) => part.removeAttribute('id'));
-    // PromptDock.tsx finds focus counterparts by `data-dock`.
     copy.querySelectorAll('[data-dock]').forEach((part) => part.removeAttribute('data-dock'));
     copy.removeAttribute('data-tween');
     copy.setAttribute(COPY, '');
@@ -77,7 +68,6 @@ const takeSnapshot = (upper: HTMLElement): Snapshot | null => {
     };
 };
 
-/** Undoes every trace of a tween: its animations, its copy, its pins. */
 const unpin = (tween: Tween) => {
     tween.held = false;
     tween.upper.removeAttribute('data-tween');
@@ -104,9 +94,8 @@ type SnapshotProps = {
 };
 
 /**
- * Hands `.upper` as drawn before a change of sheet to `onChange`, after the
- * change commits. A class component: no hook runs before React's DOM writes,
- * and getSnapshotBeforeUpdate does.
+ * Passes `.upper` as drawn before a change of sheet to `onChange`, after the change commits. A
+ * class component: no hook runs before React's DOM writes, and getSnapshotBeforeUpdate does.
  */
 class SheetSnapshot extends Component<SnapshotProps> {
     getSnapshotBeforeUpdate(previous: SnapshotProps): Snapshot | null {
@@ -130,13 +119,9 @@ const isScale = (animation: Animation) =>
     animation instanceof CSSTransition && animation.transitionProperty === 'scale';
 
 /**
- * Tweens the height of the dock's region above the field (`.upper`) when
- * its sheet changes, with the box's foot fixed. The incoming content stands
- * at its final size against the region's foot, and the region clips it; a
- * copy of the outgoing content fades out above it. Render `snapshot` in the
- * dock, and have the dock's measure wait while `held()` is true; `onSettle`
- * measures the dock, once as a tween starts (at its final layout) and once
- * as it ends.
+ * Tweens the height of the dock's region above the field (`.upper`) when its sheet changes. Render
+ * `snapshot` in the dock, and have the dock's measure wait while `held()` is true. `onSettle`
+ * measures the dock, once as a tween starts (at its final layout) and once as it ends.
  */
 export const useSheetTween = ({
     sheet,
@@ -217,10 +202,8 @@ export const useSheetTween = ({
             return;
         }
 
-        // The root's heights take their final values here, at the final layout.
         onSettle();
 
-        // Each child keeps its final height while the region's height moves.
         const heights = children.map((child) => child.getBoundingClientRect().height);
 
         children.forEach((child, index) =>
@@ -230,7 +213,7 @@ export const useSheetTween = ({
 
         const { copy } = snapshot;
 
-        // What React kept shows in place; the copy shows only what left.
+        // What React kept shows in place, and the copy shows only what left.
         snapshot.before.forEach((child, index) => {
             const part = copy.children[index];
 
@@ -286,7 +269,6 @@ export const useSheetTween = ({
         live.current = tween;
     };
 
-    // Focus mode folds the box at its resting layout.
     useLayoutEffect(() => {
         if (focus) {
             stop(live);

@@ -29,7 +29,6 @@ const info = (partial: Partial<CardInfo>): CardInfo => ({
     ...partial,
 });
 
-// A described card as dfo-apis serves it, whose latest period is 2024.
 const described: unknown = JSON.parse(
     readFileSync(
         new URL('./fixtures/descriptions/description-card-revision.json', import.meta.url),
@@ -57,12 +56,10 @@ test('the cards read as one period, or as the earliest and latest by the day eac
     const cases: [(string | null)[], string | null][] = [
         [[], null],
         [[null, null], null],
-        // A card with no period could be older or newer than the rest.
         [['2024', null, '2024'], null],
         [['2024', '2024'], '2024'],
         [['2024', '2022', '2023'], '2022–2024'],
         [['2018/2022', '2024-Q3'], '2022–2024-Q3'],
-        // A year runs to December, after its months, quarters and halves.
         [['2024', '2024-06', '2024-Q1'], '2024-Q1–2024'],
         [['2024-H1', '2024-05-31', '2023-12'], '2023-12–2024-H1'],
     ];
@@ -81,13 +78,11 @@ test("a Library snapshot's Data through fact names a period only when every data
         ['known and different', dates('2024', '2022'), '2022–2024'],
     ];
 
-    // As LibraryArtifact reads a snapshot's cardDates.
     for (const [name, cardDates, expected] of cases) {
         assert.equal(dataThroughText(cardDates.map((date) => date.dataThrough)), expected, name);
     }
 });
 
-// A data card through `period` (null: none named) and a text card.
 const card = (id: string, period: string | null): TableWidget => ({
     kind: 'table',
     id,
@@ -98,7 +93,6 @@ const card = (id: string, period: string | null): TableWidget => ({
 });
 const text: TextWidget = { kind: 'text', id: 'n1', title: 'Mine', body: 'Words' };
 
-// A live render names the frame it drew on.
 const LIVE_FRAME = {
     rendering: 'live',
     frame: { id: `spec_${'a'.repeat(32)}`, content_version: `cv_${'a'.repeat(32)}` },
@@ -192,7 +186,6 @@ test("More Info says of a card's data what its slot does, in the words of the pa
     const older = 'Data through 2022 · may not be the latest';
     const live = structuredClone(described) as { freshness: { latest_period: string } };
 
-    // A span runs through its last point, in the line and in the row.
     live.freshness.latest_period = '2018/2022';
 
     for (const [name, cardInfo, lines] of [
@@ -233,7 +226,6 @@ test("More Info says of a card's data what its slot does, in the words of the pa
             name,
         );
 
-        // Newer data is building, or the page does not know the slot's freshness.
         for (const canvas of [on('pending'), on(null), undefined]) {
             assert.equal(viewOn(canvas).live, null, name);
         }

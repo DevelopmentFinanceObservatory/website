@@ -1,22 +1,13 @@
 /**
- * An in-memory fixed-window count per caller key, for one server instance.
- * The proxy falls back to it when the shared count in Postgres
- * (./limitCounter) fails or is slow, so a burst sent while the database is
- * struggling is still held to its limit on each instance, instead of passing
- * uncounted. A caller served by several instances can reach the limit times
- * the instance count at worst, which is far under no limit.
+ * An in-memory fixed-window count for one server instance, used when the shared count in Postgres
+ * fails or is slow, so a burst is still held to its limit on each instance instead of passing
+ * uncounted.
  *
- * Each shared count that succeeds is recorded here too, so a fallback goes on
- * from the caller's shared count in the current window rather than from zero:
- * a caller already refused in the window stays refused when the database
- * then fails. The shared count sent last is the one kept, a lower one
- * included, so a counter an operator deletes (an account's daily usage
- * reset) is followed here on the caller's next shared count.
+ * Each shared count that succeeds is recorded here too, so a caller already refused in the window
+ * stays refused when the database then fails. The shared count sent last is the one kept, a lower
+ * one included, so a counter an operator resets is followed here.
  *
- * Windows are aligned to the Unix epoch, as the shared counters' are. The
- * memory is bounded: a full map first drops the windows that have ended and
- * then its oldest keys. An evicted key starts over, which is the same
- * leniency as a fresh instance.
+ * The memory is bounded. An evicted key starts over, which is as lenient as a fresh instance.
  */
 import {
     countVerdict,
@@ -34,27 +25,15 @@ export const FALLBACK_MAX_KEYS = 10_000;
 
 export type FallbackCounter = {
     hit(key: string, limit: number): Verdict;
-    /**
-     * Whether one more hit on `key` fits within `limit` in the current
-     * window, counting nothing.
-     */
     peek(key: string, limit: number): Verdict;
     /**
-     * Takes the shared count's verdict for `key` as its count so far in the
-     * window in effect at `sentAt`, when the count was sent. A count that
-     * crosses a window boundary on its way back is filed under the window it
-     * was sent in: a count the database made in the later window then lapses
-     * early, which errs lenient, and never carries a spent allowance into a
-     * fresh window. A count sent after the one held replaces it, so a
-     * shared counter that went down (an operator's reset) is followed; one
-     * sent earlier only raises it.
+     * `sentAt` is when the shared count was sent, and the count is filed under that window. One
+     * that crosses a boundary on its way back then lapses early, which errs lenient, and never
+     * brings a spent allowance into a fresh window. A count sent after the one kept replaces it,
+     * and one sent earlier only raises it.
      */
     record(key: string, verdict: Verdict, sentAt: number): void;
-    /**
-     * Gives back one hit on `key` in the current window, whether it was
-     * counted here or recorded from the shared count. A key from an earlier
-     * window, or at 0, is left alone.
-     */
+    /** A key from an earlier window, or at 0, is left alone. */
     refund(key: string): void;
     size(): number;
 };
@@ -64,9 +43,7 @@ export const createFallbackCounter = (
     { now = Date.now, maxKeys = FALLBACK_MAX_KEYS }: { now?: () => number; maxKeys?: number } = {},
 ): FallbackCounter => {
     const windowMs = windowS * 1000;
-    // The window a key was last counted in, how many calls it held, and when
-    // the count it holds was taken: the send time of the shared count
-    // recorded, or the time of a hit counted here.
+    // `at` is the send time of the shared count recorded, or the time of a hit counted here.
     const counts = new Map<string, { window: number; count: number; at: number }>();
 
     // Re-inserted, so insertion order stays the order of last use.
@@ -117,17 +94,13 @@ export const createFallbackCounter = (
             const window = Math.floor(sentAt / windowMs);
             const known = counts.get(key);
 
-            // A count from a window already over says nothing about this one,
-            // and leaves any newer count alone.
+            // A count from a window already over says nothing about this one.
             if (window < Math.floor(now() / windowMs) || (known && known.window > window)) {
                 return;
             }
 
-            // A refusal carries no count past the limit, and one past it is
-            // enough to keep refusing. A count sent after the one held, and
-            // after any hit counted here, replaces it, a lower one included.
-            // Replies can arrive out of order, so one sent no later than the
-            // count held only raises it.
+            // One past the limit is enough to keep refusing. Replies can arrive out of order, so
+            // one sent no later than the count kept only raises it.
             const count = allowed ? limit - remaining : limit + 1;
 
             if (known?.window === window && known.at >= sentAt) {
@@ -147,13 +120,6 @@ export const createFallbackCounter = (
     };
 };
 
-/**
- * Count one anonymous call on `plan` in memory, in admitHit's order
- * (./limitCounter): read the gates, count the call's own per-minute and
- * daily counts, then debit the gates, each step only once the one before
- * admits the call. `minute` and `day` are the counters of the per-minute
- * and daily stages.
- */
 export const admitInMemory = (
     plan: AdmissionPlan,
     { minute, day }: { minute: FallbackCounter; day: FallbackCounter },

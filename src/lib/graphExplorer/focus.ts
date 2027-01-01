@@ -1,14 +1,6 @@
 /**
- * What the focus picture draws around one term or dataset: a box per kind of
- * connection, each on one side of the centre with the words on its join.
- *
- * - above: broader terms (for a value, also its value list)
- * - left: what the term is used with or applies to
- * - right: what the term connects to
- * - below: narrower terms
- *
- * Each box lists every entry, most used first. A screen shows the first
- * BOX_LIMIT and opens the rest where `more` says.
+ * Broader terms go above, what the centre is used with at the left, what it connects to at the
+ * right, and narrower terms below.
  */
 import { count, plural } from './counts.ts';
 import { outsideTerm, termOrigin, type TermSources } from './lists.ts';
@@ -30,24 +22,21 @@ import type { SchemaNode, SchemaPattern, UsageTerm } from './wire.ts';
 
 export type Side = 'up' | 'left' | 'right' | 'down';
 
-/** A schema arc a box's entries hold with the centre, named as Data Commons names it. */
 export type ArcProperty =
     'subClassOf' | 'subPropertyOf' | 'specializationOf' | 'typeOf' | 'rangeIncludes';
 
-/** A StatVar's arc to the class it is about or to a property it uses. */
 export type StatVarProperty =
     'populationType' | 'measuredProperty' | 'observationProperties' | 'constraintProperties';
 
 /**
  * How a box's entries reach the centre on the graph.
  *
- * - `arc`: each entry and the centre hold one of `properties`. With `out` the
- *   centre is the subject ("centre subClassOf entry"), with `in` the entry is.
- * - `statVars`: StatVars are the subject of two arcs, one to the centre
- *   (`centre`) and one to each entry (`entries`). `centre` is null on a
- *   dataset, whose StatVars the usage document lists by dataset.
- * - `valueList`: each entry (a property) `rangeIncludes` the list, and the
- *   centre (a value) is `typeOf` it.
+ * - `arc`: with `out` the centre is the subject ("centre subClassOf entry"), with `in` the entry
+ *   is.
+ * - `statVars`: StatVars are the subject of two arcs, one to the centre and one to each entry.
+ *   `centre` is null on a dataset, whose StatVars the usage document lists by dataset.
+ * - `valueList`: each entry (a property) `rangeIncludes` the list, and the centre (a value) is
+ *   `typeOf` it.
  */
 export type Via =
     | {
@@ -59,51 +48,38 @@ export type Via =
           readonly kind: 'statVars';
           readonly centre: readonly StatVarProperty[] | null;
           readonly entries: readonly StatVarProperty[];
-          /** How many StatVars link the centre to the box's entries. */
           readonly statVars: number;
-          /** Whether some of those StatVars are about a narrower class of the centre. */
           readonly kinds: boolean;
-          /** How many entries only StatVars about a narrower class of the centre reach. */
           readonly kindsOnly: number;
       }
     | { readonly kind: 'valueList'; readonly list: string };
 
 export type FocusBox = {
-    /** Unique among one picture's boxes. */
     readonly key: string;
     readonly side: Side;
     readonly title: string;
-    /** The words on the line between the box and the centre, read along its arrow. */
     readonly join: string;
     readonly via: Via;
-    /** The link written out with the centre's name, for the join's bubble. */
     readonly triple: string;
-    /** What an entry reached only through narrower classes means, for the bubble. Null for none. */
     readonly note: string | null;
-    /** The link as one sentence, for a screen reader. */
     readonly sentence: string;
     readonly ids: readonly string[];
-    /** Where "All N" opens the full list: the class's scoped list, or the panel. */
     readonly more: 'list' | 'panel';
-    /** For a dataset's splits, the members of each property's value list it uses. */
     readonly values: ReadonlyMap<string, ValuesUsed> | null;
 };
 
 /**
- * How a box's join is drawn: solid for one arc, dashed through a midpoint dot
- * for a chain. A chain's heads point away from the dot (`outward`), at it
- * (`inward`), or only at the box (`box`).
+ * Solid for one arc, dashed through a midpoint dot for a chain. `outward` and `inward` are relative
+ * to the dot.
  */
 export type LinkShape =
     | { readonly dashed: false; readonly head: 'box' | 'centre' }
     | { readonly dashed: true; readonly heads: 'outward' | 'inward' | 'box' };
 
 /**
- * The arrowheads of a box's join. One arc points from subject to object.
- * StatVars are the subject of both their arcs, so both heads point away from
- * the dot. A value list is the object of both, so both point at it. A
- * dataset's link to its StatVars comes from the usage document, which states
- * no arc between them, so that half has no head.
+ * One arc points from subject to object. StatVars are the subject of both their arcs, so both heads
+ * point away from the dot. A value list is the object of both, so both point at it. The usage
+ * document states no arc between a dataset and its StatVars, so that half has no head.
  */
 export const linkShape = (via: Via): LinkShape => {
     switch (via.kind) {
@@ -119,13 +95,12 @@ export const linkShape = (via: Via): LinkShape => {
     }
 };
 
-/** One end of a half of a join in reading order: `start` is top or left, `end` is bottom or right. */
+/** In reading order: `start` is top or left, `end` is bottom or right. */
 export type End = 'start' | 'end';
 
 /**
- * Where the arrowhead sits on each half of a join, the half read first and
- * then the other. Each is an end of that half, or null for none. `boxFirst` says whether
- * the box sits before the join in reading order (above it, or left of it).
+ * The head on each half of a join, in reading order, or null for none. `boxFirst` says that the box
+ * sits above the join or left of it.
  */
 export const headsOf = (shape: LinkShape, boxFirst: boolean): readonly [End | null, End | null] => {
     const atBox: readonly [End | null, End | null] = boxFirst ? ['start', null] : [null, 'end'];
@@ -141,10 +116,8 @@ export const headsOf = (shape: LinkShape, boxFirst: boolean): readonly [End | nu
     }
 };
 
-/** The most entries a box shows before its "All N" control. */
 export const BOX_LIMIT = 8;
 
-/** The kinds a narrower or broader entry of each kind keeps. */
 const SAME_KIND: Record<Kind, readonly Kind[]> = {
     class: ['class', 'valueList'],
     valueList: ['valueList'],
@@ -152,7 +125,6 @@ const SAME_KIND: Record<Kind, readonly Kind[]> = {
     value: ['value'],
 };
 
-/** The reader's words for each arc, read from subject to object. */
 const ARC_WORDS: Readonly<Record<ArcProperty, string>> = {
     subClassOf: 'is a kind of',
     subPropertyOf: 'narrows',
@@ -161,7 +133,6 @@ const ARC_WORDS: Readonly<Record<ArcProperty, string>> = {
     rangeIncludes: 'takes values from',
 };
 
-/** The objects of each arc on a node. */
 const ARC_OBJECTS: Readonly<Record<ArcProperty, (node: SchemaNode) => readonly string[]>> = {
     subClassOf: (node) => node.sub_class_of,
     subPropertyOf: (node) => node.sub_property_of,
@@ -170,10 +141,8 @@ const ARC_OBJECTS: Readonly<Record<ArcProperty, (node: SchemaNode) => readonly s
     rangeIncludes: (node) => node.range_includes,
 };
 
-/** The arcs model.broader and model.narrower follow. */
 const BROADER_ARCS: readonly ArcProperty[] = ['subClassOf', 'subPropertyOf', 'specializationOf'];
 
-/** The StatVar arc each role is. */
 const ROLE_ARC: Readonly<Record<Role, StatVarProperty>> = {
     measured: 'measuredProperty',
     between: 'observationProperties',
@@ -191,10 +160,6 @@ const hasRole = (pattern: SchemaPattern, role: Role, id: string): boolean => {
     }
 };
 
-/**
- * An arc box's link: the arcs among `arcs` that hold at least one entry, with
- * the centre as subject (`out`) or object (`in`).
- */
 const arcVia = (
     model: Model,
     centre: string,
@@ -214,7 +179,6 @@ const arcVia = (
     });
 };
 
-/** The class and every class narrower than it. */
 const andNarrower = (model: Model, classId: string): Set<string> => {
     const seen = new Set([classId]);
     for (const next of seen) {
@@ -225,7 +189,6 @@ const andNarrower = (model: Model, classId: string): Set<string> => {
 
 const patternsCache = new WeakMap<Model, readonly SchemaPattern[]>();
 
-/** Every dataset's patterns, gathered once per model. */
 const allPatterns = (model: Model): readonly SchemaPattern[] => {
     let patterns = patternsCache.get(model);
     if (patterns === undefined) {
@@ -235,7 +198,6 @@ const allPatterns = (model: Model): readonly SchemaPattern[] => {
     return patterns;
 };
 
-/** The patterns about a class or a narrower one, for its role boxes. */
 const patternsAbout = (model: Model, classId: string): readonly SchemaPattern[] => {
     const about = andNarrower(model, classId);
     return allPatterns(model).filter(
@@ -243,10 +205,6 @@ const patternsAbout = (model: Model, classId: string): readonly SchemaPattern[] 
     );
 };
 
-/**
- * A class's role box, where StatVars about the class or a narrower one use each
- * entry in `role`. `about` holds the patterns about the class or a narrower one.
- */
 const classRoleVia = (
     classId: string,
     role: Role,
@@ -273,7 +231,8 @@ const classRoleVia = (
     });
 };
 
-/** A property's "Used with" box, where StatVars about each entry use the property in some role. */
+/** For a property's "Used with" box, where StatVars about each entry use the property in some
+ *  role. */
 const usedWithVia = (model: Model, propertyId: string, ids: readonly string[]): Via => {
     const classes = new Set(ids);
     const roles = new Set<Role>();
@@ -297,7 +256,6 @@ const usedWithVia = (model: Model, propertyId: string, ids: readonly string[]): 
     });
 };
 
-/** A dataset's box, built from the dataset's StatVars that name an entry by `arc`. */
 const datasetVia = (
     view: DatasetView,
     ids: readonly string[],
@@ -321,7 +279,6 @@ const datasetVia = (
 
 const EACH = 'each of these';
 
-/** The link in arrows, as the bubble shows it: "each of these → subClassOf → Country". */
 const tripleText = (centre: string, side: Side, via: Via, label: (id: string) => string) => {
     switch (via.kind) {
         case 'arc': {
@@ -350,7 +307,6 @@ const tripleText = (centre: string, side: Side, via: Via, label: (id: string) =>
     }
 };
 
-/** The link as a sentence: "Graph link: each entry subClassOf Country." */
 const sentenceText = (centre: string, via: Via, label: (id: string) => string): string => {
     switch (via.kind) {
         case 'arc': {
@@ -383,13 +339,11 @@ type BoxSpec = {
     readonly title: string;
     readonly ids: readonly string[];
     readonly via: Via;
-    /** The join's words for a chain. An arc box reads its arcs' words. */
     readonly phrase?: string;
     readonly more?: FocusBox['more'];
     readonly values?: FocusBox['values'];
 };
 
-/** A box with its join words, bubble text and sentence, all read from `via`. */
 const box = (centre: string, label: (id: string) => string, spec: BoxSpec): FocusBox => {
     const { via } = spec;
     const join =
@@ -418,10 +372,6 @@ const box = (centre: string, label: (id: string) => string, spec: BoxSpec): Focu
 
 const boxesCache = new WeakMap<Model, Map<string, readonly FocusBox[]>>();
 
-/**
- * The boxes around a term the model holds, empty boxes left out. An id the
- * model lacks gets []. Each model computes a term's boxes once.
- */
 export function nodeBoxes(model: Model, id: string): readonly FocusBox[] {
     let byId = boxesCache.get(model);
     if (byId === undefined) {
@@ -476,7 +426,6 @@ function buildNodeBoxes(model: Model, id: string): readonly FocusBox[] {
             via: arcVia(model, id, ids, ['rangeIncludes'], 'in'),
         });
 
-    // The properties StatVars about the term use, by role: a class's, or a UN series' (a value).
     const roleBoxes = (more: FocusBox['more']): FocusBox[] => {
         const { groups } = model.propertiesOf(id);
         const about = patternsAbout(model, id);
@@ -570,7 +519,6 @@ function buildNodeBoxes(model: Model, id: string): readonly FocusBox[] {
                     }),
                 );
             }
-            // A value has no scoped list, so "All N" opens the panel.
             if (model.isPopulationType(id)) boxes.push(...roleBoxes('panel'));
             boxes.push(narrowerBox('Narrower values'));
             break;
@@ -579,18 +527,15 @@ function buildNodeBoxes(model: Model, id: string): readonly FocusBox[] {
     return Object.freeze(boxes.filter((entry) => entry.ids.length > 0));
 }
 /**
- * How many properties a class declares that no dataset's pattern about it
- * uses. 0 for any other id.
+ * How many properties a class declares that no dataset's pattern about it uses. 0 for any other id.
  */
 export function definedNotUsed(model: Model, id: string): number {
     return model.kind(id) === 'class' ? model.propertiesOf(id).groups.unused.length : 0;
 }
 
 /**
- * Whether a node's panel lists the StatVars that use it. A value list's
- * panel lists its members' use instead. A StatVar is used only when another
- * StatVar names it, as a denominator names `Count_Person`, so its panel
- * lists them only then.
+ * A value list's panel lists its members' use instead. A StatVar is used only when another StatVar
+ * names it, as a denominator names `Count_Person`.
  */
 export function listsUsers(model: Model, id: string): boolean {
     if (model.kind(id) === 'valueList') return false;
@@ -598,7 +543,6 @@ export function listsUsers(model: Model, id: string): boolean {
     return !statVar || model.usage(id).total > 0;
 }
 
-/** The boxes around a dataset, each in the dataset's own order of use, empty boxes left out. */
 export function datasetBoxes(view: DatasetView): readonly FocusBox[] {
     const values = new Map<string, ValuesUsed>();
     for (const split of view.splits) {
@@ -632,9 +576,8 @@ export function datasetBoxes(view: DatasetView): readonly FocusBox[] {
 }
 
 /**
- * A property's declared domain when it differs from the classes the picture
- * shows it used with. Null when the two hold the same classes or the
- * property declares none.
+ * A property's declared domain when it differs from the classes the picture shows it used with.
+ * Null when they match or the property declares none.
  */
 export function declaredDomain(model: Model, id: string): readonly string[] | null {
     const domain = model.node(id)?.domain_includes ?? [];
@@ -644,28 +587,19 @@ export function declaredDomain(model: Model, id: string): readonly string[] | nu
     return same ? null : domain;
 }
 
-/**
- * One value of an open property as the panel shows it: a link to a node the
- * model holds, named as the value-list table names it, else text.
- */
 export type OpenEntryValue =
     | { readonly kind: 'node'; readonly id: string; readonly name: string }
     | { readonly kind: 'text'; readonly text: string };
 
-/** One open property of a node with its label and values. */
 export type OpenEntry = {
     readonly property: string;
-    /** The property's name when the model holds it, else its dcid. */
     readonly label: string;
     readonly values: readonly OpenEntryValue[];
 };
 
 /**
- * A node's open properties in the document's order. A dcid value the model
- * holds as a node or dataset is a `node`, named by its plain name
- * (plainName), or by its full label where two values of the line share a
- * plain name, as openColumns names a reference. Any other dcid and every
- * literal is `text`. Empty for a node the model lacks.
+ * A dcid value the model has is a `node`, named by its full label where two values of the line
+ * share a plain name. Anything else is `text`.
  */
 export function openEntries(model: Model, id: string): readonly OpenEntry[] {
     const node = model.node(id);
@@ -700,35 +634,21 @@ export function openEntries(model: Model, id: string): readonly OpenEntry[] {
     });
 }
 
-/** What is centred: a term (`?node=`) or a dataset (`?dataset=`). */
 export type Centre = { readonly kind: 'node' | 'dataset'; readonly id: string };
 
-/** The line under the centre's name. */
 export type CentreSub =
     | { readonly kind: 'statVars'; readonly count: number }
     | { readonly kind: 'codes'; readonly codes: readonly string[] }
     | { readonly kind: 'dcid'; readonly id: string };
 
-/** The centre of the picture as its heading shows it. */
 export type CentreHeading = {
-    /** The words over the name: what the centre is. */
     readonly kind: string;
     readonly name: string;
     readonly sub: CentreSub | null;
-    /**
-     * The origin declaring the centre, as a node's `declared_by`, for the tag
-     * after its name (termOrigin). Null for a dataset and for a term whose
-     * origin nothing loaded names.
-     */
     readonly declaredBy: string | null;
 };
 
-/**
- * What a term the model knows only from a usage document's `terms` is, read
- * from its types: a Class, a Property, or a value such as a UN series, read
- * as kindWords reads a value, so a series reads as its series class. "Not in
- * the DFO model" when no usage document names it.
- */
+/** A value is read by its types, so a UN series reads as its series class. */
 export const termKindWords = (model: Model, term: UsageTerm | undefined): string => {
     if (term === undefined) return 'Not in the DFO model';
     if (term.types.includes('Class')) return KIND_WORDS.class;
@@ -737,13 +657,9 @@ export const termKindWords = (model: Model, term: UsageTerm | undefined): string
 };
 
 /**
- * The heading for a centred dataset, a term the model holds as a node, a
- * term it knows only from a usage document (`model.term`), or a term only a
- * loaded terms list holds, named by its label or else its dcid. A term's
- * origin is termOrigin's over `sources`, or its node's alone without them.
- * A term the model holds no node for has its kind followed by where its
- * origin sits, such as "Property in the UN System Data Commons", so two
- * terms with one label read apart. Null for a dataset the model lacks.
+ * A term the model has no node for has its kind followed by where its origin sits, such as
+ * "Property in the UN System Data Commons", so two terms with one label read apart. Null for a
+ * dataset the model lacks.
  */
 export function centreHeading(
     model: Model,
@@ -785,24 +701,20 @@ export function centreHeading(
 }
 
 /**
- * The dataset whose use the picture marks: the filtered dataset, except on
- * that dataset's own view, where every entry would carry the same mark.
+ * The dataset whose use the picture marks: the filtered dataset, except on its own view, where
+ * every entry would have the same mark.
  */
 export const pictureLens = (centre: Centre, show: DatasetFilter): string | null => {
     if (show.kind !== 'dataset') return null;
     return centre.kind === 'dataset' && centre.id === show.id ? null : show.id;
 };
 
-/**
- * `part` as a whole percentage of `whole`: 0 when either is 0, else at
- * least 1, so a small share does not round down to none.
- */
+/** At least 1 for any share, so a small one does not round down to none. */
 export const sharePercent = (part: number, whole: number): number =>
     part <= 0 || whole <= 0 ? 0 : Math.max(1, Math.round((100 * part) / whole));
 
 /**
- * `part`'s share of `whole` in words: "60%", or "under 1%" below half a
- * percent, where sharePercent's floor of 1 would make a long tail of rows
+ * "under 1%" below half a percent, where sharePercent's floor of 1 would make a long tail of rows
  * each read "1%".
  */
 export const shareWords = (part: number, whole: number): string =>
@@ -810,7 +722,6 @@ export const shareWords = (part: number, whole: number): string =>
         ? 'under 1%'
         : `${sharePercent(part, whole)}%`;
 
-/** The reader's words for the ISO 8601 durations a dataset's series are observed over. */
 const PERIOD_WORDS: Readonly<Record<string, string>> = {
     P1Y: 'Yearly',
     P3M: 'Quarterly',
@@ -818,7 +729,6 @@ const PERIOD_WORDS: Readonly<Record<string, string>> = {
     P1D: 'Daily',
 };
 
-/** An observation period in words with its code, "Yearly (P1Y)". Any other code comes back as it is. */
 export const periodText = (code: string): string => {
     const words = PERIOD_WORDS[code];
     return words === undefined ? code : `${words} (${code})`;

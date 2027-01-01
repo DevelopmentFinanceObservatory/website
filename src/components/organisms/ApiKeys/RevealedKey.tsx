@@ -13,7 +13,6 @@ type RevealedKeyProps = {
     onClose: () => void;
 };
 
-/** The one view of a new key: selectable, with a Copy button. */
 const RevealedKey = ({ secret, onClose }: RevealedKeyProps) => {
     const [copied, setCopied] = useState(false);
     const [failed, setFailed] = useState(false);
@@ -30,7 +29,7 @@ const RevealedKey = ({ secret, onClose }: RevealedKeyProps) => {
             window.clearTimeout(timer.current);
             timer.current = window.setTimeout(() => setCopied(false), COPIED_MS);
         } catch {
-            // No clipboard access (an insecure page, a denied permission): select the key to copy by hand.
+            // No clipboard access: select the key to copy by hand.
             setFailed(true);
             window.getSelection()?.selectAllChildren(block.current as Node);
         }

@@ -12,7 +12,6 @@ import { readRows } from '@/lib/search/v2/datasets';
 import { csvColumnsHref, versionFailureText } from '@/lib/search/v2/versionOpen';
 import { columnLabel, optionalColumns } from '@/lib/search/v2/view';
 
-/** A version's CSV: the version, and the address that downloads the file. */
 type CsvFile = { dataset: string; version: string; open: string };
 
 type Columns =
@@ -68,12 +67,9 @@ const ColumnChoice = ({ href, optional }: { href: string; optional: readonly str
     );
 };
 
-/**
- * A version's row of `downloads`, the CSV's first, then `children`. With
- * `csv`, which finds the CSV, a button after the CSV's opens a choice of the
- * columns to keep in it. The version's first row names the file's columns, and
- * is read when the choice opens, and again on the next opening if that failed.
- */
+/** A version's row of `downloads`, the CSV's first, then `children`. With `csv`, a button opens a
+ *  choice of the columns to keep. The version's first row names the columns, and a failed read of
+ *  it is tried again on the next opening. */
 export const FileActions = ({
     csv,
     downloads: [first, ...others],

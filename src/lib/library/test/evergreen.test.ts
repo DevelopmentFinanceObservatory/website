@@ -23,8 +23,7 @@ type Sent = {
     questions: Record<string, { type: string }>;
 };
 
-// Jev's answers by sentence: its refresh Noul, and the kind question that
-// scores highest.
+// The refresh Noul, and the kind question that scores highest.
 type Verdicts = Record<string, [number, 'value' | 'ranking' | 'change' | 'period']>;
 
 type Reply = {
@@ -36,9 +35,7 @@ type Reply = {
     model?: string;
 };
 
-// A stand-in for TypeSafe's API that answers every question it is sent from
-// `verdicts`, or answers with `status`, or never answers. `calls` holds the
-// requests it was sent, and `peak` the most it held at once.
+// `peak` is the most requests it had open at once.
 const standIn = (
     reply: Reply,
     overrides: Partial<ConstructorParameters<typeof TypeSafeClient>[0]> = {},
@@ -173,7 +170,6 @@ test('a sentence that states what the data shows now is refused at its field and
         },
     ]);
     assert.deepEqual(document.warnings, []);
-    // One request per sentence, each holding that sentence alone.
     assert.deepEqual(
         calls.map((call) => call.state.sentence).sort(),
         candidatesOf(TEXT)
@@ -181,7 +177,6 @@ test('a sentence that states what the data shows now is refused at its field and
             .sort(),
     );
     assert.ok(calls.every((call) => call.model === MODEL));
-    // The refusal is logged with every Noul and without its text.
     assert.equal(logged.length, 1);
     assert.deepEqual(JSON.parse(logged[0]), {
         severity: 'WARNING',
@@ -379,7 +374,6 @@ test('a text of more than MAX_CANDIDATES sentences is refused at its field befor
     const title = 'ODA by donor';
     const within = standIn({});
 
-    // The title is one sentence, so the content holds the rest.
     assert.deepEqual(
         await evergreenCheck({ title, content: lines(MAX_CANDIDATES - 1) }, SUBJECT, {
             client: within.client,
@@ -406,7 +400,6 @@ test('a text of more than MAX_CANDIDATES sentences is refused at its field befor
 test('the year rules spare a title only when every data card is known to draw fixed periods', async () => {
     const title = 'Health expenditure per capita in Kenya, Liberia, and Niger, 2023';
     const never = new Promise<PeriodsFound>(() => {});
-    // Each lookup, the refusal code or null for a pass, and the cause logged.
     const cases: [
         string,
         ((signal: AbortSignal) => Promise<PeriodsFound>) | undefined,

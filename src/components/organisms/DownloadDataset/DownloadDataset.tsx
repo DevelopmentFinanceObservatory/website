@@ -20,9 +20,6 @@ import {
 } from '@/lib/search/catalogue';
 import { handoffHref } from '@/lib/search/searchEvents';
 
-// `catalogue` is the search catalogue the homepage loaded on the server, or
-// null: its examples are the chips, its counts the tiles and the indicator
-// figure in the description.
 const DownloadDataset = ({ catalogue }: { catalogue: SearchCatalogue | null }) => {
     const router = useRouter();
     const sectionRef = useReveal<HTMLElement>();
@@ -30,8 +27,8 @@ const DownloadDataset = ({ catalogue }: { catalogue: SearchCatalogue | null }) =
     const tiles = catalogueTiles(catalogue, 'publishers');
     const reducedMotion = usePrefersReducedMotion();
 
-    // The net reads the motion preference itself when it starts (a still
-    // frame, or the live field); it restarts whenever the reader flips it.
+    // The net reads the motion preference only when it starts, so it restarts whenever the reader
+    // flips it.
     useEffect(() => {
         if (!sectionRef.current || !canvasRef.current) {
             return;

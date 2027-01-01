@@ -45,16 +45,12 @@ import { DEFAULT_THEME, deriveTheme, type ThemeDerived, themeVars } from '@/lib/
 import { isPrompt } from '@/lib/studio/transcript';
 
 /**
- * The Studio workspace as static markup: the skeleton of Studio.tsx and the
- * slots of Whiteboard.tsx, rebuilt here because both fill themselves from
- * effects, around the app's own components (Header, WorkspaceToolbar,
- * ChatPanel, CardBody, CardHead, CardChrome). A chart card keeps
- * ChartCard's DOM with the canvas swapped for the plot Chart.js draws in
- * Node (chart.tsx).
+ * The skeleton of Studio.tsx and the slots of Whiteboard.tsx are rebuilt here because both fill
+ * themselves from effects. A chart card keeps ChartCard's DOM around the plot Chart.js draws in
+ * Node.
  */
 
-// A card's padding and border on each side (Card.module.scss `.card`):
-// rem(16) and 1 px, which the plot's width leaves out.
+// Both sides' padding, rem(16), and 1 px border (Card.module.scss `.card`).
 const CARD_INSET = 2 * 16 + 2;
 
 const noop = () => {};
@@ -67,7 +63,6 @@ export type CardOut = {
     row: number;
     w: number;
     h: number;
-    // px on the whiteboard sheet, from its top-left corner.
     x: number;
     y: number;
     width: number;
@@ -88,23 +83,19 @@ export type Rendered = {
     hooks: string[];
     cards: CardOut[];
     charts: ChartOut[];
-    // Hashed class names an animation toggles: the chat panel's active view.
     classes: Record<string, string>;
-    // Rules for the states the app sets from measurements in effects.
     css: string;
     states: PlanStates;
 };
 
-/** The plan's two states, both in the one fragment: the hooks that belong
- *  to each, for a film to show one and hide the other, and the attributes
- *  that change once the plan is approved (the chat input's placeholder and
- *  label), by hook. A state the spec does not hold is absent. */
+/**
+ * Both states are in the one fragment, for a film to show one and hide the other. A state the spec
+ * does not have is absent.
+ */
 export type PlanStates = {
     pending?: { hooks: string[] };
     approved?: { hooks: string[]; attrs: Record<string, Record<string, string>> };
 };
-
-// --- cards ----------------------------------------------------------------------
 
 const extrasFor = (widget: Widget): CardExtras => {
     const { view, choices } = resolveCardView(widget, undefined);
@@ -131,7 +122,6 @@ const extrasFor = (widget: Widget): CardExtras => {
     };
 };
 
-// ChartCard's DOM (head, legend, plot, chrome) around the drawn plot.
 const StaticChartCard = ({
     widget,
     theme,
@@ -147,9 +137,7 @@ const StaticChartCard = ({
 }) => {
     const names = legendLabels(widget.series.map((s) => s.label));
 
-    // The app measures the card's chrome and gives the card the rows that
-    // chrome and the plot need. Here the plot keeps its height and the card
-    // grows past its slot when the chrome needs more than the slot gives.
+    // The app grows the card's rows to fit. Here the card grows past its slot.
     return (
         <article className={cardStyles.card} style={{ height: 'auto', minHeight: '100%' }}>
             <CardHead {...extras} />
@@ -191,8 +179,7 @@ type Placed = {
     body: React.ReactNode;
 };
 
-// A Whiteboard slot (Whiteboard.tsx): position and size in cells, the card
-// box with its grab bar and resize grip, the card inside.
+// Repeats Whiteboard.tsx's slot.
 const Slot = ({ placed }: { placed: Placed }) => {
     const { widget, col, row, w, h, body } = placed;
     const { view } = resolveCardView(widget, undefined);
@@ -234,10 +221,7 @@ const Slot = ({ placed }: { placed: Placed }) => {
     );
 };
 
-// --- the workspace --------------------------------------------------------------
-
 const cardTabsOf = (widgets: Widget[]) => {
-    // Studio.tsx's tabs: a kind gets a tab once it is on the sheet.
     const counts = widgets.reduce<Record<string, number>>((acc, widget) => {
         const kind = effectiveKind(widget, undefined);
 
@@ -258,7 +242,6 @@ const cardTabsOf = (widgets: Widget[]) => {
 };
 
 const chatOf = (spec: DemoSpec): ReturnType<typeof useChat> => {
-    // Every card belongs to the turn of the last answer.
     const lastBot = spec.messages.findLastIndex((message) => message.role === 'bot');
     const turn = spec.messages.slice(0, Math.max(lastBot, 0)).filter(isPrompt).length;
 
@@ -424,8 +407,6 @@ const Workspace = ({ spec, placed }: { spec: DemoSpec; placed: Placed[] }) => {
     );
 };
 
-// --- hooks ----------------------------------------------------------------------
-
 const only = (elements: Element[], what: string): Element => {
     if (elements.length !== 1) {
         throw new Error(`render: expected one ${what}, found ${elements.length}`);
@@ -434,9 +415,6 @@ const only = (elements: Element[], what: string): Element => {
     return elements[0]!;
 };
 
-/** The hooks of each plan state: the card awaiting approval with its
- *  approve bar (pending), and the pill under the answer (approved). A
- *  state the spec does not hold has none. */
 const planHooks = (spec: DemoSpec): { pending: string[]; approved: string[] } => ({
     pending: spec.plan ? ['plan', ...(spec.plan.live ? ['plan-bar', 'plan-approve'] : [])] : [],
     approved: spec.messages.some((message) => message.role === 'bot' && message.plan)
@@ -444,7 +422,6 @@ const planHooks = (spec: DemoSpec): { pending: string[]; approved: string[] } =>
         : [],
 });
 
-// The chat input's attributes in `markup`.
 const promptAttrs = (markup: string): Record<string, string> => {
     const foot = only(
         walk(parseMarkup(markup)).filter((el) => hasClass(el, chatStyles.chatFoot!)),
@@ -464,7 +441,6 @@ const planStates = (spec: DemoSpec, placed: Placed[], markup: string): PlanState
         return pending.length ? { pending: { hooks: pending } } : {};
     }
 
-    // What the chat foot says once no plan waits: rendered without the plan.
     const before = promptAttrs(markup);
     const after = promptAttrs(
         renderToStaticMarkup(<Workspace spec={{ ...spec, plan: undefined }} placed={placed} />),
@@ -480,9 +456,7 @@ const planStates = (spec: DemoSpec, placed: Placed[], markup: string): PlanState
     };
 };
 
-/** The step lines of an activity turn: every list item it shows outside
- *  another (a step's tries). Each is a step of the spec's activity, so each
- *  must carry `stepClass`, the class its hook is found by. */
+/** Each list item outside another. Each must have `stepClass`, which its hook is found by. */
 export const stepLines = (turn: Element, stepClass: string): Element[] => {
     const outermost = (el: Element) => {
         for (let up = el.parent; up && up !== turn; up = up.parent) {
@@ -505,7 +479,6 @@ export const stepLines = (turn: Element, stepClass: string): Element[] => {
     return steps;
 };
 
-// The hooks inside the app's own components, found by their classes.
 const chatHooks = (html: string, spec: DemoSpec): string => {
     const all = walk(parseMarkup(html));
     const within = (root: Element) => walk(root.children);
@@ -561,8 +534,6 @@ const chatHooks = (html: string, spec: DemoSpec): string => {
         'send',
     );
 
-    // The plan awaiting approval (PlanCard in the chat foot) and the approved
-    // plan under its answer (ApprovedPlanPill): planHooks names them.
     const names = planHooks(spec);
 
     if (names.pending.length) {
@@ -617,12 +588,10 @@ const chatHooks = (html: string, spec: DemoSpec): string => {
 const hooksIn = (html: string): string[] =>
     walk(parseMarkup(html)).flatMap((element) => element.attrs['data-v'] ?? []);
 
-// SegmentedTabs measures the active tab in an effect and slides its
-// indicator (SegmentedTabs.module.scss `.indicator`: the pill's full height,
-// charcoal, the tab's own radius) under it. The film paints the active tab.
+// SegmentedTabs slides an indicator it measures in an effect, so the film paints the active tab
+// like it (`.indicator` in SegmentedTabs.module.scss).
 const measuredStates = `.${segmentedStyles.choice}[data-active="true"] { background-color: var(--color-charcoal); }\n`;
 
-/** A chart laid out in the default theme at `width` px, as a card shows it. */
 export const layoutDefaultChart = (
     widget: ChartWidget,
     { line, width, fontsDir }: { line: boolean; width: number; fontsDir: string },
@@ -634,8 +603,6 @@ export const layoutDefaultChart = (
         width,
         measure: outfitMeasure(fontsDir),
     });
-
-// --- entry ----------------------------------------------------------------------
 
 export const renderStudio = (spec: DemoSpec, { fontsDir }: { fontsDir: string }): Rendered => {
     const theme = deriveTheme(DEFAULT_THEME);

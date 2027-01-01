@@ -1,7 +1,3 @@
-/**
- * `readPasted`: how a seed or StatVar output is read, pinned on four seeds
- * from the pipelines repository.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -61,7 +57,6 @@ const EXPECTED: Record<SeedName, Expected> = {
             dac2a_aid_type: 'codes',
         },
     },
-    // Rows 1 and 4 reuse a StatVar through statvar_dcid and define none.
     dac1: {
         rows: 20,
         skippedRows: 2,
@@ -86,7 +81,6 @@ const EXPECTED: Record<SeedName, Expected> = {
             entity_property: 'never_constraint',
         },
     },
-    // cyclical_adjustment has no filled cell and is checked.
     weo: {
         rows: 9,
         skippedRows: 0,
@@ -110,7 +104,6 @@ const EXPECTED: Record<SeedName, Expected> = {
             measurement_method: 'never_constraint',
         },
     },
-    // net_of and fixed_capital_consumption_basis are empty in these rows and are checked.
     ids: {
         rows: 20,
         skippedRows: 0,
@@ -132,7 +125,6 @@ const EXPECTED: Record<SeedName, Expected> = {
 
 for (const [name, expected] of Object.entries(EXPECTED) as [SeedName, Expected][]) {
     test(`${name} reads as a seed with the columns, skips and rows of its summary`, () => {
-        // A model over the outside usage documents too reads a DFO seed the same way.
         for (const over of [model, full]) {
             const { summary, sheet } = readPasted(over, seedFixture(name));
             assert.equal(summary.kind, 'seed');
@@ -161,12 +153,9 @@ test('a seed copied from a UN dataset checks the UN property its column names, v
     assert.deepEqual(mapping[sexAt]?.target, { kind: 'property', property: 'sex' });
     assert.deepEqual(sheet.rows[0]?.constraint_properties, { sex: 'SEX-NONE' });
     assert.equal(skips(summary).sex, undefined);
-    // A model over the DFO document alone has no field for it.
     assert.equal(skips(readPasted(model, text, new Map(), outside).summary).sex, 'no_field');
-    // A sheet for a DFO dataset reads its headers against the schema alone, as a DFO seed always has.
     const dfo = readPasted(full, text);
     assert.equal(skips(dfo.summary).sex, 'no_field');
-    // A check of one reading is stale against the other, and current against a fresh copy of itself.
     assert.equal(sameReading(dfo.mapping, mapping), false);
     assert.equal(sameReading(readPasted(full, text, new Map(), outside).mapping, mapping), true);
 });
@@ -185,7 +174,6 @@ test('a paste with a dcid column is StatVar output and checks every mapped colum
     assert.ok(headers(summary.checked).includes('dac2a_aid_type'));
     assert.ok(headers(summary.checked).includes('dcid'));
     assert.equal(skips(summary).dac2a_aid_type, undefined);
-    // A row with a dcid and empty definition cells is sent, so the check reports them.
     const empty = readPasted(model, 'dcid,population_type,measured_property\nX,,\n,,\n');
     assert.deepEqual(empty.sheet.skipped, []);
     assert.deepEqual(empty.sheet.sheetRows, [2]);
@@ -213,7 +201,6 @@ test('a column with prefixed and bare cells stays checked, and each bare cell is
         'dcid:FinancialFlow,dcid:amount,dcid:measuredValue,dcid:Gross',
         'dcid:FinancialFlow,dcid:amount,dcid:measuredValue,Net',
         'dcid:FinancialFlow,dcid:amount,dcid:measuredValue,',
-        // A row the check skips raises no finding.
         ',,,Net',
     ].join('\n');
     const read = readPasted(model, text);
@@ -221,7 +208,6 @@ test('a column with prefixed and bare cells stays checked, and each bare cell is
         { code: 'missing_prefix', column: 3, header: 'netting_basis', row: 3, value: 'Net' },
     ]);
     assert.ok(headers(read.summary.checked).includes('netting_basis'));
-    // The bare cell is sent to the check.
     assert.equal(read.sheet.rows[1]?.constraint_properties?.nettingBasis, 'Net');
 });
 
@@ -252,7 +238,6 @@ test('a comma-separated file and the same range pasted from a spreadsheet read a
 test('a codes column is decided from the rows the check sends', () => {
     const text = [
         'source_code,statvar_dcid,population_type,measured_property,stat_type,dac1_aid_type',
-        // A row that reuses a StatVar is skipped, so its prefixed cell does not count.
         'A,dcid:X,,,,dcid:DAC1AidType1010',
         'B,,dcid:FinancialFlow,dcid:amount,dcid:measuredValue,1010',
         'C,,dcid:FinancialFlow,dcid:amount,dcid:measuredValue,1015',

@@ -2,8 +2,7 @@
 @use "mixins" as *;
 @use "breakpoints" as *;
 
-// Themeable via --prompt-label / --prompt-chip-text / --prompt-chip-bg /
-// --prompt-chip-hover-bg.
+// Themeable via --prompt-label / --prompt-chip-text / --prompt-chip-bg / --prompt-chip-hover-bg.
 .try {
     position: relative;
     z-index: 1;
@@ -52,15 +51,13 @@
     border-radius: rem(24);
     cursor: pointer;
 
-    // No own transition: the chip is a [data-reveal] element, whose reveal
-    // rule already eases background-color and color.
+    // No transition here: the [data-reveal] rule already eases these.
     &:hover {
         background-color: var(--prompt-chip-hover-bg, var(--color-yellow-800));
     }
 }
 
 @include breakpoint(phone) {
-    // "Try" above the chips; chips as full-width left-aligned rows.
     .try {
         flex-direction: column;
         gap: rem(14);

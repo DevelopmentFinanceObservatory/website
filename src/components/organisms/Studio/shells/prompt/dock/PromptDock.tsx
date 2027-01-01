@@ -49,10 +49,8 @@ import { type PlanState, planView } from '@/lib/studio/plan';
 import { ESCAPE_DOCK_SHEET, type Sheet } from '@/lib/studio/promptShell';
 import { questionsOf } from '@/lib/studio/questions';
 
-/** Markdown as a screen reader should hear it: the emphasis marks go. */
 const plainText = (markdown: string) => markdown.replace(/[_*`]+/g, '').trim();
 
-// The control that takes focus when the focused one leaves with a redraw.
 const COUNTERPART: Record<string, string> = {
     fold: 'open',
     open: 'fold',
@@ -62,7 +60,6 @@ const COUNTERPART: Record<string, string> = {
 
 type Target = 'chart' | 'number' | 'table' | 'note';
 
-// What folded a sheet, for its usage event.
 type FoldHow = 'button' | 'keyboard' | 'canvas';
 
 const TARGET_OF: Record<string, Target> = {
@@ -79,13 +76,6 @@ const ICON_OF = {
     note: 'note',
 } as const;
 
-/**
- * The Prompt layout's dock: the follow-up pills, the focus pill, and the box
- * that holds the sheets, the one context row, the queued messages and the
- * input row. dockView.ts decides what shows; this draws it, sends through
- * `model.chat` as the chat's foot does, reports its heights to the shell, and
- * folds an open reply when the reader turns to the canvas.
- */
 const PromptDock = () => {
     const model = useStudioModel();
     const shell = usePromptShell();
@@ -95,7 +85,6 @@ const PromptDock = () => {
     const setDraft = drafts.setFollowDraft;
     const editTarget = drafts.editTarget;
 
-    // The plan the reader cancelled, kept so `View plan` can show it.
     const [setAside, setSetAside] = useState<{ turn: number; plan: PlanState } | null>(null);
     const [planFolded, setPlanFolded] = useState<string | null>(null);
     const [setAsideOpen, setSetAsideOpen] = useState(false);
@@ -105,9 +94,8 @@ const PromptDock = () => {
           'chart')
         : null;
 
-    // The newest question's reply begins with the first words to stream in,
-    // which re-render the dock once. Its later words re-render the reply
-    // alone (ReplyText).
+    // The first words of the newest reply re-render the dock once. Its later words re-render the
+    // reply alone (ReplyText).
     const newestTurn = useMemo(
         () => questionsOf(chat.messages, chat.activity).at(-1)?.turn ?? null,
         [chat.messages, chat.activity],
@@ -163,11 +151,8 @@ const PromptDock = () => {
     const frameRef = useRef<HTMLDivElement>(null);
     const boxRef = useRef<HTMLDivElement>(null);
     const pillRef = useRef<HTMLButtonElement>(null);
-    // The control in the box that last took focus; when a redraw removes it,
-    // focus moves to its counterpart.
     const lastFocus = useRef<HTMLElement | null>(null);
 
-    // The reader's sheet choice holds for the question it was made on.
     const choose = (sheet: Sheet) => dispatch({ type: 'sheet.set', sheet, turn: question?.turn });
     const openSheet = (sheet: 'open' | 'thread') => {
         choose(sheet);
@@ -215,8 +200,6 @@ const PromptDock = () => {
         onGo: canvas.flyTo,
     };
 
-    // --- Heights for the canvas foot ---------------------------------------
-
     const restBox = useRef(0);
     const upperRef = useRef<HTMLDivElement>(null);
     const measureRef = useRef(() => {});
@@ -237,8 +220,7 @@ const PromptDock = () => {
             return;
         }
 
-        // Read from the drawn frame, since the observer can fire before
-        // this render's effects run.
+        // Read from the drawn frame, since the observer can fire before this render's effects run.
         const measure = () => {
             if (tweenHeld()) {
                 return;
@@ -248,8 +230,7 @@ const PromptDock = () => {
             const pill = pillRef.current;
             const root = rootRef.current;
             const current = frame.getBoundingClientRect().height;
-            // The box's layout height. Focus mode scales the box, and its
-            // drawn rect with it.
+            // The layout height, since focus mode scales the box's drawn rect.
             const boxHeight = box?.offsetHeight ?? 0;
 
             if (frame.dataset.sheet === 'none' && boxHeight > 0) {
@@ -262,8 +243,6 @@ const PromptDock = () => {
             root?.style.setProperty('--dock-rest', `${rest}px`);
             root?.style.setProperty('--dock-current', `${current}px`);
 
-            // The pill's share of the box, which the box scales to as focus
-            // mode folds it onto the pill (PromptDock.module.scss).
             if (box && pill && box.offsetWidth > 0 && boxHeight > 0) {
                 frame.style.setProperty('--dock-fold-x', `${pill.offsetWidth / box.offsetWidth}`);
                 frame.style.setProperty('--dock-fold-y', `${pill.offsetHeight / boxHeight}`);
@@ -286,11 +265,7 @@ const PromptDock = () => {
         return () => observer.disconnect();
     }, [rootRef, tweenHeld]);
 
-    // --- Folding when the reader turns to the canvas ------------------------
-
     const foldOnCanvas = useEffectEvent((event: Event) => {
-        // The dock floats inside the canvas region, and a press on it is
-        // not a press on the canvas.
         if (
             !(event.target instanceof Element) ||
             !event.target.closest('[data-studio-canvas]') ||
@@ -299,8 +274,8 @@ const PromptDock = () => {
             return;
         }
 
-        // The press takes focus to the page, so a control this fold removes
-        // passes focus to nothing in the dock.
+        // The press takes focus to the page, so a control this fold removes passes focus to nothing
+        // in the dock.
         lastFocus.current = null;
 
         if ((view.sheet === 'reply' && !view.held) || view.sheet === 'thread') {
@@ -329,9 +304,6 @@ const PromptDock = () => {
         };
     }, [rootRef]);
 
-    // --- Escape ----------------------------------------------------------
-
-    // Escape folds an open reply or closes the conversation sheet.
     useEscape(
         ESCAPE_DOCK_SHEET,
         () => {
@@ -342,9 +314,6 @@ const PromptDock = () => {
         view.sheet === 'reply' || view.sheet === 'thread',
     );
 
-    // --- Focus mode ---------------------------------------------------------
-
-    // A waiting plan or a clarifying question ends focus mode once each.
     const pending = pendingItem(chat.plan, chat.clarify);
     const endedFor = useRef<string | null>(null);
 
@@ -358,28 +327,24 @@ const PromptDock = () => {
         }
     }, [pending, state.focus, dispatch]);
 
-    // Focus inside the box moves to the pill as the box folds away.
     useEffect(() => {
         if (state.focus && boxRef.current?.contains(document.activeElement)) {
             pillRef.current?.focus({ preventScroll: true });
         }
     }, [state.focus]);
 
-    // A press on the focus pill leaves focus and puts the caret in the field.
     const leaveFocus = () => {
         shell.focusField();
         report('studio.focus', { on: false, how: 'pill' });
     };
 
-    // The shell puts the caret in the field for the panel and the card page
-    // too. The field shows only while the mode is the input.
+    // The shell puts the caret in the field for the panel and the card page too. The field shows
+    // only while the mode is the input.
     useEffect(() => {
         registerField(fieldRef.current);
 
         return () => registerField(null);
     }, [registerField, view.mode]);
-
-    // --- Focus when the box redraws ----------------------------------------
 
     useLayoutEffect(() => {
         const was = lastFocus.current;
@@ -395,22 +360,19 @@ const PromptDock = () => {
         }
 
         const name = was.dataset.dock ? COUNTERPART[was.dataset.dock] : undefined;
-        // The guest wall takes the field's place, and its `Sign in` takes
-        // the field's focus. Any other control that leaves hands focus to
-        // the box.
+        // The guest wall takes the field's place, and its `Sign in` takes the field's focus. Any
+        // other control that is removed passes focus to the box.
         const next = name
             ? boxRef.current?.querySelector<HTMLElement>(`[data-dock="${name}"]`)
             : was.matches(`.${styles.field}`)
               ? boxRef.current?.querySelector<HTMLElement>(`.${styles.wall} button`)
               : null;
 
-        // Cleared first: the focus below records the counterpart, which a
-        // later redraw may remove in turn.
+        // Cleared first: the focus below records the counterpart, which a later redraw may remove
+        // in turn.
         lastFocus.current = null;
         (next ?? boxRef.current)?.focus({ preventScroll: true });
     });
-
-    // --- Entering the workspace -------------------------------------------
 
     const inWorkspace = model.mode.inWorkspace;
 
@@ -419,9 +381,8 @@ const PromptDock = () => {
             return;
         }
 
-        // The shell hides the dock while the landing's prompt travels into
-        // it, and a hidden field takes no focus, so this waits for it to
-        // show, for at most two seconds.
+        // The shell hides the dock while the landing's prompt travels into it, and a hidden field
+        // takes no focus, so this waits for it to show, for at most two seconds.
         const until = performance.now() + 2000;
         let frame = 0;
         const tryFocus = () => {
@@ -452,20 +413,17 @@ const PromptDock = () => {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [inWorkspace]);
 
-    // --- Announcements ------------------------------------------------------
-
-    // The announcements follow the newest question, whichever question a
-    // selected card makes the dock's subject.
+    // The announcements follow the newest question, whichever question a selected card makes the
+    // dock's subject.
     const newest = view.questions.at(-1) ?? null;
     const replyStarted = !!newest?.reply.trim() || streamed;
     const streaming = chat.thinking && !chat.plan && !chat.clarify && !view.running;
-    // The turn ended in an error, its reply the error's own words.
     const failedOf = (turn: number | undefined) =>
         turn !== undefined && !!chat.activity.find((entry) => entry.turn === turn)?.failed;
     const failed = failedOf(question?.turn);
     const newestFailed = failedOf(newest?.turn);
-    // `ready` records what was said when the turn ended, so a failure that
-    // lands after `Answer ready` is said too.
+    // `ready` records what was said when the turn ended, so a failure that lands after `Answer
+    // ready` is said too.
     const said = useRef<{ turn: number; started: boolean; ready: false | 'ok' | 'failed' }>({
         turn: -1,
         started: false,
@@ -486,8 +444,7 @@ const PromptDock = () => {
             announce('Answer started');
         }
 
-        // A turn paused on a plan or a question has not answered yet. The
-        // pause says itself below.
+        // A turn paused on a plan or a question has not answered yet. The pause is announced below.
         if (chat.thinking || !replyStarted || pending || said.current.ready === 'failed') {
             return;
         }
@@ -501,7 +458,6 @@ const PromptDock = () => {
         }
     }, [newest, streaming, replyStarted, newestFailed, pending, chat.thinking, announce]);
 
-    // A waiting plan or question is said once, when it arrives.
     const saidPending = useRef<string | null>(null);
 
     useEffect(() => {
@@ -519,8 +475,6 @@ const PromptDock = () => {
                 : `A question is waiting for your answer${asked ? `: ${asked}` : ''}`,
         );
     }, [pending, chat.plan, chat.clarify, announce]);
-
-    // --- Draw ------------------------------------------------------------
 
     const style = {
         '--dock-cap':
@@ -573,7 +527,6 @@ const PromptDock = () => {
                                     {view.clarified.length > 0 && (
                                         <dl className={styles.clarified}>
                                             {view.clarified.map((item, index) => (
-                                                // Two clarifications can read alike.
                                                 <div key={index} className={styles.clarifiedRow}>
                                                     <dt title={item.asked}>{item.asked}</dt>
                                                     <dd>{item.answer}</dd>
@@ -679,7 +632,6 @@ const PromptDock = () => {
             data-sheet={view.sheet}
             data-focus={state.focus || undefined}
         >
-            {/* Outside the box, which focus mode hides. */}
             {model.save.notice && (
                 <SaveNotice kind={model.save.notice} className={styles.saveNotice} />
             )}
@@ -721,11 +673,9 @@ const PromptDock = () => {
             <div
                 ref={boxRef}
                 className={styles.box}
-                // The landing's travelling prompt lands on this box (PromptShell.tsx).
                 data-dock-box=""
-                // Focus falls back here when the control that held it
-                // leaves with a redraw, so the arrow keys and Escape still
-                // reach the page.
+                // Focus falls back here when a redraw removes the focused control, so the arrow
+                // keys and Escape still reach the page.
                 tabIndex={-1}
                 inert={state.focus}
                 onFocus={(event) => {
@@ -733,11 +683,9 @@ const PromptDock = () => {
                         lastFocus.current = event.target;
                     }
                 }}
-                // Focus that leaves the box for the page, a press on the
-                // canvas included, is the reader's move: nothing in the
-                // box takes it back when that control later redraws away.
-                // A control removed while focused stays recorded, since it
-                // is no longer connected when its blur arrives.
+                // Focus that leaves the box for the page is the reader's move, so nothing in the
+                // box takes it back when that control later redraws away. A control removed while
+                // focused stays recorded, since it is no longer connected when its blur arrives.
                 onBlur={(event) => {
                     if (
                         event.target.isConnected &&

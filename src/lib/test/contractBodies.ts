@@ -1,17 +1,15 @@
 /**
- * Bodies that match the strict v2 contract copy, for test doubles that stand in for dfo-apis.
- * Each builder fills the members the contract requires and takes the members a test names.
+ * Bodies that match the strict v2 contract copy. Each builder fills the members the contract
+ * requires and takes the members a test names.
  */
 
 import { isContractExempt } from './contractReplies.ts';
 
 export type ProblemAction = 'retry' | 'fix' | 'stop';
 
-/** The action dfo-apis pairs with a status when the test does not name one. */
 const defaultAction = (status: number): ProblemAction =>
     status === 429 || status >= 500 ? 'retry' : status === 410 ? 'stop' : 'fix';
 
-/** An RFC 9457 problem body as dfo-apis writes it. */
 export const problemBody = (
     status: number,
     code: string,
@@ -24,7 +22,6 @@ export const problemBody = (
     ...extra,
 });
 
-/** The Cache-Control values dfo-apis sends, by the header the contract names. */
 export const CACHE = {
     /** CacheNoStore: every problem, job, answer and redirect. */
     noStore: 'no-store',
@@ -38,8 +35,6 @@ export const CACHE = {
     revalidated: 'no-cache',
 } as const;
 
-/** A problem reply with the problem media type, no-store, a Retry-After on a 429 or 5xx, and the
- *  Bearer challenge on a 401. */
 export const problemReply = (
     status: number,
     code: string,
@@ -63,13 +58,11 @@ export const problemReply = (
     });
 };
 
-/** A dataset as an answer names it. */
 export const datasetRef = (id: string): { id: string; href: string } => ({
     id,
     href: `/v2/datasets/${id}`,
 });
 
-/** A version's facts, the body of route 8's 200 and of route 10. */
 export const versionFacts = ({
     id,
     dataset,
@@ -92,15 +85,13 @@ export const versionFacts = ({
     ...extra,
 });
 
-/** Route 8's 200: the facts of a version already stored, whose route 10 link is its
- *  Content-Location. */
+/** Its route 10 link is the Content-Location. */
 export const storedVersionReply = (facts: Parameters<typeof versionFacts>[0]): Response =>
     Response.json(versionFacts(facts), {
         headers: { 'content-location': `/v2/datasets/${facts.dataset}/versions/${facts.id}` },
     });
 
-/** A build job, the body of route 8's 202 and of a job read. A job is done unless it is queued or
- *  running. */
+/** A job is done unless it is queued or running. */
 export const jobBody = ({
     id,
     dataset,
@@ -122,7 +113,6 @@ export const jobBody = ({
     ...extra,
 });
 
-/** The members every component carries but its `id` and `kind`, at its first revision. */
 export const COMPONENT_BASE = {
     revision: 1,
     revisions: [{ revision: 1, created_at: '2026-12-17T00:00:00Z' }],
@@ -132,8 +122,8 @@ export const COMPONENT_BASE = {
 };
 
 /**
- * A component reply as an owner's read or write gets it: no-store with no-transform, which every
- * component route allows, and a strong validator. A 201 names the component it made in Location.
+ * An owner's read or write gets no-store with no-transform, which every component route allows, and
+ * a strong validator. A 201 names the component it made in Location.
  */
 export const componentJson = (body: unknown, init: ResponseInit = {}): Response => {
     const id = (body as { id?: unknown } | null)?.id;
@@ -151,7 +141,6 @@ export const componentJson = (body: unknown, init: ResponseInit = {}): Response 
     });
 };
 
-// The Cache-Control dfo-apis sends on a 2xx or 3xx of each route, by method and path.
 const ROUTE_CACHE: [method: string, path: RegExp, value: string][] = [
     ['GET', /^\/v2\/datasets\/[^/]+\/versions\/[^/]+(?:\/data)?$/, CACHE.short],
     ['GET', /^\/v2\/datasets\/[^/]+\/options$/, CACHE.short],
@@ -163,7 +152,6 @@ const ROUTE_CACHE: [method: string, path: RegExp, value: string][] = [
 ];
 
 /**
- * Fills in the Cache-Control dfo-apis sends on every reply of a route, where a double left it out.
  * A redirect and a refusal are no-store on every route. A double names every other header itself,
  * Retry-After and Location among them, so the reply check sees one it forgets.
  */
@@ -177,9 +165,7 @@ export const apisHeaders = (method: string, url: string | URL, reply: Response):
 
     try {
         if (!headers.has('cache-control')) headers.set('cache-control', routed ?? CACHE.noStore);
-    } catch {
-        // A reply fetch made itself has immutable headers; it is checked as sent.
-    }
+    } catch {}
 
     return reply;
 };
@@ -187,7 +173,6 @@ export const apisHeaders = (method: string, url: string | URL, reply: Response):
 type FetchLike = (input: never, init: never) => Promise<Response>;
 type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
-/** `fetchImpl` answering as dfo-apis does, with the Cache-Control `apisHeaders` fills in. */
 export function apisReplies(fetchImpl: Fetch): Fetch;
 export function apisReplies<F extends FetchLike>(fetchImpl: F): F;
 export function apisReplies(fetchImpl: FetchLike): FetchLike {
@@ -218,7 +203,6 @@ const FACT_SUMMARY = {
     defaults: [],
 };
 
-// The members the contract requires of each share store answer, under the ones a double names.
 const STORE_BODIES: [path: RegExp, complete: (body: Body) => Body][] = [
     [
         /^\/internal\/presentation\/shares\/[^/]+\/snapshot$/,
@@ -300,9 +284,9 @@ const STORE_CAUSES: Record<string, [status: number, code: string]> = {
 
 const PROBLEM_MEMBERS = ['title', 'detail', 'params', 'pointer', 'parameter', 'trace_id', 'next'];
 
-/** The problem dfo-apis answers for a refusal a double names in brief: a `code`, which may be one
- *  of the share store's own causes, with its `cause.code` as the frame's reason, its `issues`, and
- *  whether it is `retryable`. */
+/**
+ * `code` may be one of the share store's own causes, with its `cause.code` as the frame's reason.
+ */
 const storeRefusal = (
     status: number,
     { code, retryable, cause, issues, ...named }: Body & { code: string },
@@ -346,9 +330,8 @@ const json = async (reply: Response): Promise<Body | null> => {
 };
 
 /**
- * The two fetches of a `SharesBackend` or `LiveBackend` answered by one double as the share store
- * does: an answer or a refusal that names only the members its test reads gets the others the
- * contract requires. A reply marked `contractExempt`, and one with no JSON object, goes as it is.
+ * An answer or a refusal that names only the members its test reads gets the others the contract
+ * requires. A reply marked `contractExempt`, and one with no JSON object, goes as it is.
  */
 export const storeFetches = (fake: Fetch): { fetch: Fetch; firstPartyFetch: Fetch } => {
     const answer = apisReplies(async (input: string | URL | Request, init?: RequestInit) => {
@@ -372,7 +355,6 @@ export const storeFetches = (fake: Fetch): { fetch: Fetch; firstPartyFetch: Fetc
 
             delete headers['content-type'];
 
-            // A body in the contract's own shape goes as it is.
             return typeof code === 'string' && !('action' in body)
                 ? storeRefusal(reply.status, { ...body, code }, headers)
                 : reply;

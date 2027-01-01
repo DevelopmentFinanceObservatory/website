@@ -1,12 +1,7 @@
 name: Deploy
 
-# Runs ci.yml on every push to dev, then deploys once it passes, when the
-# push touches anything outside prototypes/ and deploy-prototypes.yml, the
-# paths deploy-prod.yml ignores. prototypes/ ships from
-# deploy-prototypes.yml. The steps live in build-migrate-deploy.yml,
-# which deploy-prod.yml also runs, so dev exercises exactly the steps
-# production runs. The deploy goes to the `dev` GitHub Environment, which
-# targets the dev-fin-observatory GCP project.
+# Deploys dev when the push changes a file outside prototypes/ and
+# deploy-prototypes.yml, the paths that deploy-prod.yml ignores.
 
 on:
   push:
@@ -17,7 +12,6 @@ permissions:
   contents: read
 
 jobs:
-  # ci.yml runs with the contents: read grant above and needs no secrets.
   ci:
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] a ./ call runs the workflow at the caller's own commit
 
@@ -31,9 +25,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # `every` makes a file count only when it matches all three patterns,
-      # so `website` is true when the push changes any file outside the two
-      # excluded paths. With the default `some`, '**' alone would match.
+      # `every` makes a file count only when it matches all three patterns. With the
+      # default `some`, '**' alone would match.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
@@ -44,9 +37,7 @@ jobs:
               - '!prototypes/**'
               - '!.github/workflows/deploy-prototypes.yml'
 
-      # dev is the only branch that deploys. REF_NAME is read through
-      # env: rather than interpolated into the script, so a branch name
-      # can't inject shell.
+      # REF_NAME is read through env, so a branch name cannot inject shell.
       - id: env
         env:
           REF_NAME: ${{ github.ref_name }}
@@ -61,14 +52,13 @@ jobs:
             ;;
           esac
 
-  # A manual dispatch always deploys. It has no push range, so paths-filter
-  # would compare the last commit alone and could skip the deploy.
+  # A manual dispatch always deploys. It has no push range, so paths-filter would
+  # compare the last commit alone and could skip the deploy.
   deploy:
     needs: [ci, changes]
     if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.website == 'true'
-    # One deploy runs at a time, and a newer push replaces a deploy still
-    # waiting. The concurrency sits on this job so CI runs for every push
-    # without waiting on a deploy.
+    # On this job, so that CI runs without waiting on a deploy. A newer push replaces
+    # a deploy still waiting.
     concurrency:
       group: deploy-${{ github.ref }}
       cancel-in-progress: false

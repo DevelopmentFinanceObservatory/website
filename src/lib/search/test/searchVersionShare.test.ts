@@ -1,9 +1,7 @@
 /**
- * createSearchVersionShare (createVersionShare.ts) as the share route calls it: the
- * real composition of createVersionShare, versionShareDeps and
- * createOwnedShare, bundled with the database, the shares backend and the
- * API base stubbed. The stubbed backend names no caller, so the caller on
- * the create is the one createSearchVersionShare names (endCallerOf).
+ * The real composition of `createVersionShare`, `versionShareDeps` and `createOwnedShare`. The
+ * stubbed backend names no caller, so the caller on the create is the one
+ * `createSearchVersionShare` names.
  */
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -35,7 +33,6 @@ const harness = {} as Harness;
 (globalThis as { searchVersionShareTest?: Harness }).searchVersionShareTest = harness;
 
 const STUBS: Record<string, string> = {
-    // Read on each use, so each test sets its own.
     '@/lib/db': `
         export const db = new Proxy({}, {
             get: (_target, key) => globalThis.searchVersionShareTest.db[key],
@@ -100,7 +97,6 @@ after(async () => {
     await rm(out, { recursive: true, force: true });
 });
 
-// The fence read finds the account unfenced, and the token write keeps it.
 const db = {
     select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ id: 'owner' }] }) }) }),
     insert: () => ({

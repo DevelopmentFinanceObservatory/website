@@ -32,13 +32,7 @@ const ResetIcon = () => (
     </svg>
 );
 
-/**
- * The opened part of a user's row: their keys, the account's daily quota and
- * what to do with them. The keys and the quota load when it mounts and again
- * after every change. A new key is held
- * here, in this component's state, and nowhere else: close the row or leave
- * the page and it is gone. Only a hash is stored.
- */
+/** A new key is kept in this component's state alone. Only a hash is stored. */
 const AdminUserKeys = ({ user, defaultLimit, defaultDailyLimit, actions }: AdminUserKeysProps) => {
     const { loadKeys, createKey } = actions;
     const [loaded, setLoaded] = useState<AdminAccountKeys | null>(null);
@@ -53,8 +47,7 @@ const AdminUserKeys = ({ user, defaultLimit, defaultDailyLimit, actions }: Admin
     const [createError, setCreateError] = useState<string | null>(null);
     const [creating, startCreate] = useTransition();
 
-    // A server action that throws (a database error) rejects; it reads as a
-    // failed load, so the row says so and a key just shown stays on screen.
+    // A server action that throws reads as a failed load, so a key just shown stays on screen.
     const load = useCallback(() => loadKeys(user.id).catch(() => null), [loadKeys, user.id]);
 
     const reload = useCallback(async () => {
@@ -251,8 +244,8 @@ const AdminUserKeys = ({ user, defaultLimit, defaultDailyLimit, actions }: Admin
                         </span>
                     )}
                 </form>
-                {/* The account's limits are apart from the keys: every key's
-                    calls count against them, and against a key's own cap. */}
+                {/* Every key's calls count against the account's limits, and against the key's
+                    cap. */}
                 <label className={styles.accountLimit}>
                     <span className={styles.toolLabel}>Rate limit for this account</span>
                     <span className={styles.accountLimitRow}>

@@ -7,23 +7,16 @@ import styles from './JoinPhrase.module.scss';
 import Button from '@/components/atoms/Button/Button';
 
 type JoinPhraseProps = {
-    /** The words on the join. */
     phrase: string;
-    /** The link written out, shown in the bubble. */
     triple: string;
     note: string | null;
 };
 
-/** Closes the open bubble, so only one shows at a time. */
 let closeOpen: (() => void) | null = null;
 
-/**
- * A join's words as a button. Hovering it previews a bubble above it with the
- * link written out, and a press pins the bubble open or unpins it. Escape, a
- * press outside the words and their bubble, moving focus outside them or
- * opening another join's bubble closes it. The bubble describes the button,
- * so a screen reader reads the link on focus.
- */
+/** A join's words as a button. Hovering previews a bubble with the link written out, and a press
+ *  pins or unpins it. Escape, a press or focus outside, or another join's bubble closes it. The
+ *  bubble describes the button, so a screen reader reads the link on focus. */
 export const JoinPhrase = ({ phrase, triple, note }: JoinPhraseProps) => {
     const [hovered, setHovered] = useState(false);
     const [held, setHeld] = useState(false);

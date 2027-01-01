@@ -1,20 +1,9 @@
 /**
- * The Sources pages' data, straight from the graph API.
- *
- * The source nodes (`GET /v2/graph/node?kind=source`, walked page by page)
- * are the list: each publisher, the Data Commons that serves it, and the
- * Datasets admitted under it. Every Dataset is a card, and its catalogue row
- * carries what the card shows. A node's detail (`GET /v2/graph/node/detail`)
- * holds its documentation, which fills the detail page. Nothing is
- * curated on our side. The catalogue is the platform's own reviewed registry,
- * and whichever Datasets it admits are the ones the page shows.
- *
- * Server-only. Every read is cached for an hour, so a page reaches the graph
- * at most once an hour however many people open it. The cache keeps no
- * failed read and does not merge concurrent misses, so `loadSources` (called
- * by the drawer, /data/sources and the sitemap) shares one read between
- * concurrent callers and remembers a failure for FAILURE_TTL_MS. While the
- * graph is down, the API sees one catalogue read every 15 s per server instance.
+ * The Sources pages' data, straight from the graph API. Nothing is curated here: the page shows
+ * whichever Datasets the platform's reviewed registry admits.
+ * Server-only. The cache keeps no failed read and does not merge concurrent misses, so the
+ * catalogue loader shares one read between concurrent callers and remembers a failure for
+ * `FAILURE_TTL_MS`.
  */
 
 import { unstable_cache } from 'next/cache.js';
@@ -41,91 +30,62 @@ import { cleanDcid, httpOnly } from './url.ts';
 // Source metadata changes on a data refresh, not on a page view.
 const REVALIDATE_SECONDS = 3600;
 
-// The API gives up on a graph read after 10 s (GRAPH_NODE_TIMEOUT_SECONDS).
-// The extra 5 s leaves room for its 504 to arrive before the client cuts the
-// read.
+// The API gives up on a graph read after 10 s (`GRAPH_NODE_TIMEOUT_SECONDS`). The extra 5 s lets
+// its 504 arrive first.
 const READ_TIMEOUT_MS = 15_000;
 
-// A 429, 503 or 504 from the API is usually transient: a spent minute's
-// allowance, a cold start or a slow upstream. An instant re-read meets the same
-// answer.
+// A 429, 503 or 504 is usually transient, and an instant re-read meets the same answer.
 const RETRY_DELAY_MS = 1000;
 
 const FAILURE_TTL_MS = 15_000;
 
-// How long a source page waits on the catalogue for its canonical reference,
-// as the Library page waits on its tables. The read runs on past it and
-// fills the cache for the next request.
+// How long a source page waits for its canonical reference. The read runs on past it and fills the
+// cache for the next request.
 const DATASET_REF_DEADLINE_MS = 1_500;
 
-/** One catalogue read: the cards, and the Dataset each Dataset and
- *  Provenance ref belongs to. */
 type Catalogue = { cards: SourceCard[]; datasetRefs: ReadonlyMap<string, string> };
 
-// The last failed catalogue read and when it happened. A read only goes out
-// once FAILURE_TTL_MS has passed since then, so nothing needs to clear it.
+// A read goes out only once `FAILURE_TTL_MS` has passed since `at`, so nothing needs to clear this.
 let catalogueFailure: { error: unknown; at: number } | null = null;
 
-// The catalogue read under way, which concurrent callers share.
 let catalogueRead: Promise<Catalogue> | null = null;
 
-/** One card's chip. `href` turns it into a link; the list order IS the
- *  display order, so every card reads the same way. */
 export type SourceChip = {
     kind: 'licence' | 'currency' | 'coverage' | 'scripts';
     label: string;
     href?: string;
 };
 
-/** One Dataset in a catalogue entry, with the facts its card shows. A
- *  provenance with no Dataset forms its own row, keyed and labelled by
- *  itself. */
+/** A provenance with no Dataset forms its own row, keyed and labelled by itself. */
 export type SourceDataset = DatasetEntry;
 
 export type SourceCard = {
-    /** the Dataset's dcid (a provenance's, for one with no Dataset), which
-     *  identifies the card and keys the detail page */
     id: string;
     title: string;
-    /** the publisher's dcid */
     family: string;
     publisher: string | null;
-    /** where the data comes from: the Observatory's own import (`dfo`) or
-     *  the Data Commons that delivered it, the Sources page's provenance
-     *  (see search.ts) */
     dataCommons: DataCommonsRef;
-    /** the org line: "World Bank via Data Commons by Google", "OECD via
-     *  DFO", or "via UN System Data Commons" alone when the card's Dataset is
-     *  the publisher's own node (see sourceOriginLine) */
     origin: string | null;
     description: string | null;
     chips: SourceChip[];
-    /** the publisher's own page, when the graph holds a usable one */
     href: string | null;
-    /** `stub` = identity only, the condition a good share of the graph's
-     *  sources are in; the card drops to its short form rather than
-     *  rendering empty fields. */
+    /** `stub` means identity only, as for many of the graph's sources. The card then takes its
+     *  short form instead of showing empty fields. */
     tier: 'full' | 'stub';
 };
 
-/** Keep a Changelog's six kinds; the door serves only these. */
+/** Keep a Changelog's six kinds. */
 export type ChangeKind = VersionHistoryEntry['changes'][number]['kind'];
 
-/** One release: its title and date, and its changes, each a kind and a
- *  Markdown note. */
 export type SourceRelease = VersionHistoryEntry;
 
-/** A source's documentation: ten members, every one always present
- *  (absent data is null / [], never ""), plus `gaps` naming what is empty.
- *  `methodology.description`, each of `data_notes`, each step's
- *  `description` and each change's `note` are CommonMark Markdown; every
- *  other string is plain text. */
+/** Every member is always present: absent data is null or [], never "". `methodology.description`,
+ *  each of `data_notes`, each step's `description` and each change's `note` are CommonMark, and
+ *  every other string is plain text. */
 export type SourceDoc = SourceDocumentation;
 
-// The answers that say nothing about the node and that a later read can outlive.
 const TRANSIENT_STATUSES = new Set([429, 503, 504]);
 
-// The answers that refuse this site rather than the node.
 const REFUSED_STATUSES = new Set([401, 403]);
 
 class UncacheableGraphBody extends Error {
@@ -137,7 +97,6 @@ class UncacheableGraphBody extends Error {
     }
 }
 
-/** A graph answer other than 200, thrown so `unstable_cache` stores nothing. */
 class GraphAnswer extends Error {
     readonly status: number;
     readonly code: string | undefined;
@@ -150,17 +109,10 @@ class GraphAnswer extends Error {
 }
 
 /**
- * One graph read, cached for REVALIDATE_SECONDS under its path. Only a 200
- * body is stored. Any other answer is thrown as a GraphAnswer, and a throw
- * leaves the cache untouched, so a 404 or a 503 is read again next time.
- *
- * The cache sits around the call because Next's fetch cache keys on the
- * request headers, and the apis token (apisAuth.ts) changes at every refresh,
- * which would store a fresh copy of each read per token. The fetch itself is
- * `no-store`. It goes out as the site's own work (`apisSiteFetch`), since one
- * read answers every visitor and names none. Its timeout signal also opts it
- * out of Next's per-render request dedupe, which would otherwise replay the
- * first 503 to the retry.
+ * One graph read, cached under its path. Only a 200 body is stored.
+ * Next's fetch cache keys on the request headers, and the apis token changes at every refresh, so
+ * the cache is around the call and the fetch is `no-store`. The timeout signal also opts the fetch
+ * out of Next's per-render request dedupe, which would otherwise replay the first 503 to the retry.
  */
 const fetchGraphRead = async (path: string): Promise<unknown> => {
     const res = await apisCall(apisSiteFetch, `${searchApiBase()}${path}`, {
@@ -188,14 +140,9 @@ const cachedGraphRead = unstable_cache(fetchGraphRead, ['sources-graph-read'], {
     revalidate: REVALIDATE_SECONDS,
 });
 
-/**
- * One graph read. A 4xx answer other than 401, 403 and 429 returns null: 404 `node_not_held` is this
- * deployment not holding the node, 404 `not_found` is a bad dcid (a defect
- * on our side, so it gets a log line), and 400 is a node that is not a
- * source. A 401, 403, 429 or 5xx answer or a failed request throws, so only a
- * true absence renders as a missing source.
- * `retries` re-reads after one of TRANSIENT_STATUSES, once `RETRY_DELAY_MS` has passed,
- * before that throw.
+/** Null for a 4xx other than 401, 403 and 429: the graph does not have the node, the dcid is bad (a
+ *  defect here, so it is logged), or the node is not a source. Any other failure throws, so only a
+ *  true absence renders as a missing source. `retries` re-reads after one of `TRANSIENT_STATUSES`.
  */
 const readGraph = async <T>(
     path: string,
@@ -231,11 +178,7 @@ const readGraph = async <T>(
     }
 };
 
-/**
- * A catalogue Dataset, as a card under its entry's publisher. Chips keep a
- * fixed order (licence, update cadence, years covered), and a Dataset with
- * nothing to say for one of them omits it.
- */
+/** Chips keep a fixed order (licence, update cadence, years covered). */
 export const toCard = (entry: SourceCatalogueEntry, dataset: SourceDataset): SourceCard => {
     const chips: SourceChip[] = [];
 
@@ -255,7 +198,6 @@ export const toCard = (entry: SourceCatalogueEntry, dataset: SourceDataset): Sou
 
     return {
         id: dataset.ref,
-        // The graph's name for the Dataset, as the API serves it.
         title: dataset.label,
         family: entry.source.ref,
         publisher: entry.source.label,
@@ -300,7 +242,7 @@ const readSourceEntry = (value: unknown): SourceCatalogueEntry => {
     return entry as SourceCatalogueEntry;
 };
 
-// Cache the completed walk. A cached page cursor could name a release the API has replaced.
+// Caches the completed walk. A cached page cursor could name a release the API has replaced.
 const readSourceEntries = unstable_cache(
     async (): Promise<SourceCatalogueEntry[]> => {
         const entries: SourceCatalogueEntry[] = [];
@@ -356,8 +298,6 @@ const readCatalogue = async (): Promise<Catalogue> => {
     };
 };
 
-/** The catalogue read every caller shares: one read in flight at a time,
- *  and for FAILURE_TTL_MS after a failure the same error without reading. */
 const loadCatalogue = async (): Promise<Catalogue> => {
     if (catalogueFailure && Date.now() - catalogueFailure.at < FAILURE_TTL_MS) {
         throw catalogueFailure.error;
@@ -376,21 +316,13 @@ const loadCatalogue = async (): Promise<Catalogue> => {
     return catalogueRead;
 };
 
-/** Every Dataset the platform publishes, as cards, in the catalogue's order.
- *  Safe to call from a server component. Throws when the read fails, and
- *  for FAILURE_TTL_MS after that rethrows the same error without reading. */
+/** Every Dataset the platform publishes, in the catalogue's order. Throws when the read fails, and
+ *  for `FAILURE_TTL_MS` after that rethrows the same error without reading. */
 export const loadSources = async (): Promise<SourceCard[]> => (await loadCatalogue()).cards;
 
-/**
- * The catalogue Dataset whose page documents `dcid`: the Dataset itself, or
- * the Dataset holding it when it is one of its Provenances. The graph
- * answers a Provenance with its Dataset's documentation, so
- * both addresses show one page, and this is its canonical reference, the
- * one the sitemap lists. It reads the catalogue `loadSources` shares and
- * waits DATASET_REF_DEADLINE_MS for it. A ref the catalogue does not hold
- * gives null, and so do a failed catalogue read and one past the deadline,
- * and the page renders without a canonical link or Dataset block. Memoised
- * per server request.
+/** The canonical reference of `dcid`: the Dataset itself, or the Dataset of a Provenance, which the
+ *  graph answers with the same documentation. Null for a ref outside the catalogue, a failed read
+ *  or one past the deadline, and the page then renders without a canonical link or Dataset block.
  */
 export const loadDatasetRef = cache(async (dcid: string): Promise<string | null> =>
     boundedLookup(
@@ -401,16 +333,13 @@ export const loadDatasetRef = cache(async (dcid: string): Promise<string | null>
     ),
 );
 
-// A dcid no graph node can have, which reaches the page from its URL: an empty
-// or dot segment, or one holding a query, fragment, escape or backslash
-// character.
+// A dcid no graph node can have, which reaches the page from its URL: an empty or dot segment, or
+// one with a query, fragment, escape or backslash character.
 const UNSAFE_SEGMENT = /^\.{0,2}$|[?#%\\]/;
 
-/** One source's documentation, for the detail page; null when the graph
- *  holds no such source or the dcid is not a well-formed path. Memoised per
- *  server request, so the page and its generateMetadata share one read. The
- *  hourly cache stores only a 200 answer, so without this a 404 or a failure
- *  is read twice. */
+/** Null when the graph has no such source or the dcid is malformed. Memoised per request, so the
+ *  page and its `generateMetadata` share one read even of a 404 or a failure, which the hourly
+ *  cache does not store. */
 export const loadSourceDoc = cache(async (dcid: string): Promise<SourceDoc | null> => {
     const id = cleanDcid(dcid);
 
@@ -425,7 +354,7 @@ export const loadSourceDoc = cache(async (dcid: string): Promise<SourceDoc | nul
         return null;
     }
 
-    // /v2 names the licence member `licence`; the page reads `license`.
+    // `/v2` names the member `licence`, and the page reads `license`.
     const { licence, ...documented } = documentation;
     // An older answer in the cache may lack `document_errors`, whose length the page reads.
     const doc = { ...documented, license: licence } as Omit<SourceDoc, 'document_errors'> &

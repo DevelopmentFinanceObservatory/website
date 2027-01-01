@@ -7,8 +7,8 @@ import { boundedLookup } from '@/lib/events/boundedLookup';
 import { anonymousWho } from '@/lib/events/internalEng';
 import { track } from '@/lib/events/track';
 
-// Feedback intake (POST /api/feedback). Three independent sinks, each active only when configured: storage in the website tenant database, a Slack channel via incoming webhook, and email through the site's mail transport (src/lib/mail). Any subset is a valid deployment phase.
-// The frontend contract is documented in docs/feedback.md. Responses mirror the brochure site's newsletter endpoint's { ok, message } shape so form code can treat them alike.
+// Storage, Slack and email are each active only when configured (docs/feedback.md). The { ok,
+// message } response matches the brochure site's newsletter endpoint.
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -31,7 +31,7 @@ export const POST = async (req: NextRequest) => {
         return json(400, false, 'Send feedback as JSON.');
     }
 
-    // A filled honeypot marks a bot; answer as if accepted so the bot learns nothing.
+    // A filled honeypot marks a bot. Answer as if accepted, so the bot learns nothing.
     if (typeof body.website === 'string' && body.website.trim() !== '') {
         return json(200, true, 'Thanks for your feedback!');
     }
@@ -96,16 +96,15 @@ export const POST = async (req: NextRequest) => {
         }
     }
 
-    // Losing a submission entirely is the one outcome worth a hard error; a failed sink is logged above and the submission survives through any other.
+    // An error only when no sink took the submission. A failed sink is logged above.
     if (!stored && !notified && !mailed) {
         return json(500, false, 'Something went wrong saving your feedback. Please try again.');
     }
 
-    // Usage event (src/lib/events): the chat box's report opens with its own heading; the widget's is free text.
-    // internal_eng reads the domain of the session's email, and the email typed into the form plays no part. The user id stays off the event.
-    // Run after the response, so the reply does not wait on the session read.
+    // internal_eng reads the session's email, never the one typed into the form. The user id stays
+    // off the event.
     after(async () => {
-        // The request's headers are read here because the cached getSession() reads the request scope, which has ended.
+        // Read here because the cached getSession() needs the request scope, which has ended.
         const session = await boundedLookup(
             () => auth.api.getSession({ headers: req.headers, query: { disableRefresh: true } }),
             null,

@@ -9,10 +9,7 @@ type Context = { params: Promise<{ id: string }> };
 
 export const dynamic = 'force-dynamic';
 
-// GET /api/share/<id>/embed-fallback → { lines, links, complete }, the text
-// the embed code of the Studio Share dialog and of a Library artifact's Embed
-// carries after the frame. Public, like the share. See
-// src/lib/studio/embedFallback.
+// The text that copied embed code has after the frame. Public, like the share.
 export const GET = async (request: NextRequest, { params }: Context) => {
     const { id } = await params;
 

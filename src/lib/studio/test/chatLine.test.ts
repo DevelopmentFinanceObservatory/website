@@ -22,7 +22,6 @@ import type { ActivityStepFrame } from '../wire.ts';
 
 type Step = [step_id: string, status: ActivityStepFrame['status'], label: string, detail?: string];
 
-// The line each frame of a sequence leaves, as label (and detail), or null.
 const lines = (steps: Step[]) => {
     const apply = createStepLine();
 
@@ -303,10 +302,8 @@ test("busy wait line: the wait shows the busy line, and its end gives back the t
     const waiting = twice(own, null, 4);
 
     assert.deepEqual(waiting, { line: busy, held: own });
-    // A second wait keeps the turn's line held, not the busy line.
     assert.deepEqual(twice(busy, waiting.held, 4), { line: busy, held: own });
     assert.deepEqual(twice(busy, waiting.held, null).line, own);
-    // A line a frame set during the wait stands at its end.
     assert.deepEqual(twice({ label: 'Working', detail: null }, own, null).line, {
         label: 'Working',
         detail: null,

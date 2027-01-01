@@ -48,16 +48,14 @@ const UN_USAGE = 'UN System Data Commons usage';
 const BASE_TERMS = 'Base Data Commons terms';
 const UN_TERMS = 'UN System Data Commons terms';
 
-/** Each terms list's state by the switch that loads it. It is null until first asked for. */
+/** Null until first asked for. */
 export type TermsStates = Readonly<Record<OriginSwitch, Servable<SchemaTerms> | null>>;
 
-/** Each outside usage document's state by the origin it describes. It is null until its load starts. */
+/** Null until its load starts. */
 export type UsageStates = Readonly<Record<OriginSwitch, Servable<SchemaUsage> | null>>;
 
-/** The schema and DFO usage documents, which every model is built over. */
 type DfoDocuments = { readonly schema: SchemaDocument; readonly usage: SchemaUsage };
 
-/** The documents the models are built from: the DFO pair and each outside usage document landed. */
 type ModelDocuments = DfoDocuments & {
     readonly base: SchemaUsage | undefined;
     readonly un: SchemaUsage | undefined;
@@ -65,27 +63,23 @@ type ModelDocuments = DfoDocuments & {
 
 type LoadedDocuments = {
     readonly dfo: Loadable<DfoDocuments>;
-    /** Null until the DFO pair lands. A new object follows each later arrival of an outside document. */
+    /** Null until the DFO pair lands. Each later arrival of an outside document gives a new
+     *  object. */
     readonly documents: ModelDocuments | null;
     readonly retryModel: () => void;
     readonly usage: UsageStates;
-    /** Loads each outside usage document again that failed. */
     readonly retryUsage: () => void;
     readonly terms: TermsStates;
-    /** Loads one terms list unless it is loading or loaded; `retry` also reloads a failed one. */
     readonly loadTerms: (origin: OriginSwitch, retry?: boolean) => void;
 };
 
 type NodeViewStates = {
-    /** Each node view's state by dcid, for the dcids held or loaded this visit. */
     readonly states: ReadonlyMap<string, NodeViewState>;
-    /** Each node view's last failure by dcid, kept while a retry loads it. */
     readonly failures: ReadonlyMap<string, NodeViewFailure>;
 };
 
 type NodeViews = NodeViewStates & { readonly loads: KeyedLoads };
 
-/** The node views' states once `state` is published for `dcid`. */
 const publishView = (
     { states, failures }: NodeViewStates,
     dcid: string,
@@ -100,7 +94,6 @@ const publishView = (
     return { states: nextStates, failures: nextFailures };
 };
 
-/** Whether a terms list has yet to load or is loading, as opposed to loaded, failed or not served. */
 const inFlight = (state: Servable<SchemaTerms> | null): boolean =>
     state === null || state.status === 'loading';
 
@@ -110,18 +103,11 @@ const NodeViewsContext = createContext<NodeViews | null>(null);
 const loaded = <TValue,>(state: Servable<TValue> | null): TValue | undefined =>
     state?.status === 'ready' ? state.value : undefined;
 
-/**
- * The schema and usage documents the models are built from, one terms list
- * per origin switch, and the node views centred terms ask for, each loaded
- * on its own so one failing leaves the others in place. Both outside usage
- * documents load at once, beside the DFO pair: the models build when the
- * DFO pair lands and rebuild as each outside document arrives, so a failed
- * or slow outside document holds back nothing. The outside usage documents
- * and the UN System terms list read as not served on a 404 whose cause is
- * `origin_not_served`. It sits in the section's layout, which stays mounted
- * while the reader moves between Explore, Seed a dataset and Check a sheet,
- * so each document and node view loads once per visit.
- */
+/** Loads the documents the models are built from, each separately so that one failing leaves the
+ *  others in place. The models build when the DFO pair lands and rebuild as each outside document
+ *  arrives, so a slow or failed one delays nothing. An outside usage document or the UN System
+ *  terms list reads as not served on a 404 whose cause is `origin_not_served`. This sits in the
+ *  section's layout, which stays mounted between screens, so each document loads once per visit. */
 export const ExplorerDataProvider = ({ children }: { children: React.ReactNode }) => {
     const [dfo, setDfo] = useState<Loadable<DfoDocuments>>(LOADING);
     const [attempt, setAttempt] = useState(0);
@@ -251,16 +237,13 @@ export const ExplorerDataProvider = ({ children }: { children: React.ReactNode }
     );
 };
 
-/** Stands in for a terms list not loaded, as a key of mergedTerms. */
 const NO_TERMS = {};
 
 const mergedLists = new WeakMap<object, WeakMap<object, readonly SchemaTerm[]>>();
 
-/**
- * The loaded terms lists merged by outsideTermList, once per pair of lists.
- * While the base list loads, outsideTermList holds the UN rows back, so the
- * pair is kept as the one with neither list loaded.
- */
+/** The loaded terms lists merged by `outsideTermList`, once per pair of lists. While the base list
+ *  loads, `outsideTermList` leaves the UN rows out, so the pair is kept as the one with neither
+ *  list loaded. */
 const mergedTerms = (
     base: SchemaTerms | undefined,
     un: SchemaTerms | undefined,
@@ -280,10 +263,8 @@ const mergedTerms = (
     return merged;
 };
 
-/**
- * The models over one set of documents, by switch, built once per pair
- * however many screens ask, and dropped with the documents.
- */
+/** The models over one set of documents, by switch, built once per pair however many screens ask,
+ *  and dropped with the documents. */
 const builtModels = new WeakMap<ModelDocuments, Map<string, ExploreModels>>();
 
 const modelsFor = (
@@ -305,50 +286,26 @@ const modelsFor = (
 };
 
 export type ExplorerData = {
-    /**
-     * The scoped model: DFO usage and the outside usage whose switch is on.
-     * The start screen, the DFO property list, the Show pills, search and
-     * the seed picker read it, so the switches widen them.
-     */
+    /** The scoped model: DFO usage and the outside usage whose switch is on. The start screen, the
+     *  DFO property list, the Show pills, search and the seed picker read it. */
     readonly model: Loadable<Model>;
-    /**
-     * The full model, over every usage document loaded whatever the
-     * switches say, once the DFO pair lands, and null before. A centred term or
-     * dataset, the dataset filter, a dataset a link names to Seed a dataset
-     * and the check's reading of seed headers read it. It is a new model
-     * each time an outside usage document arrives.
-     */
+    /** The full model, over every usage document loaded whatever the switches say, and null until
+     *  the DFO pair lands. It is a new model each time an outside usage document arrives. */
     readonly full: Model | null;
     readonly retryModel: () => void;
-    /**
-     * Each outside usage document's state. These load on every visit,
-     * whatever the switches say. A document has settled once it loads,
-     * fails or is not served (`settled` in load.ts).
-     */
+    /** These load on every visit, whatever the switches say. A document has settled once it loads,
+     *  fails or is not served. */
     readonly usage: UsageStates;
-    /**
-     * The outside usage documents that failed, in switch order, and empty
-     * while none has. The models leave them out.
-     */
     readonly usageFailed: readonly OriginSwitch[];
-    /** Loads each failed outside usage document again. */
     readonly retryUsage: () => void;
-    /**
-     * The origin switches, set by the URL's `base` and `un` parameters. Each
-     * loads its terms list for search and adds its datasets to the scoped model.
-     */
+    /** The origin switches, set by the URL's `base` and `un` parameters. Each loads its terms list
+     *  for search and adds its datasets to the scoped model. */
     readonly switches: Readonly<Record<OriginSwitch, boolean>>;
-    /** Each terms list's state while its switch is on; null while it is off. */
     readonly terms: TermsStates;
-    /** The terms lists loaded while their switches are on, merged once per pair of lists, for search and the centre. */
     readonly outside: readonly SchemaTerm[];
     readonly retryTerms: (origin: OriginSwitch) => void;
 };
 
-/**
- * The loaded documents for one screen, with each terms list loaded whenever
- * the URL turns its switch on. Only under ExplorerDataProvider.
- */
 export const useExplorerData = (): ExplorerData => {
     const documents = useContext(DocumentsContext);
     if (!documents) throw new Error('useExplorerData is used outside ExplorerDataProvider');
@@ -394,7 +351,6 @@ export const useExplorerData = (): ExplorerData => {
     };
 };
 
-/** The node views and their loads. Only under ExplorerDataProvider. */
 export const useNodeViews = (): NodeViews => {
     const views = useContext(NodeViewsContext);
     if (!views) throw new Error('useNodeViews is used outside ExplorerDataProvider');

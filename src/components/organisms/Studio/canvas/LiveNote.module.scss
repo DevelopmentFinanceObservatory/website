@@ -1,8 +1,7 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// A caption in the site's own colours, whatever theme the canvas wears,
-// a step quieter than anything it sits beside.
+// In the site's colours, whatever theme the canvas has.
 .note {
     @include flex(row, flex-start, center);
     @include font-size(12px, 1.3);

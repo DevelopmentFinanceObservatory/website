@@ -19,33 +19,22 @@ import { widgetTitle } from '@/lib/studio/widgetTitle';
 type StudioModalsProps = {
     modals: StudioModalsState;
     doc: CanvasDocument;
-    // The cards currently on the sheet (the title/note modals look theirs up).
     visibleWidgets: Widget[];
-    // The conversation's display title and the first prompt (title reset).
     title: string;
     firstPrompt: string;
     shareData: ShareDatum[];
     createShare: ShareLinkDeps['createShare'];
-    // The conversation as it is saved, which the share dialog reads for the
-    // owner's own titles and notes, and as a Library publish sends it.
     shareSnapshot: () => SavedConversation | null;
     publicSnapshot: () => Promise<SavedConversation | null>;
-    // Signed out: the share dialog makes unowned snapshots only.
     guest?: boolean;
-    // Clears the canvas once the guest has said so.
     onClear: () => void;
-    // Keeps the canvas for a guest who leaves to sign in. False when it could
-    // not be kept.
     onSignIn: () => boolean;
-    // A card's title as its face shows it (the Publish tab's list).
     cardTitleOf: (id: string) => string;
 };
 
 /**
- * Every Studio dialog, wired to the canvas document: Customize (theme),
- * Text Card (add/edit), Edit Title (a card's, the conversation's), Note,
- * Share, and the question before a guest's canvas is cleared. Each is keyed per OPENING (modals.seq) so its fields start from the
- * right prefill and the node survives its close animation.
+ * Every Studio dialog, wired to the canvas document. Each is keyed per opening (modals.seq), so its
+ * fields start from the right prefill and the node survives its close animation.
  */
 const StudioModals = ({
     modals,
@@ -70,9 +59,6 @@ const StudioModals = ({
     const editingTitleWidget = modals.cardTitle.editingId
         ? visibleWidgets.find((widget) => widget.id === modals.cardTitle.editingId)
         : undefined;
-    // A share is offered live when it would hold a card that draws data. For
-    // the whole canvas that is any data card on it, and for one card that
-    // card itself.
     const { scope } = modals.share;
     const sharesData =
         scope.kind === 'whole'
@@ -117,7 +103,6 @@ const StudioModals = ({
                         return;
                     }
 
-                    // The dialog trims what it submits.
                     if (next === widgetTitle(editingTitleWidget).trim()) {
                         doc.removeTitle(editingTitleWidget.id);
                     } else {
@@ -134,7 +119,6 @@ const StudioModals = ({
                     }
                 }}
                 current={title}
-                // Reset = back to the harness's title, or the first prompt.
                 original={doc.conversationTitle.written ?? firstPrompt}
                 onSubmit={(next, { opened, reset }) => {
                     if (reset || next !== opened) {
@@ -174,7 +158,6 @@ const StudioModals = ({
                 open={modals.share.open}
                 onOpenChange={modals.share.setOpen}
                 scope={modals.share.scope}
-                // An unnamed conversation is shared under its first prompt.
                 title={doc.conversationName ?? firstPrompt}
                 data={shareData}
                 offerLive={sharesData}

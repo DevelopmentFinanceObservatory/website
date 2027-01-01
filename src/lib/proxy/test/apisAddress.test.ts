@@ -1,4 +1,3 @@
-/** `apisAddress.ts`: the dfo-apis address settings a production server refuses to start with. */
 import '../../test/serverModules.ts';
 
 import assert from 'node:assert/strict';

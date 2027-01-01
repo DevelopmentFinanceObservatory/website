@@ -6,11 +6,6 @@ import styles from './GuestWall.module.scss';
 
 import Button from '@/components/atoms/Button/Button';
 
-/**
- * What a guest sees in place of the prompt once the day's free prompts are
- * spent: the allowance (`prompts`) and the way in. Replaces the landing prompt and the chat's
- * follow-up input alike.
- */
 const GuestWall = ({ prompts }: { prompts: number }) => {
     const router = useRouter();
 

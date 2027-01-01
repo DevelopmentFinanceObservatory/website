@@ -3,20 +3,10 @@ import postcss, { type AtRule, type Node, type Root, type Rule } from 'postcss';
 import { ROOT_FONT_SIZE, type Viewport, WRAPPER } from './spec.ts';
 
 /**
- * The app's compiled CSS made safe for a film: frozen at its final frame,
- * fixed to one viewport and scoped under one wrapper class.
- *
- * - Motion is removed: `@keyframes`, every `animation*` and `transition*`
- *   declaration, and `@font-face` (the film names its faces). With
- *   `keepMotion` the motion stays, so a browser can read it (motion.ts).
- * - Media queries are decided for the viewport: a true one gives up its
- *   rules, a false one is dropped. A media type, feature or condition this
- *   cannot decide is an error.
- * - `rem` becomes px at the 16 px root and viewport units become px at the
- *   viewport, so neither depends on the film's own page.
- * - Every selector is put under `.dfo-ui`; `:root`, `html` and `body` become
- *   the wrapper itself.
- * - The two font variables read the film's `--sans` and `--mono` first.
+ * The app's compiled CSS made safe for a film: frozen at its final frame, fixed to one viewport and
+ * scoped under `.dfo-ui`. A media query that cannot be decided for the viewport is an error. `rem`
+ * and viewport units become px, so neither depends on the film's page. The film gives the faces
+ * through `--sans` and `--mono`.
  */
 
 const ROOT_PX = ROOT_FONT_SIZE;
@@ -28,8 +18,6 @@ const FONT_VARIABLES: Record<string, string> = {
 
 const MOTION = /^(-webkit-|-moz-)?(animation|transition)(-|$)/;
 
-// --- media queries ------------------------------------------------------------
-
 const length = (value: string): number => {
     const match = /^(-?[\d.]+)(px|rem|em)?$/.exec(value.trim());
 
@@ -40,8 +28,7 @@ const length = (value: string): number => {
     return Number(match[1]) * (match[2] === 'rem' || match[2] === 'em' ? ROOT_PX : 1);
 };
 
-// One `(feature: value)` test at the viewport, on a screen with a fine
-// pointer that hovers, at 1x, with no motion preference stated.
+// On a screen at 1x with a fine pointer that hovers, and no motion preference.
 const feature = (test: string, { width, height }: Viewport): boolean => {
     const [rawName, rawValue = ''] = test.split(':').map((part) => part.trim());
     const name = rawName!.replace(/^-webkit-/, '');
@@ -83,8 +70,7 @@ const feature = (test: string, { width, height }: Viewport): boolean => {
     }
 };
 
-// `(a) and (b) …`, `(a) or (b) …` or `not (a)`; after a media type only
-// `and` may join. Nested conditions are refused.
+// `(a) and (b) …`, `(a) or (b) …` or `not (a)`. Nested conditions are refused.
 const condition = (text: string, viewport: Viewport, { or }: { or: boolean }): boolean => {
     const negated = /^not\s+(.*)$/i.exec(text);
     const parts = (negated?.[1] ?? text).split(/\s+(and|or)\s+/i);
@@ -102,16 +88,14 @@ const condition = (text: string, viewport: Viewport, { or }: { or: boolean }): b
         throw new Error(`css: cannot decide the media condition "${text}"`);
     }
 
-    // Every feature is read, so one this cannot decide is an error whatever
-    // the others give.
+    // Every feature is read, so one this cannot decide is an error whatever the others give.
     const results = tests.map((test) => feature(test!, viewport));
     const matched = joins.has('or') ? results.some(Boolean) : results.every(Boolean);
 
     return negated ? !matched : matched;
 };
 
-// The film plays on a screen: `screen` and `all` match, `print` does not,
-// and any other type is an error.
+// The film plays on a screen. A type other than `screen`, `all` and `print` is an error.
 const mediaType = (type: string): boolean => {
     switch (type.toLowerCase()) {
         case 'all':
@@ -147,8 +131,6 @@ export const mediaMatches = (params: string, viewport: Viewport): boolean =>
         return modifier?.toLowerCase() === 'not' ? !matched : matched;
     });
 
-// --- units and selectors ------------------------------------------------------
-
 export const toPx = (value: string, viewport: Viewport, rootPx: number): string =>
     value.replace(
         /(-?\d*\.?\d+)(rem|vw|vh|dvh|svh|lvh|dvw|svw|lvw|vmin|vmax)\b/g,
@@ -172,7 +154,6 @@ export const scopeSelector = (selector: string): string => {
     const trimmed = selector.trim();
 
     if (ROOT_SELECTOR.test(trimmed)) {
-        // `html body`, `:root body`: the wrapper stands for both.
         const rest = trimmed.replace(ROOT_SELECTOR, '').replace(/^\s+(?:body)(?![\w-])/, '');
 
         return `.${WRAPPER}${rest}`;
@@ -191,7 +172,6 @@ const insideKeyframes = (rule: Rule): boolean => {
     return false;
 };
 
-/** The stylesheet without the font size `html` rules set on the root. */
 export const dropRootFontSize = (css: string): string => {
     const root = postcss.parse(css);
 
@@ -206,10 +186,7 @@ export const dropRootFontSize = (css: string): string => {
     return root.toResult().css;
 };
 
-/** The stylesheet frozen, decided for `viewport` and scoped. `rem` is
- *  converted at `rootFontSize`, the page's root size (16 px when absent);
- *  media queries keep the browser's 16 px `em`. `keepMotion` leaves the
- *  keyframes, animations and transitions in place. */
+/** `rem` converts at `rootFontSize`, while media queries keep the browser's 16 px `em`. */
 export const filmCss = (
     css: string,
     viewport: Viewport,
@@ -220,8 +197,7 @@ export const filmCss = (
 ): string => {
     const root: Root = postcss.parse(css);
 
-    // Collected first, so a rule moved out of a matching query is still
-    // decided where it lands.
+    // Collected first, so a rule moved out of a matching query is still decided where it lands.
     const atRules: AtRule[] = [];
 
     root.walkAtRules((atRule) => {
@@ -258,7 +234,6 @@ export const filmCss = (
         }
     });
 
-    // Rules left empty by the removals.
     root.walkRules((rule) => {
         if (!rule.nodes.length) {
             rule.remove();
@@ -283,8 +258,7 @@ export const filmCss = (
     return root.toResult().css;
 };
 
-/** URLs in the stylesheet that would leave the film: anything not `data:`,
- *  in a `url()` or a quoted `@import`. */
+/** Anything not `data:`, in a `url()` or a quoted `@import`. */
 export const externalUrls = (css: string): string[] =>
     [
         ...css.matchAll(/url\(\s*(['"]?)([^'")]*)\1\s*\)/g),
@@ -293,12 +267,7 @@ export const externalUrls = (css: string): string[] =>
         .map((match) => match[2]!)
         .filter((url) => !url.startsWith('data:') && !url.startsWith('#'));
 
-/**
- * The stylesheet in pieces of at most `limit`, cut between top-level rules
- * so each piece parses alone. One piece when it fits. `size` measures a
- * piece, its UTF-8 bytes when absent; it must add up over concatenation,
- * as a JSON-escaped length does.
- */
+/** Each piece parses alone. `size` must add up over concatenation. UTF-8 bytes when absent. */
 export const splitCss = (
     css: string,
     limit: number,

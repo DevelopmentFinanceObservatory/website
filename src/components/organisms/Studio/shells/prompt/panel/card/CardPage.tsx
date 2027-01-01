@@ -53,19 +53,16 @@ import { ESCAPE_CARD_PAGE, ESCAPE_PICKER } from '@/lib/studio/promptShell';
 import { servesUnit, unitChanged, unitText } from '@/lib/studio/unitChoice';
 import type { PlaceOption, UnitChoice } from '@/lib/studio/wire';
 
-// The reader's selection in an open picker, one shape per kind of change.
 type Pick =
     | { kind: 'unit'; unit: UnitChoice }
     | { kind: 'years'; from: number; to: number }
     | { kind: 'shows'; places: PlaceOption[] };
 
-// An open picker: the card and the revision it opened on, the offer it
-// belongs to, and the selection.
 type OpenPicker = { card: string; revision: number | undefined; offer: string; pick: Pick };
 
-// A change sent from this page, kept by offer until its own edit turn draws
-// the card standing in its card's place (sentArrived), or it is refused, so
-// the page can say which. `since` is the latest turn when it went.
+// A change sent from this page, kept by offer until its edit turn draws the card standing in its
+// card's place (sentArrived), or it is refused, so the page can say which. `since` is the latest
+// turn when it went.
 type Applied = {
     card: string;
     since: number;
@@ -76,10 +73,8 @@ type Applied = {
     text: string;
 };
 
-// A change row's kind in its usage event.
 const changeKind = (key: ChangeRowKey) => (key === 'shows' ? 'places' : key);
 
-// The selection a picker opens on: what the row holds now.
 const startPick = (offer: ChangeOffer): Pick => {
     switch (offer.key) {
         case 'unit':
@@ -91,8 +86,6 @@ const startPick = (offer: ChangeOffer): Pick => {
     }
 };
 
-// Whether the selection differs from the row and is a change the send
-// builds for card `widget` (cardUnitChange, yearsChange, placesChange).
 const canApply = (
     widget: Widget & { turn: number },
     title: string,
@@ -122,7 +115,6 @@ const canApply = (
     );
 };
 
-// The selection in words, as the page announces a change that arrived.
 const pickText = (offer: ChangeOffer, pick: Pick): string => {
     switch (pick.kind) {
         case 'unit':
@@ -134,7 +126,6 @@ const pickText = (offer: ChangeOffer, pick: Pick): string => {
     }
 };
 
-// The approved plan a card belongs to, with the plan itself.
 const planFor = (id: string, planOf: PlanLinks['planOf'], plans: Record<number, ApprovedPlan>) => {
     const link = planOf(id);
     const approved = link ? plans[link.turn] : undefined;
@@ -142,8 +133,6 @@ const planFor = (id: string, planOf: PlanLinks['planOf'], plans: Record<number, 
     return link && approved ? { link, approved } : null;
 };
 
-/** The origin block: the plan the card came from, else its question, then
- *  each change made to the card since. */
 const Origin = ({ view }: { view: CardPageView }) => {
     const { show } = usePanelNav();
     const { origin } = view;
@@ -180,7 +169,6 @@ const Origin = ({ view }: { view: CardPageView }) => {
     );
 };
 
-/** A row's value: plain words, or the named values it lists. */
 const RowValue = ({ row }: { row: MeasureRow }) =>
     row.terms ? (
         <span className={styles.value}>
@@ -195,13 +183,6 @@ const RowValue = ({ row }: { row: MeasureRow }) =>
         <span className={styles.value}>{row.value}</span>
     );
 
-/**
- * The card page of the session panel: the title and where the card came
- * from, its actions, `What it measures` with a `Change` on each row the card
- * can change, `Set by the plan` for a plan card, `Keep in mind`, its sources,
- * `Cite as` and how it was made. The page follows the card when a
- * replacement takes its place, and gives way when the card leaves.
- */
 const CardPage = ({ id }: { id: string }) => {
     const model = useStudioModel();
     const {
@@ -219,15 +200,14 @@ const CardPage = ({ id }: { id: string }) => {
         [canvas.widgets],
     );
     const current = standingFor(id, shownIds, replacedIds);
-    // The cards the standing card took the place of, newest first.
     const replaced = useMemo(
         () => (current ? replacedChain(current, replacedIds).slice(1) : []),
         [current, replacedIds],
     );
     const widget = current ? chat.widgets.find((other) => other.id === current) : undefined;
-    // A template string, which the compiler lint reads as a primitive. The
-    // bare call reads as an object a later call could mutate, and the view's
-    // memo then fails react-hooks/preserve-manual-memoization.
+    // A template string, which the compiler lint reads as a primitive. The bare call reads as an
+    // object a later call could mutate, and the view's memo then fails
+    // react-hooks/preserve-manual-memoization.
     const title = current ? `${canvas.titleOf(current)}` : '';
 
     const [picker, setPicker] = useState<OpenPicker | null>(null);
@@ -235,12 +215,9 @@ const CardPage = ({ id }: { id: string }) => {
     const applied = useRef(new Map<string, Applied>());
     const pageRef = useRef<HTMLDivElement>(null);
     const pickerId = useId();
-    // The line saying why a `Change` is held, which each blocked button names.
     const heldId = useId();
     const downloadId = useId();
 
-    // The shell's plan links name each card's plan; the plan itself, for its
-    // choices, is on the reply of the plan's turn.
     const approved = useMemo(
         () => approvedPlans(chat.messages, chat.activity),
         [chat.messages, chat.activity],
@@ -269,9 +246,8 @@ const CardPage = ({ id }: { id: string }) => {
         [widget, title, cited, chat.messages, chat.activity, planOf, approved, offers],
     );
 
-    // Each offer's status, and that of a change whose refusal withdrew its
-    // offer (changeStatuses), matched through the cards the standing card
-    // replaced, so a change asked of one of them shows here.
+    // Each offer's status, and that of a change whose refusal withdrew its offer, matched through
+    // the cards the standing card replaced, so a change asked of one of them shows here.
     const statuses = useMemo(
         () =>
             current
@@ -287,8 +263,6 @@ const CardPage = ({ id }: { id: string }) => {
                 : new Map<string, ChangeStatus>(),
         [offers, current, replaced, chat.messages, chat.thinking, chat.queued, chat.dropped],
     );
-    // The refusal of a change whose offer the refusal withdrew, which no
-    // row's Change shows.
     const withdrawn = [...statuses].flatMap(([rowId, status]) =>
         status.state === 'refused' && !offers.some((offer) => offer.id === rowId)
             ? [status.detail]
@@ -296,16 +270,14 @@ const CardPage = ({ id }: { id: string }) => {
     );
     const statusOf = (offer: ChangeOffer): ChangeStatus =>
         statuses.get(offer.id) ?? { state: 'idle' };
-    // One change at a time per card: while one is pending or queued, every
-    // Change on the page waits, since the next would be built against a card
-    // about to be replaced.
+    // One change at a time per card: while one is pending or queued, every Change on the page
+    // waits, since the next would be built against a card about to be replaced.
     const changing = [...statuses.values()].some((status) => status.state === 'pending');
-    // A plan waiting on approval holds every Change (changesHeld).
     const held = chat.changesHeld;
     const blocked = changing || held !== null;
 
-    // The model's cite-link state follows the card More Info names. The
-    // Prompt layout draws no More Info, so the card page names its card.
+    // The model's cite-link state follows the card More Info names. The Prompt layout draws no More
+    // Info, so the card page names its card.
     const setInfoCardId = panels.setInfoCardId;
 
     useEffect(() => {
@@ -316,16 +288,12 @@ const CardPage = ({ id }: { id: string }) => {
         return () => setInfoCardId(null);
     }, [current, setInfoCardId]);
 
-    // The trail names the card the page opened on; a replacement takes its
-    // place there too.
     useEffect(() => {
         if (current && current !== id) {
             dispatch({ type: 'panel.replace', page: { kind: 'card', id: current } });
         }
     }, [current, id, dispatch]);
 
-    // Focus goes to the offer's Change once the frame has drawn, unless the
-    // reader has moved on outside the page (mayTakeFocus).
     const focusChange = (offerId: string) =>
         requestAnimationFrame(() => {
             const page = pageRef.current;
@@ -337,12 +305,10 @@ const CardPage = ({ id }: { id: string }) => {
             });
         });
 
-    // A change this page sent arrived once its own edit turn drew the
-    // standing card (sentArrived). A replacement by any other turn, such as
-    // a change of another row running when this one was queued, leaves it
-    // waiting, so its refusal is announced below. A replacement of
-    // the card under an open picker closes it (it reads the old card) and
-    // says why, unless a change of this page arrived with it.
+    // A change this page sent arrived once its edit turn drew the standing card (sentArrived). A
+    // replacement by any other turn leaves it waiting, so its refusal is announced below. A
+    // replacement of the card under an open picker closes it and says why, unless a change of this
+    // page arrived with it.
     const seen = useRef(current);
     const changedIn = widget?.changedIn;
 
@@ -372,11 +338,9 @@ const CardPage = ({ id }: { id: string }) => {
         }
     }, [current, replacedIds, announce, picker, chat.messages, changedIn]);
 
-    // A revision of the card under an open picker, which closes (it reads
-    // the old revision) and says why. A replacement says its own, and a
-    // picker the reader closed is gone already. Focus returns to the
-    // picker's Change only when it went with the picker, so a reader typing
-    // elsewhere, as in the prompt, keeps their place.
+    // A revision of the card under an open picker, which closes and says why. A replacement is
+    // announced above. Focus returns to the picker's Change only when it went with the picker, so a
+    // reader typing elsewhere keeps their place.
     const revision = widget?.kind === 'text' ? undefined : widget?.ref?.revision;
     const seenRevision = useRef(revision);
 
@@ -396,9 +360,8 @@ const CardPage = ({ id }: { id: string }) => {
         }
     }, [revision, current, picker, announce]);
 
-    // A refusal of a change this page sent, by the harness or by the queue
-    // (sentRefusal), also once the queue dropped it because its card left
-    // the canvas, while the page stays mounted and draws nothing.
+    // A refusal of a change this page sent, by the harness or by the queue (sentRefusal), also once
+    // the card has left the canvas, while the page stays mounted and draws nothing.
     useEffect(() => {
         const standing = current ? [current, ...replaced] : [];
 
@@ -417,9 +380,6 @@ const CardPage = ({ id }: { id: string }) => {
         }
     }, [statuses, current, replaced, announce, report, chat.dropped]);
 
-    // The picker belongs to the card and the revision it opened on, so it
-    // closes when a replacement takes the card's place or the card redraws
-    // at another revision, and its selection goes with it.
     const open = picker && picker.card === current && picker.revision === revision ? picker : null;
 
     const closePicker = (offerId: string) => {
@@ -434,8 +394,6 @@ const CardPage = ({ id }: { id: string }) => {
 
     const downloadOpen = download !== null && download === current;
 
-    // Escape closes the picker, then the download block, only while the
-    // panel shows the page.
     useEscape(
         ESCAPE_PICKER,
         () => {
@@ -464,8 +422,6 @@ const CardPage = ({ id }: { id: string }) => {
 
     if (!current || !widget || !view) return null;
 
-    // A change the guest gate stops sends nothing and arms nothing; the
-    // guest wall says why.
     const apply = (offer: ChangeOffer, label: string, pick: Pick) => {
         const went =
             pick.kind === 'unit'
@@ -490,7 +446,6 @@ const CardPage = ({ id }: { id: string }) => {
         closePicker(offer.id);
     };
 
-    // The choices of an open picker, for its offer and selection.
     const pickBody = (offer: ChangeOffer, label: string, openOn: OpenPicker) => {
         const { pick } = openOn;
         const update = (next: Pick) => setPicker({ ...openOn, pick: next });
@@ -578,7 +533,6 @@ const CardPage = ({ id }: { id: string }) => {
                             report('studio.change', {
                                 step: 'blocked',
                                 kind: changeKind(offer.key),
-                                // changesHeld reads the question before the plan.
                                 why: held === null ? 'pending' : chat.clarify ? 'question' : 'plan',
                             });
 

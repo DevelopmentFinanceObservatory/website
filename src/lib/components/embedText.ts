@@ -7,9 +7,7 @@ import { sharedComponentCsvHref } from './paths.ts';
 import { drawingUnread } from './shareChart.ts';
 
 /**
- * The text after the embed frame of component `share`, cited by `citeAs`. A data card is credited
- * by the source its drawing names. A page that shows one with no drawing has no source line,
- * since the line names every publisher or none. The text is not `complete` while a drawing is
+ * The source line names every publisher or none. The text is not `complete` while a drawing is
  * unread, so the dialog asks again.
  */
 export const componentEmbedText = (share: Component, citeAs: string): EmbedFallback => {

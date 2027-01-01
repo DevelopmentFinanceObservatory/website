@@ -1,9 +1,4 @@
-/**
- * `useChat`, driven through hookRuntime.ts against a fake harness: the owed
- * removals a reopened conversation sends again, and what the page does with
- * the harness's answers. The hook is bundled with esbuild (about a second),
- * with `react` aliased to hookRuntime.ts and `@` to `src`.
- */
+/** The hook runs through hookRuntime.ts against a fake harness. */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -66,15 +61,12 @@ after(async () => {
 type Block = { id: string; revision: number };
 
 /**
- * A harness for one conversation: its composition at `revision` holding
- * `blocks`, its state route, and its composition route, which refuses an
- * edit sent against another revision (409 `edit_conflict`) and a remove of
- * a card it lacks (404 no block). `beforeEdit` runs before each edit
- * lands, as another writer would. `stateFails` answers the state route 500,
- * and the route starts failing after `failStateAfter` reads. The first
- * `busyEdits` edits are answered busy (409 `transient_unavailable`), as
- * while a turn runs. With `sessionGone`, every edit is answered as for a
- * conversation the harness no longer holds (404 at `/conversation_id`).
+ * It refuses an edit sent against another revision (409 `edit_conflict`) and a remove of a card it
+ * lacks (404 no block). `beforeEdit` runs before each edit lands, as another writer would.
+ * `stateFails` answers the state route 500, and the route starts failing after `failStateAfter`
+ * reads. The first `busyEdits` edits are answered busy (409 `transient_unavailable`), as while a
+ * turn runs. With `sessionGone`, every edit is answered as for a conversation the harness does not
+ * have (404 at `/conversation_id`).
  */
 const fakeHarness = ({
     revision,
@@ -234,7 +226,6 @@ const pinlessSave = (revision: number, ids: string[], removed: string[]): ChatSn
     removedIds: removed,
 });
 
-// Reopen `saved` on a page with the harness's fetch, and let it settle.
 const reopen = async (
     t: TestContext,
     saved: ChatSnapshot,
@@ -291,11 +282,8 @@ test('a resend held busy while the model draws the card again goes against the r
     });
     const page = await reopen(t, pinlessSave(5, ['cmp_a', 'cmp_x'], ['cmp_x']), fetch);
 
-    // The resend went once and waits out the busy answer.
     assert.equal(harness.edits.length, 1);
 
-    // Meanwhile the model draws cmp_x again, and a read brings it, which
-    // settles the entry.
     harness.blocks = harness.blocks.map((block) =>
         block.id === 'cmp_x' ? { ...block, revision: 2 } : block,
     );
@@ -305,7 +293,6 @@ test('a resend held busy while the model draws the card again goes against the r
 
     assert.deepEqual(page.result().owedRemovals, []);
 
-    // The resend goes again against revision 5, and the harness refuses it.
     t.mock.timers.tick(1_000);
     await page.settle(60);
 
@@ -338,11 +325,8 @@ test('a resend whose re-read fails is left for the run and sent again after a wa
     });
     const saved = pinlessSave(5, ['cmp_a', 'cmp_x'], ['cmp_x']);
 
-    // Reattach's read lands, then the state route fails. The resend of
-    // cmp_x is stale, and its re-read brings nothing.
     const page = await reopen(t, saved, fetch);
 
-    // One send, one failed re-read, and the card waits for the retry.
     assert.equal(harness.edits.length, 1);
     assert.equal(harness.reads, 2);
     assert.deepEqual(
@@ -350,8 +334,6 @@ test('a resend whose re-read fails is left for the run and sent again after a wa
         ['cmp_x'],
     );
 
-    // The retry, once the state route answers, meets the moved canvas once
-    // more, reads it, and lands.
     harness.stateFails = false;
     t.mock.timers.tick(2_000);
     await page.settle(60);
@@ -475,7 +457,6 @@ test('a conversation reopened without its session sends what the reader typed be
             return chunk(bodies.length, [done()]);
         },
         {
-            // What the recap may quote is settled only after the prompt goes.
             recapOf: async (messages) => {
                 await new Promise<void>((resolve) => (checked = resolve));
 
@@ -753,7 +734,6 @@ test('a card redrawn under a new id is on the held canvas before the manifest fr
             return new Response('{}', { status: 404 });
         }
 
-        // The card arrives and the stream stays open, so no manifest follows.
         return new Response(
             new ReadableStream({
                 start(controller) {
@@ -792,7 +772,6 @@ test('a card redrawn under a new id is on the held canvas before the manifest fr
     page.unmount();
 });
 
-// A card with an offer of places, as a reopened conversation holds it.
 const placesCard = () => {
     const created = JSON.parse(
         readFileSync(
@@ -914,14 +893,12 @@ test('a card role’s places are read once per conversation and card revision, a
             'utf8',
         ),
     ) as ComponentCreated;
-    // The redrawn card's frame names no plan, as an older harness's does.
     const redrawn: ComponentCreated = {
         ...created,
         component_id: 'cmp_2',
         replaces: created.component_id,
         created_from: { step_id: 's2' },
     };
-    // The card's next revision, whose payload the page reads by id.
     const revised: ComponentRevised = {
         event: 'component.revised',
         seq: 0,
@@ -995,14 +972,12 @@ test('a card role’s places are read once per conversation and card revision, a
     assert.equal(third, second);
     assert.deepEqual(reads, [`conv_1 ${id}`, `conv_1 ${id}`]);
 
-    // A new revision of the card reads its list once more.
     page.result().send('Retitle it');
     await page.settle(60);
     await placeOptions(id, 'destination');
     await placeOptions(id, 'destination');
     assert.equal(reads.length, 3);
 
-    // Another conversation holding a card of the same id reads its own.
     page.result().hydrate({
         sessionId: 'conv_2',
         messages: [
@@ -1038,8 +1013,6 @@ test('a page reloaded while a card change runs rebuilds its prompt with the edit
         { role: 'bot', text: 'Here.' },
     ];
 
-    // The page saved its prompt before the stream named the turn, and the
-    // harness words the turn as a sentence of its own.
     for (const [name, saved, recorded] of [
         ['a prompt the page lacks', held, 'Uganda'],
         [
@@ -1105,7 +1078,6 @@ test('a page reloaded while a card change runs rebuilds its prompt with the edit
 });
 
 test('an answer to a clarifying question keeps the question it answered', async (t) => {
-    // The harness's two-question pause (`event-14`).
     const ask = readFileSync(
         new URL('./fixtures/event-14-elicitation-questions.json', import.meta.url),
         'utf8',
@@ -1235,7 +1207,6 @@ test('a card change queued behind another goes to the card that replaced its car
                 change: { kind: 'places', role: 'destination', entities: ['country/KEN'] },
             },
         });
-        // Asked of the same card while the first change runs.
         page.result().applyChange({
             title: 'Aid',
             row: 'years',
@@ -1312,7 +1283,6 @@ test('a places read stops once every caller has left it, and a caller that stays
         [true, false],
     );
 
-    // Two callers share one read; one leaving leaves it running.
     const leaving = new AbortController();
     const left = placeOptions('cmp_1', 'origin', leaving.signal);
     const staying = placeOptions('cmp_1', 'origin', new AbortController().signal);
@@ -1325,9 +1295,6 @@ test('a places read stops once every caller has left it, and a caller that stays
     page.unmount();
 });
 
-// Card identity: the harness's card frame (`event-06`) under `id`, offering a
-// change of years, and what a reply's chips name (DockSheets' ReplyContent
-// lists the cards whose `turn` is the reply's).
 const cardFrame = (id: string, replaces?: string): ComponentCreated => ({
     ...(JSON.parse(
         readFileSync(
@@ -1408,7 +1375,6 @@ test('a card change redraws the card under the question that drew it, each time,
 
         changes.push(change.component_id);
 
-        // The first change is refused before any turn opens.
         if (changes.length === 1) {
             index -= 1;
 
@@ -1441,9 +1407,6 @@ test('a card change redraws the card under the question that drew it, each time,
         changedIn,
         before,
     });
-    // Page turn 2 is the refused change, 3 and 4 the ones that drew cmp_2
-    // and cmp_3.
-    // `before` holds the rows as the reply drew cmp_1.
     const expected = [
         {
             id: 'cmp_3',
@@ -1456,7 +1419,6 @@ test('a card change redraws the card under the question that drew it, each time,
 
     assert.deepEqual(page.result().widgets.map(history), expected);
 
-    // As useConversationSave saves it, through JSON.
     const { messages, widgets, activity, snapshot } = page.result();
     const saved = JSON.parse(
         JSON.stringify({ ...snapshot(), messages, widgets, activity }),
@@ -1469,8 +1431,6 @@ test('a card change redraws the card under the question that drew it, each time,
     reopened.result().hydrate(saved);
     await reopened.settle();
     assert.deepEqual(reopened.result().widgets.map(history), expected);
-    // The reopened page knows the chain, so a change of the first card,
-    // queued behind a question, goes to the card standing for it.
     reopened.result().send('And to Uganda?');
     reopened.result().applyChange(yearsChange('cmp_1'));
     await reopened.settle(80);
@@ -1505,8 +1465,6 @@ test('a change queued behind a question goes to the card the question drew in it
     await page.settle(80);
 
     assert.deepEqual(changes, [{ ...yearsChange('cmp_2').request, spec_id: 'spec_cmp_2' }]);
-    // The question drew the card again, so the card and its change are that
-    // question's.
     assert.deepEqual(chipsOf(page.result().widgets, 2), ['cmp_3']);
     assert.deepEqual(page.result().dropped, []);
     page.unmount();
@@ -1666,7 +1624,6 @@ test('a follow-up on a card after the session is gone names no card and carries 
     page.unmount();
 });
 
-// A page's own prompts, each with the turn its stream named, if any, before a last one is sent.
 for (const [name, held] of [
     ['none of which holds a turn', [undefined, undefined]],
     ['the latest of which holds no turn', [1, undefined]],
@@ -1704,7 +1661,6 @@ for (const [name, held] of [
                     return chunk(3, [done()]);
                 }
 
-                // The read on opening fails.
                 if (!sent || !url.startsWith('/api/studio/state')) {
                     return new Response('{}', { status: 503 });
                 }
@@ -1946,7 +1902,6 @@ test('a card change the harness refuses leaves a waiting plan waiting, one it ad
             assert.equal(changes.length, outcome === 'held' ? 0 : 1, name);
             assert.equal(page.result().plan === null, admitted, name);
 
-            // A refusal's reply keeps the harness's code.
             const reply = page.result().messages.at(-1);
 
             if (outcome === 'refused') {
@@ -2071,7 +2026,6 @@ test('cards on their way show from the running line, a card takes its placeholde
         page.result().widgets.find((widget) => widget.id === 'cmp_new')?.placeholderId,
         's1.0',
     );
-    // The stream drops. No placeholder stays, and a reopened page shows none.
     end();
     await page.settle(60);
     assert.equal(page.result().coming, none);
@@ -2151,7 +2105,6 @@ test('a change queued on a card the reader put back on the canvas, before the ha
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
 
-        // The reader's add stays unanswered.
         if (url === '/api/studio/composition') return new Promise<Response>(() => {});
 
         if (url !== '/api/studio/turn') return new Response('{}', { status: 404 });
@@ -2164,7 +2117,6 @@ test('a change queued on a card the reader put back on the canvas, before the ha
             return chunk(3, [done()]);
         }
 
-        // The question takes the card off, then runs on.
         return new Response(
             new ReadableStream({
                 start(controller) {
@@ -2250,7 +2202,6 @@ test('a carried-on reply the closing read rewrites shows its words once', async 
                           turn: openTurn,
                           closed_since: [],
                           closed_total: 1,
-                          // A card the running turn drew, which the page reads.
                           manifest: manifestOf(['cmp_1', 'cmp_2']),
                       },
             );
@@ -2259,7 +2210,6 @@ test('a carried-on reply the closing read rewrites shows its words once', async 
         if (url === '/api/studio/resume') {
             resumed = true;
 
-            // The answer streams in and the stream closes with no `done`.
             return chunk(2, [
                 {
                     event: 'activity.step',
@@ -2312,7 +2262,6 @@ test('a card change admitted after the page moved to another conversation leaves
         const body = JSON.parse(String(init?.body));
 
         if (body.apply_change) {
-            // The old conversation's change is answered only later.
             return new Promise<Response>((resolve) => {
                 admitOld = () => resolve(chunk(3, [cardFrame('cmp_9', 'cmp_1'), done()]));
             });
@@ -2328,7 +2277,6 @@ test('a card change admitted after the page moved to another conversation leaves
     await page.settle();
     page.result().applyChange(yearsChange('cmp_1'));
     await page.settle(20);
-    // A new conversation, whose question waits on a plan.
     page.result().reset();
     await page.settle();
     page.result().send('Aid to Ethiopia for health');
@@ -2381,8 +2329,6 @@ test('a card change refused while a plan waits leaves the card on the canvas onc
             const body = init?.body ? JSON.parse(String(init.body)) : {};
 
             if (url === '/api/studio/interrupt') {
-                // The plan draws a card beside the chart, as the harness's
-                // canvas holds both.
                 const both = manifestOf(['cmp_1', 'cmp_p1']);
 
                 return chunk(2, [
@@ -2464,7 +2410,6 @@ test('a change queued on a card whose removal the harness still owes is dropped 
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
 
-        // The owed removal stays unanswered.
         if (url === '/api/studio/composition') return new Promise<Response>(() => {});
 
         if (url !== '/api/studio/turn') return new Response('{}', { status: 404 });
@@ -2477,7 +2422,6 @@ test('a change queued on a card whose removal the harness still owes is dropped 
             return chunk(3, [done()]);
         }
 
-        // The harness's canvas still holds the card.
         return new Response(
             new ReadableStream({
                 start(controller) {
@@ -2526,7 +2470,6 @@ test('Stop clears the cards on their way at once', async (t) => {
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
         if (String(input) !== '/api/studio/turn') return new Response('{}', { status: 404 });
 
-        // The line arrives and the stream stays open.
         return new Response(
             new ReadableStream({
                 start(controller) {
@@ -2561,13 +2504,11 @@ test('an expected card shows on an empty page and on one that holds cards, and S
     );
     const frame = JSON.parse(expecting);
     const search = { ...frame, step_id: 's8', tool: 'search', expected_cards: undefined };
-    // A page that holds cards outlines them once the turn looks for data.
     let frames: unknown[] = [];
 
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
         if (String(input) !== '/api/studio/turn') return new Response('{}', { status: 404 });
 
-        // The frames arrive and the stream stays open.
         return new Response(
             new ReadableStream({
                 start(controller) {
@@ -2723,7 +2664,6 @@ test('a plan answered while a card change waits for admission sends nothing, and
 
             log.push('change sent');
 
-            // The change waits, unanswered, until the test answers it.
             return new Promise<Response>((resolve) => {
                 answerChange = () => {
                     log.push('change ended');
@@ -2754,14 +2694,11 @@ test('a plan answered while a card change waits for admission sends nothing, and
         await page.settle(40);
         page.result().applyChange(yearsChange('cmp_1'));
         await page.settle(20);
-        // The harness has not said yet whether the change closes the pause.
         page.result().respondPlan('approve');
         await page.settle(40);
         assert.ok(page.result().plan, `${admitted}: the plan stays`);
         answerChange();
         await page.settle(60);
-        // An admitted change closed the plan. A refused one left it waiting
-        // for approval.
         assert.equal(page.result().plan === null, admitted, `${admitted}: the plan after`);
         page.result().respondPlan('approve');
         await page.settle(40);
@@ -2797,9 +2734,7 @@ test('a title frame reaches the page while the turn runs and after Stop, and non
                                     `data: ${JSON.stringify({ ...frame, title })}\n\n`,
                                 ),
                             );
-                        } catch {
-                            // The page closed the stream it left.
-                        }
+                        } catch {}
                     };
                 },
             }),
@@ -2824,7 +2759,6 @@ test('a title frame reaches the page while the turn runs and after Stop, and non
     await page.settle();
     assert.deepEqual(titles, [frame.title, 'After Stop']);
 
-    // The frame is on its way as the page leaves for another conversation.
     page.result().reset();
     page.result().send('Debt in Ghana');
     await page.settle();

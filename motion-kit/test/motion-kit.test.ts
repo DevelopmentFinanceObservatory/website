@@ -1,12 +1,6 @@
 /**
- * The motion-kit generator: the chart's value axis as Chart.js and
- * `buildChartOptions` lay it out, what the film's modules may and may not
- * hold, the motion and plan states read from the Kenya render, and the
- * checks on specs, cue sheets, selectors and units. The chart and Kenya
- * tests bundle render.tsx with esbuild (about a second), since the renderer
- * imports the app's SCSS modules and SVG icons; the Kenya test also reads
- * the motion in Chrome and is skipped where none is installed, or fails
- * under CI.
+ * The chart and Kenya tests bundle render.tsx with esbuild, since the renderer imports the app's
+ * SCSS modules and SVG icons.
  */
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -53,7 +47,6 @@ test('the value axis takes Chart.js nice steps under four ticks, in the app form
         const ticks = layout.valueTicks.map((tick) => tick.label);
         const drawn = layout.texts.map((text) => text.text);
 
-        // What the axis holds is what reaches the film as HTML text.
         assert.deepEqual(
             [
                 ...ticks,
@@ -66,12 +59,10 @@ test('the value axis takes Chart.js nice steps under four ticks, in the app form
         return { ticks, title: layout.valueTitle };
     };
 
-    // Max 5.67bn over at most 4 ticks: a 2bn step from zero.
     assert.deepEqual(axis(kenya.widget, true), {
         ticks: ['0', '2.0B', '4.0B', '6.0B'],
         title: 'US Dollar',
     });
-    // A percentage carries its sign on the ticks and has no axis title.
     assert.deepEqual(
         axis(
             chart('Percent', [
@@ -85,7 +76,6 @@ test('the value axis takes Chart.js nice steps under four ticks, in the app form
             title: null,
         },
     );
-    // Below zero the axis takes the same step down; thousands compact.
     assert.deepEqual(
         axis(
             chart('Person', [
@@ -225,7 +215,6 @@ test('the Kenya film modules hold no motion, no outside URL and no unscoped rule
         assert.ok(hooks.includes('series-debt-vs-health-1'));
         assert.doesNotMatch(html, /<script|<canvas|<text[\s>]/);
 
-        // Both plan states are in the one fragment, each with its hooks.
         assert.deepEqual(manifest.states, {
             pending: { hooks: ['plan', 'plan-bar', 'plan-approve'] },
             approved: {
@@ -236,8 +225,6 @@ test('the Kenya film modules hold no motion, no outside URL and no unscoped rule
             },
         });
 
-        // The app's motion, read before the stylesheet dropped it: each card
-        // arrives with the card's own keyframes.
         const { keyframes, animations, transitions } = manifest as unknown as Motion;
         const arrivals = animations.filter(({ name }) => /widget-in$/.test(name));
 
@@ -254,8 +241,6 @@ test('the Kenya film modules hold no motion, no outside URL and no unscoped rule
             Object.keys(keyframes).toSorted(),
             [...new Set(animations.map(({ name }) => name))].toSorted(),
         );
-        // A tab switch eases the view in; a segmented tab turning active eases
-        // its colour.
         assert.deepEqual(
             transitions['.ChatPanel_module_viewActive']
                 ?.find(({ element }) => element.v === 'view-activity')
@@ -268,7 +253,6 @@ test('the Kenya film modules hold no motion, no outside URL and no unscoped rule
             ),
         );
 
-        // The cue sheet beside the spec rides along.
         const cues = JSON.parse(modules.find((file) => file.name === 'cues.json')!.text);
 
         assert.ok(
@@ -291,14 +275,11 @@ test('the Kenya film modules hold no motion, no outside URL and no unscoped rule
             assert.deepEqual(document, { kind: file.kind, text: file.text });
         }
 
-        // The preview plays the film through the runtime: every frame is the
-        // same played forwards or backwards, the prompt grows past one line
-        // as the question is typed, and approval swaps the plan for its pill.
+        // Every frame must be the same played forwards or backwards.
         const page = await browser.newPage();
 
         try {
             await page.goto(pathToFileURL(join(out, 'preview.html')).href);
-            // The page mounts the film once the app's fonts have loaded.
             await page.waitForFunction('film !== null');
             assert.deepEqual(
                 await page.evaluate(`[...document.fonts]
@@ -324,7 +305,6 @@ test('the Kenya film modules hold no motion, no outside URL and no unscoped rule
 
                 const frame = (t: number) => {
                     at(t);
-                    // An emptied inline style renders as none at all.
                     return document
                         .querySelector('.dfo-desk')!
                         .outerHTML.replaceAll(' style=""', '');
@@ -360,8 +340,6 @@ test('the Kenya film modules hold no motion, no outside URL and no unscoped rule
             assert.deepEqual(film.pending, [true, false]);
             assert.deepEqual(film.approved, [false, true]);
 
-            // Two tab cues, to Activity at 5 s and back at 10 s: each holds
-            // only from its own time, whichever order the frames come in.
             const views = (await page.evaluate(`(() => {
                 stage.replaceChildren();
                 const tabs = DFO.mount(kit, {}).cue([
@@ -442,7 +420,6 @@ test('the stylesheet splits so each store document, escaped, fits the module lim
 
     assert.ok(Buffer.byteLength(css) < MODULE_LIMIT);
     assert.ok(modules.length > 1);
-    // Named as a film's store takes them.
     assert.deepEqual(
         modules.map(({ name }) => name),
         modules.map((_, index) => `dfo-ui-${index + 1}.css`),
@@ -504,7 +481,6 @@ test('rem and viewport units become px at the root size and viewport', () => {
         assert.equal(toPx(value!, viewport, 16), px, value);
     }
 
-    // A page captured at its own root size converts at that size.
     assert.equal(toPx('2rem', viewport, 10), '20px');
 });
 
@@ -580,8 +556,6 @@ test('a cue sheet names fragment hooks, known kinds and keys in time order', () 
         /which the app does not animate/,
     );
 
-    // A page capture's cue or key plays in every state, or in its `in` one,
-    // and its hooks must be there.
     const page = {
         states: ['empty', 'typed'],
         boxes: { prompt: { empty: {}, typed: {} }, plan: { empty: null, typed: {} } },
@@ -624,7 +598,6 @@ test('the stylesheet keeps its motion, scoped, only when asked', () => {
 test('a class read from an SCSS module must be in its class map', async () => {
     const { styleModules, sources, kitSources } = await loadRenderer();
 
-    // Every class the kit and the app's components in the bundle read exists.
     assert.deepEqual(missingClasses([...kitSources, ...sources], styleModules, REPO), []);
 
     const styles = { 'src/a.module.scss': { known: 'a_known' } };
@@ -648,7 +621,6 @@ test('a line an activity turn shows without the step class is refused', async ()
     const turn = (html: string) => parseMarkup(`<section>${html}</section>`)[0]!;
 
     assert.ok(renderer.renderStudio(spec, { fontsDir: FONTS }).hooks.includes('activity-0-0'));
-    // A step's tries are list items inside the step's own.
     assert.equal(
         renderer.stepLines(
             turn('<ol><li class="s"><ol><li></li></ol></li><li class="s"></li></ol>'),

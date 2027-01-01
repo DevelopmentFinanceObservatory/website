@@ -10,8 +10,6 @@ import { type Service, STATUS_LABELS } from './statusData';
 import Icon from '@/components/atoms/Icon/Icon';
 import { revealIndex } from '@/hooks/useReveal';
 
-// One service: the hairline row (name, uptime, status, chevron) opening —
-// grid-rows accordion — to the 90-day strip and four stats.
 const ServiceRow = ({
     service,
     index,

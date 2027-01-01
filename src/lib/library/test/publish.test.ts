@@ -134,7 +134,6 @@ test('a chosen slug is sent as it is, and typing keeps to the slug rules', () =>
     assert.ok(read.ok);
     assert.equal(read.value.slug, 'x'.repeat(80));
 
-    // A null slug is no choice, as an absent one is.
     const none = readPublish(body({ slug: null }));
 
     assert.ok(none.ok);
@@ -209,9 +208,8 @@ test("a card's facts are cut to the Library's limits", () => {
 });
 
 test("a card is cited as its source asks, or by its own sources and title, within the Library's limits", () => {
-    // The citation keeps each name its view lists once; the credits keep
-    // each source the card credits once by its key, as its drawn copy names
-    // it, cut as the Library cuts a name.
+    // The citation keeps each name its view lists once. The credits keep each source the card
+    // credits once by its key.
     const sources = view([
         { name: 'OECD | CRS', url: null, page: null },
         { name: 'OECD | CRS', url: null, page: null },
@@ -226,8 +224,6 @@ test("a card is cited as its source asks, or by its own sources and title, withi
         ],
         computed: false,
     };
-    // One key under two names, as two datasets documented under one source
-    // page, keeps both, as the card face credits both.
     const credits = [
         { key: 'OECD | CRS', name: 'OECD / CRS' },
         { key: 'OECD | CRS', name: 'OECD CRS' },
@@ -245,13 +241,10 @@ test("a card is cited as its source asks, or by its own sources and title, withi
         title: 'Health ODA',
         credits,
     });
-    // The day the data was read stays with the citation that states it.
     assert.deepEqual(
         publishedCite('Chart', null, { text: 'OECD', title: 'CRS', retrieved: '2026-09-28' }, null),
         { text: 'OECD', title: 'CRS', retrieved: '2026-09-28', credits: [] },
     );
-    // A citation with no text cites the card by its sources instead, and a
-    // computed card that credits none is marked computed.
     assert.deepEqual(
         publishedCite(
             'Notes',
@@ -261,8 +254,6 @@ test("a card is cited as its source asks, or by its own sources and title, withi
         ),
         { sources: [], title: 'Notes', credits: [], computed: true },
     );
-    // The credits keep every source the card credits, past the citation's
-    // cap on its listed names.
     const many = Array.from({ length: LIMITS.sources + 1 }, (_, index) => ({
         key: `source/${index}`,
         name: `Source ${index}`,
@@ -351,7 +342,6 @@ test('a withdrawal names its replacement by id, or none', () => {
         [{ replacedBy: 'x'.repeat(65) }, false, { ok: false, pointer: '/replacedBy' }],
         [null, false, { ok: false, pointer: '' }],
         ['a1', false, { ok: false, pointer: '' }],
-        // A later change must say what the replacement becomes.
         [undefined, true, { ok: false, pointer: '' }],
         [{}, true, { ok: false, pointer: '/replacedBy' }],
         [{ replacedBy: null }, true, { ok: true, value: null }],
@@ -410,7 +400,6 @@ test('an edit names the revision its text was loaded at', () => {
 });
 
 test("a publish names each card's citation by the card's id in the share, whatever order the publisher's cards come in", () => {
-    // The share's page shows `debt` first; the publisher's cards list it last.
     const card = (id: string, source: string) => ({ id, title: id, source });
     const cites = keyedCites(
         ['debt', 'spend'],
@@ -443,7 +432,6 @@ test("a publish's cards must be the share's shown data cards, one for one", () =
         assert.equal(sameCardIds(['debt', 'spend'], cardIds), same, cardIds.join());
     }
 
-    // A page that shows one id twice matches no cards.
     assert.equal(sameCardIds(['debt', 'debt'], ['debt', 'debt']), false);
 });
 

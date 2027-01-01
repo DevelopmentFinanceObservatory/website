@@ -107,8 +107,6 @@ const identity = {
 
 const TYPED = spec('9');
 
-// The card the harness's computed quotient makes: its description cites the
-// result, its two inputs and their links.
 const quotient = widgetFromComponent({
     ...fixture('event-19-component-unit-change.json'),
     description: undefined,
@@ -138,7 +136,6 @@ test('every stored id is a reference or is reported, and only ids leave', async 
                 { role: 'user', text: `Why does ${TYPED} "stop" in 2020?\n${spec('1')}` },
                 {
                     role: 'agent',
-                    // The first card names this dataset at another version.
                     text: `Pick one. See [the data](/api/datasets/${spec('1')}/${cv('6')}).`,
                     chips: [
                         { label: 'Health', choice_id: `${spec('2')}:sector`, spec_id: spec('3') },
@@ -205,7 +202,6 @@ test('every stored id is a reference or is reported, and only ids leave', async 
             identity: { ...identity, entities: { recipient: ['Ana Diaz, ana@example.org'] } },
         },
     ]);
-    // An id no line names, in the usage log alone and in another column too.
     await orm.insert(event).values({
         name: 'data.view',
         props: {
@@ -230,7 +226,6 @@ test('every stored id is a reference or is reported, and only ids leave', async 
             first,
             second,
             'ops_3c9e1f7a2b8d4e6f ocv_8d2a6f1c9e3b7a5d',
-            // The card's frame, whose version the fixture shortens, and its unit offer.
             'spec_8f3a1c5e9d2b4a7c6e0f1a2b3c4d5e6f dropped',
             'spec_8f3a1c5e9d2b4a7c6e0f1a2b3c4d5e6f -',
             `${spec('1')} ${cv('a')}`,
@@ -247,7 +242,6 @@ test('every stored id is a reference or is reported, and only ids leave', async 
             'ops_0a1b2c -',
         ]),
     );
-    // The step's name and the choice that names it are two references.
     assert.equal(conversations.filter((pair) => pair === `${spec('4')} -`).length, 2);
     assert.deepEqual(pairs(references, 'share.data'), [`${spec('7')} ${cv('c')}`]);
     assert.deepEqual(pairs(references, 'share_ref'), [`${spec('8')} -`, `${spec('8')} ${cv('d')}`]);
@@ -264,7 +258,6 @@ test('every stored id is a reference or is reported, and only ids leave', async 
     assert.deepEqual(trailer.collections, { 'conversation.data': 1 });
     assert.deepEqual(trailer.other_ids, { 'conversation.data': 1 });
     assert.deepEqual(trailer.text_ids['public.conversation.data']?.unextracted, [TYPED]);
-    // The fixture's card frame has a version outside the grammar, which no line holds.
     assert.deepEqual(trailer.unextracted_versions, [
         cv('5'),
         `${spec('1')}@${cv('6')}`,
@@ -304,7 +297,6 @@ test('every stored id is a reference or is reported, and only ids leave', async 
         assert.ok(!written.includes(value), `the part holds ${value}`);
     }
 
-    // An output that exists is left as it is.
     await assert.rejects(collect(db.runtimePool(), file), CollectionRefused);
     assert.equal(await readFile(file, 'utf8'), written);
 });
@@ -343,7 +335,6 @@ test('a run that cannot account for the database writes nothing and says why', a
     assert.deepEqual(await readdir(db.directory), []);
     await admin.query('alter table "feedback" disable row level security');
 
-    // One count query answered wrong. The document's one id is read either way.
     const orm = drizzle(db.runtimePool());
 
     await orm.insert(user).values({ id: 'user-ana', name: 'Ana', email: 'ana@example.org' });
@@ -387,7 +378,6 @@ test('a run that cannot account for the database writes nothing and says why', a
         ),
     );
 
-    // A column a source reads is gone.
     await admin.query('alter table "share_ref" rename column "identity" to "slots"');
     await refusal(/public\.share_ref\.slots/);
     await admin.query('alter table "share_ref" rename column "slots" to "identity"');
@@ -464,7 +454,6 @@ test('an output is a path or an object, and an identity is a document of names',
     assert.equal(identityDocument({ ...identity, slots: [{ property: 'my own words' }] }), null);
     assert.equal(identityDocument([identity]), null);
 
-    // Each arm of the document, and one word where a closed value belongs.
     const full = {
         identity_version: 'spec1',
         shape: {

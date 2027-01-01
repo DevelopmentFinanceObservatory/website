@@ -1,8 +1,3 @@
-/**
- * `tableView.ts`: shared text moves to the caption, the unit heads the value
- * column or leads the caption, decimals line up, repeated names show once,
- * and columns sort by the numbers their cells were formatted from.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -188,7 +183,6 @@ test('a numeric column pads its plain numbers to its most decimals, two at most'
 
     assert.deepEqual(column(0), ['2020', '2021', '2022', '2023']);
     assert.deepEqual(column(1), ['5.00', '4.25', '1.50', '—']);
-    // A lettered number keeps its one decimal and sets no width for the rest.
     assert.deepEqual(column(2), ['1', '37.0 K', '—', 'Missing']);
     assert.deepEqual(column(1).map(cellValue), [5, 4.25, 1.5, null]);
 });
@@ -206,7 +200,6 @@ test('a name repeated down the shown rows shows once a run', () => {
     );
 
     assert.deepEqual(repeatedNames(view, [0, 1, 2, 3, 4]), [false, true, false, false, false]);
-    // Sorting by value breaks the run, so the name shows again.
     assert.deepEqual(
         repeatedNames(
             view,
@@ -257,7 +250,6 @@ test('cellValue reads the numbers of a table saved with text cells', () => {
     assert.deepEqual(saved.map(cellValue), [-2.5e9, -37e3, -0.25, 0, 441.9, 1e6, 3e12, null, null]);
 });
 
-// The column's shown text, rows in sorted order.
 const texts = (rows: TableCell[][], numeric: boolean[], sort: TableSort, column = sort.column) =>
     sortOrder(rows, numeric, sort).map((index) => rows[index]![column]!.text);
 
@@ -292,7 +284,6 @@ test('a text column sorts by its shown text, blanks last', () => {
         debt('Swiss Franc'),
         debt('Euro'),
     ]);
-    // Ties keep their order.
     assert.deepEqual(texts(zimbabwe.rows, zimbabwe.numeric, down, 1), ['2000', '2001', '2000']);
 
     const blanks = [['—'], ['b'], ['a']].map((row) => row.map((text) => ({ text })));

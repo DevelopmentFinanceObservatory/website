@@ -1,8 +1,6 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// The ⋮ trigger: a quiet rem(28) square (like the chat collapse toggle),
-// dark while its menu is open.
 .trigger {
     @include flex(row, center, center);
 
@@ -29,7 +27,6 @@
     height: auto;
 }
 
-// The sage panel with mono rows (the card menu's look).
 .menu {
     z-index: $z-header;
     display: flex;

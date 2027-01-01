@@ -1,8 +1,3 @@
-/**
- * `clientIp.ts`: the header Better Auth keys its limits on carries the
- * address the server resolved and drops any the client sent, and the request
- * body survives the copy.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -50,8 +45,8 @@ for (const [label, headers, hops] of [
 }
 
 test("the route's POST hands Better Auth a copy of Next's request, body and all", async () => {
-    // Next gives route handlers a Request from its own fetch implementation,
-    // which `new Request(request)` cannot read. This object stands in for it.
+    // Next gives route handlers a `Request` from another fetch implementation, which `new
+    // Request(request)` cannot read. This object stands in for it.
     const foreign = {
         url: 'https://developmentfinance.org/api/auth/sign-in/email-otp',
         method: 'POST',

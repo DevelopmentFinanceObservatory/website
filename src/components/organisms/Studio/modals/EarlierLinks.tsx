@@ -33,7 +33,6 @@ const LinkRow = ({ link }: { link: EarlierLink }) => {
         setState(await removeShare(browserLiveDeps.fetch, link.shareId));
     };
 
-    // The keyboard follows the question, its failure and its end.
     useEffect(() => {
         if (state === 'done') doneRef.current?.focus();
         else if (asked && state !== 'busy') keepRef.current?.focus();
@@ -99,10 +98,7 @@ const LinkRow = ({ link }: { link: EarlierLink }) => {
     );
 };
 
-/** The links made from the conversation before the Share dialog opened that are
- *  in force, each to open, copy or remove. */
 const EarlierLinks = ({ marks }: { marks: readonly ShareMark[] }) => {
-    // A link made while the dialog is open shows in its own tab.
     const [earlier] = useState(marks);
     const [links, setLinks] = useState<EarlierLink[] | null>([]);
     const [attempt, setAttempt] = useState(0);

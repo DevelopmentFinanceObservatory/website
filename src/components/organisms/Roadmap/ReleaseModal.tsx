@@ -7,10 +7,6 @@ import { formatReleaseDate } from './ReleaseTimeline';
 
 import Modal from '@/components/molecules/Modal/Modal';
 
-/**
- * The release panel (the house drawer, a touch wider): when it landed, its
- * version when the track gives one, and what the release is.
- */
 type ReleaseModalProps = {
     release: ReleaseEntry | null;
     open: boolean;

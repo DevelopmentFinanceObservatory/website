@@ -1,87 +1,27 @@
 /**
- * Who a call to the platform proxy is, and whether it is within its
- * allowance (src/lib/proxy/forward): one decision per call, made before the
- * call goes upstream. Kept apart from `forward` so `node --test` can drive it
- * with a fake limiter and key verifier.
+ * Who a call to the platform proxy is, and whether it is within its allowance, decided before the
+ * call goes upstream. Kept apart from `forward` so `node --test` can drive it with fakes.
  *
- * A call is anonymous, counted against its address, or keyed, counted against
- * the account that owns the key: first the account's per-minute limit, then
- * the key's own daily cap when it has one, then the account's daily quota,
- * which every key of the account spends (docs/design/api-keys.md, "The proxy
- * check"). Each count is taken only once the one before admits the call, so a
- * call the key's cap refuses leaves the account's daily quota untouched, and
- * the account's other keys keep it. A call the account's quota refuses gives
- * its hit on the key's cap back, so the key is not spent by calls that never
- * ran. Either call has still spent one on the account's per-minute window.
- * Keys are honoured on the 'api' surface (`honorsKeys`). Every key carries a
- * tag signed by a server secret (src/lib/auth/keyTag), checked first, so a
- * made-up key costs no read and no count:
+ * A keyed call spends the account's per-minute limit, then the key's daily cap, then the account's
+ * daily quota, each only once the one before admits it. So a call the key's cap refuses leaves the
+ * quota to the account's other keys, and a call the quota refuses gives its hit on the cap back.
+ * Keyed calls never count against the address, so callers behind a shared address are not held to
+ * its limit.
  *
- *   no key                       anonymous
- *   bad tag                      401, no lookup, no count (outcome `forged`)
- *   good tag, valid in the cache counted against the account per minute,
- *                                then the key's cap if any, then the
- *                                account's daily quota; the headers report
- *                                the account's per-minute count, or the
- *                                daily count that refuses
- *   good tag, otherwise looked up:
- *     valid                      counted against the account, never the
- *                                address, so keyed callers behind a shared
- *                                address are not held to its limit
- *     invalid                    counted as a cookieless call, as a deleted
- *                                key still has a good tag, then 401 (429 when
- *                                the address is over its limit)
- *     store unavailable          anonymous, counted as a cookieless call
+ * A key's signed tag is checked first, so a made-up key is a 401 that costs no read and no count. A
+ * key with a good tag that the store lacks counts as a cookieless call before its 401, since a
+ * deleted key still has a good tag. When the store is unavailable, the call goes on as anonymous
+ * and cookieless. A key on 'mcp' or 'pin', or with keys switched off, is ignored.
  *
- * A key sent on a surface that does not honour keys ('mcp' and 'pin'), or
- * with keys switched off (API_KEYS_ENABLED), is ignored: the call is
- * anonymous and the key is stripped before the call goes upstream by
- * `forward`.
+ * An anonymous 'api' call counts against its visitor token, or else against its address's
+ * cookieless count, which a call with a valid token never touches. Either way it also counts on the
+ * address's backstop, the most an address gets however many tokens it mints. The same pair exists
+ * per UTC day, with the address's ceiling as the daily backstop. An address over either refuses the
+ * call before any count is written, so fresh visitor ids from it cost no rows. With visitor limits
+ * off, and always on 'mcp' and 'pin', the per-minute count is the address's alone.
  *
- * An anonymous call on the 'api' surface is counted by the site's visitor
- * token while visitor limits are on (src/lib/proxy/visitor):
- *
- *   valid visitor token          counted against the visitor at the address
- *                                allowance (LIMITS), and on the address's
- *                                backstop
- *   no valid token               counted against the address's cookieless
- *                                count at the cookieless allowance, and on
- *                                the address's backstop; a 429 names what an
- *                                API key gives while keys are on
- *
- * The backstop counts every anonymous call at the address, so it is the
- * most an address gets however many tokens it mints. The cookieless count
- * is a counter of its own, which a call with a valid token never touches,
- * so readers with tokens do not spend a cookieless caller's allowance, and
- * a cookieless caller reaches its own limit before the backstop. A call
- * whose key the store does not hold, or cannot check, is counted as a
- * cookieless call. With visitor limits off, an anonymous call on 'api' is
- * counted against its address at LIMITS, with no backstop, and on 'mcp' and
- * 'pin' always, with nothing more.
- *
- * Such a call is also counted in a UTC day: on its own daily count, the
- * visitor's (visitorDailyCounterKey) or else the address's cookieless one
- * (cookielessDailyCounterKey), and on the address's daily ceiling
- * (addressDailyCounterKey), which every anonymous call there spends. Past a
- * daily count the call is a 429 `allowance_exhausted` until 00:00 UTC,
- * which names what an API key gives while keys are on. A caller that
- * counts with `daily` false (the Studio and stored-file downloads, through
- * countAnonymous in src/lib/proxy/forward) skips the daily counts, and a
- * daily count whose allowance is 0 is skipped.
- *
- * All of a call's anonymous counts are taken at once (`admit`, admitHit in
- * src/lib/proxy/limitCounter): the address's backstop and ceiling are read
- * first, and an address over either refuses the call before any count of
- * its own is written, so fresh visitor ids from such an address cost no
- * rows. Then the call's own per-minute count, then its own daily count,
- * then the backstop and ceiling are spent, each only once the one before
- * admits the call.
- *
- * Every refusal of a counted call says whose count refused it (`scope`):
- * the visitor's, the address's (its cookieless, backstop or ceiling count,
- * or its count with visitor limits off), the account's or the key's. Its
- * `tier` is the count the call was taken as, so a visitor refused by its
- * address's backstop is tier `visitor`, scope `address`.
+ * On a 429, `tier` is the count the call was taken as and `scope` whose count refused it, so a
+ * visitor refused by its address's backstop is tier `visitor`, scope `address`.
  */
 import {
     conflictingKeysProblem,
@@ -111,29 +51,18 @@ import type { RateVerdict } from './rateHeaders.ts';
 import type { Surface } from './rateLimit.ts';
 import { rateHeaders } from './rateHeaders.ts';
 
-/**
- * Whose count a call spent: an account's through its key, a visitor's
- * through the site's visitor token, or its address's. The request log
- * (src/lib/proxy/requestLog) reports it, and never the visitor id.
- */
+/** Whose count a call spent. The request log reports it, and never the visitor id. */
 export type LimitTier = 'key' | 'visitor' | 'address';
 
-/**
- * Whose count refused a call: a visitor's, an address's, an account's
- * (its per-minute limit or daily quota) or one key's daily cap.
- */
 export type LimitScope = 'visitor' | 'address' | 'account' | 'key';
 
-/** The response header that carries a counted call's LimitTier to the request log. */
 export const LIMIT_TIER_HEADER = 'x-dfo-limit-tier';
 
 /**
- * The anonymous allowances per window: `address` for an address with
- * visitor limits off (LIMITS, which a visitor also gets), `cookieless` for
- * an address's calls with no valid visitor token, and `backstop` for all of
- * an address's anonymous calls while visitor limits are on. Per UTC day,
- * `daily` is a visitor's anonymous calls or an address's cookieless ones, and
- * `dailyAddress` all of an address's anonymous calls; 0 is no cap.
+ * Per window, `address` is for visitor limits off, `cookieless` for calls with no valid visitor
+ * token, and `backstop` for all of an address's anonymous calls. Per UTC day, `daily` is a
+ * visitor's or an address's cookieless calls, and `dailyAddress` all of an address's anonymous
+ * calls. 0 is no daily cap.
  */
 export type AnonymousLimits = {
     address: Record<Surface, number>;
@@ -145,16 +74,9 @@ export type AnonymousLimits = {
 
 export type Identity = { kind: 'anonymous' } | { kind: 'keyed'; keyId: string; accountId: string };
 
-/** What the usage line says happened to a keyed call. */
 export type KeyOutcome = 'allowed' | 'limited' | 'invalid' | 'forged' | 'unavailable';
 
-/**
- * The decision. `refusal` is the answer when the call is not forwarded.
- * `verdict` is what the rate headers say, when a count ran. `outcome` is set
- * when the call carried a key that was looked at, and is what the usage line
- * (forward) reports. `tier` is the count a counted call was taken as, and
- * `scope` whose count refused it, on a 429.
- */
+/** `verdict` is set when a count ran, `outcome` when a key was looked at, `scope` on a 429. */
 export type Access = {
     refusal?: Response;
     identity: Identity;
@@ -166,36 +88,22 @@ export type Access = {
 
 export type AccessDeps = {
     verifier: KeyVerifier;
-    // Whether the key's tag is one a server secret made (src/lib/auth/keyTag).
     tagValid: (key: string) => boolean;
-    // Count a call from an address against `limit`: 'mcp' and 'pin'.
     hitAddress: (surface: Surface, ip: string, limit: number) => Promise<RateVerdict>;
-    // Count an anonymous call on 'api' on the counters of
-    // `plan` (admitHit in ./limitCounter).
     admit: (plan: AdmissionPlan) => Promise<Admission>;
     anonymousLimits: AnonymousLimits;
-    // Whether visitor limits are on (visitorLimitsOn in src/lib/proxy/visitor).
     visitorLimits: () => boolean;
-    // The visitor id of the call's valid, unexpired visitor token, or null.
     visitor: (headers: Headers) => string | null;
-    // Count a call from an account against `limit`.
     hitAccount: (surface: Surface, accountId: string, limit: number) => Promise<RateVerdict>;
-    // Count a call on a daily counter (accountDailyCounterKey,
-    // keyDailyCounterKey) against `limit`.
     hitDaily: (counterKey: string, limit: number) => Promise<RateVerdict>;
-    // Give back one hit on a daily counter, for a call a later count refused.
     refundDaily: (counterKey: string) => Promise<void>;
-    // The account's limit when it has none of its own.
     defaultLimit: number;
-    // An account's daily quota when it has none of its own.
     defaultDailyLimit: number;
 };
 
-/** Whether a call on `surface` may carry a key or a visitor token: 'api' alone. A read the edge
- *  cache answers never reaches the proxy, so it is neither counted nor checked. */
+/** A read the edge cache answers never reaches the proxy, so it is not counted. */
 export const honorsKeys = (surface: Surface | undefined): surface is 'api' => surface === 'api';
 
-/** The headers a counted call goes out with: the rate headers and the LimitTier. */
 export const limitHeaders = ({ verdict, tier }: Access): Record<string, string> => ({
     ...(verdict ? rateHeaders(verdict) : {}),
     ...(tier ? { [LIMIT_TIER_HEADER]: tier } : {}),
@@ -270,12 +178,7 @@ const countAccount = async (deps: KeyLimits, surface: Surface, key: ValidKey): P
     return { identity, verdict, outcome: 'allowed', tier: 'key' };
 };
 
-/**
- * Decide the call. `keys` is false when keys are switched off
- * (API_KEYS_ENABLED, read by `forward`), and the surface must honour keys as
- * well (`honorsKeys`). `surface` unset means the call has no limit and no key
- * check. `daily` false leaves an anonymous call off the daily allowances.
- */
+/** `surface` unset means no limit and no key check. `daily` false skips the daily allowances. */
 export const decideAccess = async (
     deps: AccessDeps,
     {
@@ -293,7 +196,6 @@ export const decideAccess = async (
     },
 ): Promise<Access> => {
     const anonymous: Identity = { kind: 'anonymous' };
-    // A count of the address alone, as 'mcp' and 'pin' are counted.
     const limited = (verdict: RateVerdict, tier: LimitTier): Access =>
         verdict.allowed
             ? { identity: anonymous, verdict, tier }
@@ -308,9 +210,7 @@ export const decideAccess = async (
                   scope: 'address',
               };
 
-    // An anonymous call, by visitor or by address. `cookieless` counts it
-    // as a call with no valid visitor token whatever it carries: a key the
-    // store does not hold or cannot check.
+    // `cookieless` ignores any visitor token, for a key the store lacks or cannot check.
     const countAnonymous = async (cookieless = false): Promise<Access> => {
         if (!surface) {
             return { identity: anonymous };
@@ -446,7 +346,7 @@ export const decideAccess = async (
         return { ...address, outcome: address.refusal ? 'limited' : 'unavailable' };
     }
 
-    // The call spent the address's counts, so the 401 carries them and the tier.
+    // The call spent the address's counts, so the 401 has them and the tier.
     return {
         ...address,
         refusal: invalidKeyProblem(limitHeaders(address)),
@@ -455,14 +355,8 @@ export const decideAccess = async (
 };
 
 /**
- * Who a call is, with nothing counted: the identity of a call whose upstream
- * counts it (the `/v2` gateway, where dfo-apis counts every caller the site
- * names). A key is checked as `decideAccess` checks it, on a surface that
- * honours keys while `keys` is on: a forged or invalid key, a key past its
- * length cap or two conflicting keys answer the same refusal, a valid key is
- * the account's, and a store that cannot answer leaves the call anonymous
- * (outcome `unavailable`). Any other call is anonymous. No allowance, rate
- * header or tier is set, since none was counted.
+ * For a call whose upstream counts it (the `/v2` gateway): keys are checked as `decideAccess` does,
+ * and nothing is counted.
  */
 export const identifyCaller = async (
     deps: Pick<AccessDeps, 'verifier' | 'tagValid'>,

@@ -1,20 +1,13 @@
 /**
- * A card's identity across its replacements. A card the harness redraws
- * under a new id (`replaces`, or the card an edit turn set out to change) is
- * the same card: `replaced` maps each replacement's id to the id it took the
- * place of. From that map and the canvas, this module answers which card
- * stands for an id now (its latest replacement on the canvas, or none once
- * the chain left it), and which question a card belongs to: a card drawn by
- * a card change turn (its prompt marked `edit`) keeps the turn of the card it
- * replaced, while a card a question drew in another's place joins that
- * question. Every path that places a card (the stream, a resumed stream, a
- * state read) and every reader of a card's current id (the queue, the
- * canvas, the transcript, the session panel) goes through it.
+ * A card's identity across its replacements. A card the harness redraws under a new id is the same
+ * card, and `replaced` maps each replacement's id to the id it took the place of. Every path that
+ * places a card, and every reader of a card's current id, goes through here.
+ * A card drawn by a card change turn keeps the turn of the card it replaced, while a card a
+ * question drew in another's place joins that question.
  */
 
-/** Each card that was replaced, mapped to the card that took its place: the
- *  replacement map read forward. Built once per map (a map is replaced, never
- *  changed in place, so the index stays true for it). */
+/** The replacement map read forward. A map is replaced, never changed in place, so the index built
+ *  once for it stays true. */
 const indexes = new WeakMap<Readonly<Record<string, string>>, ReadonlyMap<string, string>>();
 
 export const successorsOf = (
@@ -30,9 +23,8 @@ export const successorsOf = (
     return index;
 };
 
-/** The card on the canvas (`onCanvas`) standing for `id`: itself, or the
- *  latest card of its replacements, followed forward through `replaced`.
- *  Null once none of them is on the canvas. A loop in the map ends the walk. */
+/** The card itself, or the latest of its replacements on the canvas. Null once none of them is
+ *  there. A loop in the map ends the walk. */
 export const standingFor = (
     id: string,
     onCanvas: { has: (id: string) => boolean },
@@ -52,13 +44,8 @@ export const standingFor = (
     return null;
 };
 
-/**
- * The card standing for card `id` among the cards the conversation holds
- * (`cards`), followed through `replaced`, and on the canvas when the canvas
- * is known (`onCanvas`; null while the page holds no manifest, when every
- * held card counts). Null once no card of the chain is held there: a
- * question took it off, or the session left it.
- */
+/** As `standingFor`, among the cards the conversation has. `onCanvas` is null while the page has no
+ *  manifest, when every one of them counts. */
 export const currentCard = <TCard extends { id: string }>(
     id: string,
     cards: readonly TCard[],
@@ -75,13 +62,8 @@ export const currentCard = <TCard extends { id: string }>(
     return standing === null ? null : (held.get(standing) ?? null);
 };
 
-/**
- * Whether card `id` has a card page: a card standing for it is on the canvas
- * and among the conversation's cards (`held`), and carries the facts
- * (`info`) the page renders from (cardPageView). A note has none: one the
- * reader added is on the canvas only, and one a save holds among the
- * conversation's cards carries no `info`.
- */
+/** A card page needs the facts (`info`) it renders from. A note has none: one the reader added is
+ *  on the canvas only, and a saved one has no `info`. */
 export const cardPageStands = (
     id: string,
     held: readonly { id: string; info?: unknown }[],
@@ -89,13 +71,8 @@ export const cardPageStands = (
     replaced: Readonly<Record<string, string>>,
 ): boolean => Boolean(currentCard(id, held, replaced, new Set(canvasIds))?.info);
 
-/** A transcript message as the turn rule reads it: a prompt with its page
- *  turn, marked `edit` when it is a card change. */
 type TurnMessage = { role: 'user' | 'bot'; turn?: number; edit?: unknown };
 
-/** The page turns whose prompt is a card change (marked `edit`): a card
- *  drawn in such a turn in another card's place keeps that card's turn
- *  (placeCard's `keepTurn`). */
 export const changeTurns = (messages: readonly TurnMessage[]): ReadonlySet<number> =>
     new Set(
         messages.flatMap((message) =>
@@ -105,10 +82,8 @@ export const changeTurns = (messages: readonly TurnMessage[]): ReadonlySet<numbe
         ),
     );
 
-/** The replacement map (`replaced`: each replacement's id to the id it took
- *  the place of) that held cards record of their chains (CardHistory's
- *  `replaced`, newest first), so a reopened conversation knows the cards its
- *  cards replaced. A card saved without a chain adds nothing. */
+/** The `replaced` map that saved cards record of their chains, so a reopened conversation knows the
+ *  cards its cards replaced. */
 export const replacementsOf = (
     cards: readonly { id: string; replaced?: readonly string[] }[],
 ): Record<string, string> => {

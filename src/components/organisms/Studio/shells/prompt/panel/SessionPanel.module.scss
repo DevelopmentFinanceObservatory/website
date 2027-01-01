@@ -2,12 +2,9 @@
 @use "../textFloor" as *;
 @use "../touchTarget" as *;
 
-// The scroller lies in the aside the shell draws (its 1 px hairline, radius
-// and clip), anchored to its right. Beside the canvas it takes the column of
-// the page it shows (data-sp-width), the rest width less the borders or the
-// wide one, so a page is laid out at its own width from its first frame and
-// no text rewraps while the panel's edge moves. Over a narrow canvas it
-// fills the aside.
+// Anchored to the right of the aside the shell draws. Beside the canvas it takes the column of the
+// page it shows (data-sp-width), so a page is laid out at its final width from its first frame and
+// no text rewraps while the panel's edge moves.
 .scroller {
     position: absolute;
     inset: 0 0 0 auto;
@@ -19,11 +16,9 @@
     overflow: hidden auto;
     scrollbar-width: thin;
 
-    // The panel and the card page's change picker set the scroll position
-    // themselves; the browser's anchoring would move it a second time.
+    // The panel and the change picker set the scroll position themselves, and the browser's
+    // anchoring would move it a second time.
     overflow-anchor: none;
-
-    // Paint stays inside the scroller's own box at every scroll position.
     contain: paint;
 
     // The card page's change frame caps its height by this box (`cqh`).
@@ -43,8 +38,6 @@
         inset: 0;
     }
 
-    // A wide page that follows a rest-width one fades in while the edge
-    // opens over its left side (SessionPanel sets data-sp-opening).
     &[data-sp-opening] > :global([data-sp-page]) {
         transition: opacity 150ms var(--ws-ease);
 
@@ -53,8 +46,6 @@
         }
     }
 }
-
-// ---- groups
 
 .groups {
     display: flex;
@@ -147,8 +138,6 @@
     display: flex;
     flex-direction: column;
 }
-
-// ---- card rows: two-line titles, 30 px for one line, 48 for two
 
 .card {
     display: grid;
@@ -264,12 +253,9 @@
     }
 }
 
-// A refused change takes a third line under the title.
 .card:has(.change) {
     max-height: none;
 }
-
-// ---- plan line
 
 .planLine {
     display: flex;
@@ -309,8 +295,6 @@
     align-items: baseline;
     min-width: 0;
 }
-
-// ---- quiet lines, removed cards
 
 .did {
     display: flex;
@@ -389,8 +373,8 @@ button.didTitle {
     text-overflow: ellipsis;
 }
 
-// Mint-dark on the mint ground is 4.1:1, under the floor, so Restore sets
-// mint-dark text with a mint-dark ring and takes charcoal text on the mint.
+// Mint-dark on the mint ground is 4.1:1, under the contrast floor, so Restore sets mint-dark text
+// with a mint-dark ring and takes charcoal text on the mint.
 .restore {
     flex-shrink: 0;
     min-height: rem(24);
@@ -409,8 +393,6 @@ button.didTitle {
         background-color: var(--color-mint);
     }
 }
-
-// ---- keep in mind, sources
 
 .keeps {
     display: flex;
@@ -473,8 +455,6 @@ button.didTitle {
     min-width: 0;
     font-weight: 500;
 }
-
-// ---- pages
 
 .blocks {
     display: flex;
@@ -551,9 +531,6 @@ button.didTitle {
     }
 }
 
-// A text action whose words change with its state (BoardButtons.tsx). The
-// faces share one grid cell, so the button keeps the width of the longest
-// and stays under the pointer as its words change.
 .faces {
     display: inline-grid;
 }
@@ -567,17 +544,14 @@ button.didTitle {
     }
 }
 
-// In a section's head the button sits at the right, so its words do too.
 .facesEnd .face {
     justify-self: end;
 }
 
 @media (pointer: coarse) {
-    // Every control in the panel and on its pages reaches a 40 px square hit
-    // area, drawn as a transparent layer centred on the control so nothing
-    // moves at rest, and reaching no further than the room the layout leaves
-    // it (hit-inset in ../_touchTarget.scss). A control that clips its own
-    // overflow takes the area as padding that its negative margin takes back.
+    // Every control in the panel reaches a 40 px square hit area, as far as the layout leaves room
+    // (hit-inset in ../_touchTarget.scss). A control that clips its overflow takes the area as
+    // padding that its negative margin takes back.
     .scroller :is(button, a[href]):not(.question, .didTitle) {
         position: relative;
 
@@ -598,27 +572,21 @@ button.didTitle {
         --sp-pad: #{rem(2)};
     }
 
-    // Where controls sit closer than 40 px, each area keeps to half the gap.
-    // A section stacks its parts rem(8) apart (parts.module.scss .section),
-    // so a control stacked in one reaches rem(4) above and below.
     .scroller {
         --hit-room-y: #{rem(4)};
     }
 
-    // Card rows touch (.items has no gap), and a row's actions touch each
-    // other, so nothing in a row reaches past its own box unless it opts in
-    // below. A new control in a row inherits the zero.
+    // Card rows touch (.items has no gap), and a row's actions touch each other, so nothing in a
+    // row reaches past its box unless it opts in below. A new control in a row inherits the zero.
     .card {
         --hit-room-x: 0px;
         --hit-room-y: 0px;
     }
 
-    // More info stands rem(2) from the actions (.card column-gap).
     .card [data-sp-more] {
         --hit-room-x: #{rem(1)};
     }
 
-    // The card page's action rows stand rem(4) apart.
     .scroller :is([data-sp-key="ask"], [data-sp-key^="act:"]) {
         --hit-room-y: #{rem(2)};
     }

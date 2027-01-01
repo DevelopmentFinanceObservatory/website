@@ -1,8 +1,6 @@
 /**
- * The canvas's grip resize (`useCardResize`) and card drag (`useCardDrag`),
- * driven through hookRuntime.ts with stand-in pointer events and a frame
- * loop the test steps by hand. The hooks are bundled with esbuild, with
- * `react` aliased to hookRuntime.ts and `@` to `src`.
+ * The hooks run through hookRuntime.ts with stand-in pointer events and a frame loop the test steps
+ * by hand.
  */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -35,7 +33,6 @@ let useCardResize: typeof UseCardResize;
 let useCardDrag: typeof UseCardDrag;
 let renderHook: typeof RenderHook;
 
-// The frame callbacks the hooks have asked for, run by `frames`.
 let queued: ((time: number) => void)[] = [];
 let clock = 0;
 
@@ -105,7 +102,6 @@ after(async () => {
 
 const CELL = 10;
 
-// 24 vertical bars, which read at 30 cells.
 const BARS: ChartWidget = {
     kind: 'chart',
     id: 'bars',
@@ -148,8 +144,6 @@ const pointer = (x: number, y: number, box = cardBox({ left: 0, top: 0 })) => ({
     stopPropagation: () => undefined,
 });
 
-// A press event stands in for React's PointerEvent, which the handlers read
-// only through the fields `pointer` sets.
 type Press = Parameters<ReturnType<ReturnType<typeof UseCardResize>['startResize']>>[0];
 
 const asPress = (event: ReturnType<typeof pointer>) => event as unknown as Press;
@@ -224,7 +218,6 @@ test('a resize on a view narrower than the card minimum keeps the drawn width an
     hook.result().endResize();
     assert.equal(settled, 1);
 
-    // The card answers the ask only at the width it is drawn at.
     assert.equal(rectsOf(state, cols).rects.bars.w, state.size.bars.w);
     assert.equal(state.size.bars.w, cols);
     assert.equal(state.size.bars.ask, 23);
@@ -314,7 +307,6 @@ test('the grip of a card that fills the column follows what the card reported at
     assert.equal(at(undefined, 21, true), true);
     assert.equal(at(false, 21, true), true);
     assert.equal(at(true, 21, false), false);
-    // A report from another width says nothing of this one.
     assert.equal(at(false, 30, true), false);
 });
 
@@ -357,7 +349,6 @@ test('a resize ends when its grip leaves the page, as a phone turned or the card
         await hook.settle(2);
         assert.equal(hook.result().floor, null, gone);
 
-        // A late move changes no width, and no frame is asked for again.
         const left = state;
 
         hook.result().moveResize(asPress(pointer(160, 100)));
@@ -398,7 +389,6 @@ test('a held card aims afresh when the rows change under it', async () => {
     const grabX = held.col * CELL + 50;
     const grabY = held.row * CELL + 50;
 
-    // Lifted, then held over the left third of b: before b in its row.
     hook.result().startDrag('c')(asPress(pointer(grabX, grabY, box)));
     listeners.get('pointermove')?.forEach((listener) => listener(pointer(grabX, grabY - 10, box)));
     hook.result().moveDrag(asPress(pointer(grabX, grabY - 130, box)));
@@ -407,9 +397,8 @@ test('a held card aims afresh when the rows change under it', async () => {
 
     assert.deepEqual(hook.result().drag?.target, { type: 'cell', row: 1, index: 0 });
 
-    // a leaves while c is held. Row 1 of the rows without c is gone, and the
-    // point lies below b, so before any frame runs the board previews a new
-    // row there and the drop lands in it.
+    // Row 1 of the rows without c is gone, and the point lies below b, so before any frame runs the
+    // board previews a new row there and the drop lands in it.
     state = remove(state, 'a');
     hook.rerender();
     await hook.settle(2);

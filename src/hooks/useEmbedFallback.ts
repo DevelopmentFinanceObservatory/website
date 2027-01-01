@@ -4,44 +4,30 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { asksAgain, type EmbedFallback, embedFallbackOf } from '@/lib/studio/embedSnippet';
 
-// How long after an ask that is not answered in full the hook asks again,
-// once per entry.
 const RETRY_MS = [4_000, 12_000];
 
-// `record` without the entry under `key`.
 const without = <T>(record: Record<string, T>, key: string): Record<string, T> =>
     Object.fromEntries(Object.entries(record).filter(([other]) => other !== key));
 
 export type EmbedFallbackAsk = {
-    /** The last answer `url` gave, until it is forgotten. */
     fallback: EmbedFallback | undefined;
-    /** Whether an ask of `url` has ended, either way. */
     settled: boolean;
-    /** Whether an ask of `url` is in flight. */
     asking: boolean;
-    /** Drops what is known of `path` and asks it afresh while active. */
     forget: (path: string) => void;
 };
 
 /**
- * Asks `url`, a route that answers the text after an embed frame
- * (src/lib/studio/embedSnippet.ts), while `active`. A failed ask, or an
- * answer that is not `complete` (`asksAgain`), is asked again the next time
- * `active` turns on and after each of `RETRY_MS`. A complete answer is kept
- * and asked no more. Each url keeps its own answers, so a component can move
- * between several.
+ * Asks `url` while `active`, and asks a failed or incomplete answer again when `active` next turns
+ * on and after each of `RETRY_MS`.
  */
 export function useEmbedFallback(url: string | null, active: boolean): EmbedFallbackAsk {
     const [fallbacks, setFallbacks] = useState<Record<string, EmbedFallback>>({});
     const [settled, setSettled] = useState<Record<string, true>>({});
     const [asking, setAsking] = useState<Record<string, true>>({});
-    // Bumped by a timed retry or `forget`, so the ask runs again.
     const [tick, setTick] = useState(0);
-    // The ask in flight or answered in full for each url. A url without one
-    // is asked on the next activation, and an answer to an ask the map does
-    // not hold is dropped.
+    // The ask in flight or answered in full for each url. An answer to an ask not in the map is
+    // dropped.
     const askedRef = useRef<Map<string, object>>(new Map());
-    // The timed retries made so far, by url, and the timers pending.
     const retriesRef = useRef<Map<string, number>>(new Map());
     const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
 

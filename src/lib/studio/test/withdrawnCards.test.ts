@@ -92,7 +92,6 @@ test('each stored version of a saved conversation is asked for once, and only a 
 
     assert.deepEqual([...heard].sort(), [...new Set(api.asked)].sort());
     assert.deepEqual(found.sort(), [OLD_CARD_PATH, versionPath('a'), versionPath('b')].sort());
-    // One that could not answer is asked again.
     assert.deepEqual(
         ['e', 'f'].map((letter) => api.asked.filter((href) => href === versionPath(letter)).length),
         [2, 2],
@@ -139,7 +138,6 @@ test('a withdrawn figure is left out of every card, answer and step that showed 
             ],
         },
         ...[2, 3, 4].map((turn) => step(turn, 'comp_2')),
-        // Turn 5 redraws the card, and the page has not read its new version yet.
         step(5, 'comp_1'),
     ] satisfies ActivityEntry[];
     const note = (id: string, turn: number, body: string): TurnWidget => ({
@@ -149,7 +147,6 @@ test('a withdrawn figure is left out of every card, answer and step that showed 
         title: 'Note',
         body,
     });
-    // comp_1 took the place of comp_0, which turn 1 drew.
     const gone = {
         ...chart('comp_1', 4, version('a')),
         madeIn: 1,
@@ -174,13 +171,11 @@ test('a withdrawn figure is left out of every card, answer and step that showed 
         [1, 5, 7],
     );
 
-    // The card keeps what sizes it.
     const [card] = shown.widgets;
 
     assert.ok(card?.kind === 'chart' && card.title === 'Aid comp_1' && card.ref);
     assert.deepEqual([card.categories.length, card.series.length], [2, 1]);
 
-    // Redrawn on current data, the card shows, and the old answers stay hidden.
     const redrawn = {
         ...saved,
         widgets: [{ ...gone, frame: kept.frame, series: [], data: undefined }],

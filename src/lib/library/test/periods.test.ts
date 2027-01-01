@@ -10,7 +10,6 @@ const APIS = 'https://apis.test';
 const A = { component_id: 'cmp_0000000000000000000000000A', revision: 2 };
 const B = { component_id: 'cmp_0000000000000000000000000B', revision: 5 };
 
-// dfo-apis' component reads, answering each id from `answers`.
 const backendOver = (answers: Record<string, () => Response>) => {
     const calls: string[] = [];
     const fetcher = async (url: string | URL | Request) => {
@@ -31,7 +30,6 @@ const backendOver = (answers: Record<string, () => Response>) => {
     };
 };
 
-// The drawing of `ref` with `value` as its window's mode.
 const mode =
     (value: unknown, ref = A) =>
     () => {

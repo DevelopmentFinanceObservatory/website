@@ -81,8 +81,6 @@ export function withLegacyNotice(req: NoticeRequest, answer: Response): Response
     });
 }
 
-/** Answer a retired address, with the file it named where one is stored, or run `handle`, and add
- *  the configured legacy notices. */
 export function legacyApi<Args extends unknown[]>(
     handle: (req: NextRequest, ...rest: Args) => Response | Promise<Response>,
 ): (req: NextRequest, ...rest: Args) => Promise<Response> {

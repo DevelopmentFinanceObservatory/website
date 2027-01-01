@@ -12,17 +12,11 @@ type UseArrivalsArgs = {
     origin: { x: number; y: number };
     CELL: number;
     spawnWave: (centerCol: number, centerRow: number, exclude?: Rect) => void;
-    // The user is mid-drag / mid-pan: the view must not jump under them.
     busy: () => boolean;
-    // A card that took its placeholder's place (useSlots' `claimed`). The
-    // placeholder marked the place, so neither the wave nor the view moves
-    // for it.
+    // A card that took its placeholder's place. The placeholder marked the place, so neither the
+    // wave nor the view moves for it.
     quiet?: (id: string) => boolean;
-    // A read-only sheet, whose cards all come as it opens: the view stays at
-    // its top.
     still?: boolean;
-    // Where the view goes for the card shown, in place of the minimal scroll
-    // below: null leaves it. Reads the batch's ids to tell a new answer.
     placeView?: (
         shown: Slot,
         fresh: ReadonlySet<string>,
@@ -31,12 +25,8 @@ type UseArrivalsArgs = {
 };
 
 /**
- * Every freshly placed card, except one that took its placeholder's place
- * (`quiet`), announces itself: the surrounding grid cells flare in a sweep,
- * and the view scrolls (smoothly, minimally) until the card sits comfortably
- * inside, or to where `placeView` puts it. The view stays where it is on a
- * `still` sheet, and while the user is dragging or panning. Runs post-commit,
- * so the sheet has already grown and the scroll bounds are real.
+ * Each freshly placed card sends a wave through the grid and scrolls the view to itself. Runs after
+ * the commit, so the sheet has already grown and the scroll bounds are real.
  */
 export const useArrivals = ({
     boardRef,

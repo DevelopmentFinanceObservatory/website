@@ -18,10 +18,7 @@ import '@/styles/main.scss';
 const SITE_DESCRIPTION =
     'The Development Finance Observatory integrates aid, debt, climate and health finance, domestic budgets, and remittances into a single open platform, where every number is traceable to its source.';
 
-// Link previews need absolute image URLs, so the base is the production
-// origin (lib/site.ts). Without it Next writes localhost. Pages that set no
-// openGraph of their own inherit this card, and the image is
-// app/opengraph-image.tsx.
+// Without a base, Next writes localhost into the image URLs of link previews.
 export const metadata: Metadata = {
     metadataBase: new URL(SITE_ORIGIN),
     title: 'DFO — Development Finance Observatory',
@@ -32,13 +29,11 @@ export const metadata: Metadata = {
         title: SITE_NAME,
         description: SITE_DESCRIPTION,
     },
-    // X reads the Open Graph tags; this only picks its large-image layout.
+    // X reads the Open Graph tags. This only picks its large-image layout.
     twitter: { card: 'summary_large_image' },
 };
 
-// Cover the phone's safe areas (the notch band, the home-indicator strip):
-// the page paints under them and the fixed pieces (header, footer, Studio,
-// drawers) pad by env(safe-area-inset-*) themselves.
+// The page paints under the phone's safe areas, and fixed pieces pad by env(safe-area-inset-*).
 export const viewport: Viewport = {
     width: 'device-width',
     initialScale: 1,

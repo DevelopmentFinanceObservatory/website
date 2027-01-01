@@ -1,8 +1,4 @@
-/**
- * A demo's cue sheet, `<spec>.cues.json` beside the spec: the film's camera
- * keys and the cues that animate the fragment's hooks. The generator checks
- * it against the render and copies it into the output as `cues.json`.
- */
+/** `<spec>.cues.json` beside the spec: the film's camera keys and the hooks' cues. */
 
 export const CUE_KINDS = [
     'show',
@@ -20,16 +16,15 @@ export const CUE_KINDS = [
 
 export type CueKind = (typeof CUE_KINDS)[number];
 
-/** A camera key: at `t` s the view rests on `hook` (or a point) at zoom `z`.
- *  A page capture's key may hold for one captured state only, `in`. */
+/** `t` is in seconds. `in` limits a page capture's key to one captured state. */
 export type CameraKey = { t: number; hook?: string; in?: string } & Record<string, unknown>;
 
-/** A cue on hook `v`, or on `sel` inside it, starting at `at` s. A `tab`
- *  cue names the view it leaves in `from`; a `draw` cue may name the line's
- *  dots in `points`. An `animate` cue plays the app's animations on `v`, or
- *  every one with the keyframes `name`; a `state` cue switches to the
- *  manifest state `to` and names no hook. A page capture's cue may play in
- *  one captured state only, `in`. */
+/**
+ * A `tab` cue names the view it leaves in `from`. A `draw` cue may name the line's dots in
+ * `points`. An `animate` cue plays the app's animations on `v`, or every one with the keyframes
+ * `name`. A `state` cue switches to the manifest state `to` and names no hook. `in` limits a page
+ * capture's cue to one captured state.
+ */
 export type Cue = {
     v?: string;
     name?: string;
@@ -49,28 +44,19 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const KINDS = new Set<string>(CUE_KINDS);
 
-/** What a cue sheet may name besides hooks: the render's keyframe names and
- *  manifest states. Keyframe names go unchecked when `keyframes` is absent,
- *  as before the motion has been read. `page` is a page capture's states and
- *  each hook's box in each (null where the hook is absent); with it, a cue
- *  or key may name its state in `in`, and its hooks must be in that state,
- *  or in every state when it names none. Hooks go unchecked against states
- *  when `boxes` is absent, as before the page is captured. */
+/**
+ * Keyframe names go unchecked when `keyframes` is absent, and hooks go unchecked against states
+ * when `boxes` is absent. In a page capture a cue's hooks must be in the state it names in `in`, or
+ * in every state when it names none. A box is null where the hook is absent.
+ */
 export type CueTargets = {
     keyframes?: readonly string[];
-    // The hooks the app animates; unchecked when absent, as before the
-    // motion has been read.
     animated?: readonly string[];
     states?: readonly string[];
     page?: { states: readonly string[]; boxes?: Record<string, Record<string, unknown>> };
 };
 
-/**
- * The cue sheet as parsed JSON, checked against the render's `hooks`: every
- * hook, keyframe name and state a cue or key names is in the render, every
- * cue has a known kind and a start time, and the keys run forward in time.
- * Lists every problem.
- */
+/** Checks every name against the render, and the keys' order in time. Lists every problem. */
 export const readCues = (
     raw: unknown,
     hooks: readonly string[],
@@ -78,7 +64,7 @@ export const readCues = (
 ): CueSheet => {
     const known = new Set(hooks);
     const problems: string[] = [];
-    // The captured states an item plays in, or null when its `in` is wrong.
+    // Null when the item's `in` is wrong.
     const playsIn = (where: string, item: Record<string, unknown>) => {
         if (item.in === undefined) {
             return page?.states ?? [];
@@ -115,8 +101,7 @@ export const readCues = (
         }
     };
 
-    // Optional numeric fields must be numbers, or the runtime computes NaN
-    // and the cue silently never moves.
+    // The runtime would compute NaN from a string, and the cue would silently never move.
     const numbers = (where: string, item: Record<string, unknown>, fields: readonly string[]) => {
         for (const field of fields) {
             if (item[field] !== undefined && !Number.isFinite(item[field])) {

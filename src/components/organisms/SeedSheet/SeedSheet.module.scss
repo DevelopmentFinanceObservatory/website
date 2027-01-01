@@ -44,7 +44,6 @@
     color: var(--color-stone);
 }
 
-// A caution about the download, set apart from the notes around it.
 .warning {
     @include font-size(13px, 1.4);
 
@@ -131,8 +130,8 @@
     cursor: pointer;
 }
 
-// The table scrolls inside its own box so the page does not scroll sideways,
-// with its scrollbar in view as the cue that more lies past the edge.
+// The table scrolls inside its box so that the page does not scroll sideways, with its scrollbar in
+// view as the cue that more lies past the edge.
 .scroll {
     @include scrollbar-visible($axis: x);
 
@@ -161,8 +160,7 @@
         background-color: var(--color-net-light);
     }
 
-    // The child selector outranks the Button atom's own reset, whichever
-    // stylesheet loads first.
+    // The child selector outranks the Button atom's reset, whichever stylesheet loads first.
     th > .headingToggle {
         text-decoration: underline;
         text-decoration-color: var(--color-sage);
@@ -209,7 +207,6 @@
     border-radius: rem(6);
     resize: vertical;
 
-    // Lines do not wrap, so the box scrolls both ways and shows its scrollbars.
     @include scrollbar-visible($axis: both);
 }
 
@@ -229,13 +226,11 @@
     color: var(--color-stone);
 }
 
-// A cell every StatVar of the dataset fills alike.
 .fill {
     color: var(--color-stone);
     background-color: var(--color-net-light);
 }
 
-// A cell the author fills.
 .empty {
     background-image: repeating-linear-gradient(
         -45deg,
@@ -261,7 +256,6 @@
     gap: rem(8);
 }
 
-// A long value list scrolls inside the panel.
 .values {
     @include scrollbar-visible($axis: both);
 

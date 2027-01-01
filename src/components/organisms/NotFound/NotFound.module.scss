@@ -2,8 +2,6 @@
 @use "mixins" as *;
 @use "breakpoints" as *;
 
-// The light hero, stretched to the fold: the map behind, the pale box low
-// on the left, the footer's dark below.
 .section {
     @include flex(column, flex-end, flex-start);
 
@@ -35,8 +33,6 @@
     background-color: var(--color-net-light);
 }
 
-// The number: mono, quiet, pinned rem(10) from the box's top; the title
-// stack sits at the bottom.
 .code {
     @include font-size(20px, 1);
 

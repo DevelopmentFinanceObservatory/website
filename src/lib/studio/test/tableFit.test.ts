@@ -1,7 +1,3 @@
-/**
- * `tableFit.ts`: the display table every caller builds, when it turns on its
- * side, where the unit goes, and the card's estimated width and height.
- */
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
@@ -53,7 +49,6 @@ const widget = (fields: Partial<Fixture> & Pick<Fixture, 'columns' | 'rows'>): F
     ...fields,
 });
 
-// Health aid per person: periods down, one column per country.
 const COUNTRIES = ['Nigeria', 'Ethiopia', 'Kenya', 'Tanzania', 'Uganda', 'Mozambique', 'Ghana'];
 const periodsBySeries = (periods: number): Fixture =>
     widget({
@@ -65,7 +60,6 @@ const periodsBySeries = (periods: number): Fixture =>
         ]),
     });
 
-// A payload table: its headers are its data's column labels.
 const recipients = (count: number, unit: string | null = null): Fixture =>
     widget({
         columns: ['Recipient', 'Value'],
@@ -122,13 +116,11 @@ test('a series table wider than the default width turns when it then fits', () =
     assert.equal(display.transposed, true);
     assert.deepEqual(display.view.columns, ['', '2020', '2021', '2022']);
     assert.ok(tableWidthCells(display) <= TABLE_WIDTH_DEFAULT);
-    // The same cells as a payload table never turn.
     assert.ok(tableWidthCells(tableDisplay({ ...wide, series: undefined })) > TABLE_WIDTH_DEFAULT);
     assert.equal(tableDisplay({ ...wide, series: undefined }).transposed, false);
 });
 
 test('a series table stays as it is when it fits, runs long, or fits neither way', () => {
-    // Fits: two countries.
     const narrow = periodsBySeries(3);
     const two = {
         ...narrow,
@@ -137,10 +129,8 @@ test('a series table stays as it is when it fits, runs long, or fits neither way
     };
 
     assert.equal(tableDisplay(two).transposed, false);
-    // More rows than columns.
     assert.equal(tableDisplay(periodsBySeries(12)).transposed, false);
 
-    // Too wide either way: long country names down the side.
     const long = periodsBySeries(5);
     const named = {
         ...long,
@@ -325,17 +315,13 @@ test('the estimated height runs 28 px a row, and follows the rows shown', () => 
     const rows = (count: number, shown?: number) =>
         tableRows({ widget: recipients(count), widthCells: 22, shown });
 
-    // Five rows are 140 px, seven cells.
     assert.equal(rows(8) - rows(3), 7);
     assert.equal(rows(40, 40) - rows(35, 35), 7);
     assert.equal(rows(40, 8) - rows(40, 3), 7);
-    // Past the collapsed rows only the "Show all" control is added.
     assert.equal(rows(TABLE_ROWS_COLLAPSED + 1), rows(40));
     assert.ok(rows(TABLE_ROWS_COLLAPSED + 1) >= rows(TABLE_ROWS_COLLAPSED));
     assert.ok(rows(40, 40) > rows(40));
-    // A short table shown in part carries the control it shows whole without.
     assert.ok(rows(8, 5) > rows(5));
-    // The count is held between the floor and every row.
     assert.equal(rows(40, 1), rows(40, 3));
     assert.equal(rows(40, 99), rows(40, 40));
 });
@@ -348,15 +334,12 @@ test('the rows shown and the control under them', () => {
         count: number,
         control: ReturnType<typeof showControl>,
     ][] = [
-        // The default: TABLE_ROWS_COLLAPSED at most, "Show all" past it.
         [20, undefined, null, 10, { label: 'all', to: 20 }],
         [6, undefined, null, 6, null],
-        // The floor, and a table at or under it with no control.
         [20, 1, null, 3, { label: 'all', to: 20 }],
         [3, 1, null, 3, null],
         [2, 1, null, 2, null],
         [20, 7.4, null, 7, { label: 'all', to: 20 }],
-        // Every row shown goes back to the count "Show all" left, or the default.
         [20, 99, null, 20, { label: 'fewer', to: 10 }],
         [20, 20, 5, 20, { label: 'fewer', to: 5 }],
         [6, 4, null, 4, { label: 'all', to: 6 }],
@@ -371,7 +354,6 @@ test('the rows shown and the control under them', () => {
 });
 
 test('a height asked of a table takes the most whole rows that fit it', () => {
-    // 1.4 cells a row over 10 cells of everything else.
     const band = {
         floor: 3,
         total: 12,
@@ -385,14 +367,10 @@ test('a height asked of a table takes the most whole rows that fit it', () => {
         tidyMin: band.heightAt(shown),
     });
 
-    // `ideal` and `tidyMin` are the height of the rows the card shows,
-    // whatever the ask and the count it arrived with.
     const asked: [ask: number, rows: number, shown: number, spare: number][] = [
         [20, 20, 7, 0],
-        // Short of the next row, the card takes the height with the spare at its foot.
         [21, 21, 7, 1],
         [22, 22, 8, 0],
-        // Clamped to the band: the floor, and every row with its pad.
         [5, 15, 3, 0],
         [99, 30, 12, 3],
     ];
@@ -407,9 +385,7 @@ test('a height asked of a table takes the most whole rows that fit it', () => {
 
     const kept: [shown: number, held: number | undefined, spare: number, rows: number][] = [
         [7, undefined, 0, 20],
-        // The card carries its spare under the rows it needs.
         [7, undefined, 1, 21],
-        // A loaded height of the need plus 0 to the pad sets the spare.
         [7, 22, 0, 22],
         [7, 23, 0, 23],
         [7, 24, 0, 20],
@@ -442,14 +418,10 @@ test('a table follows its need plus the spare it carries', () => {
     const tall = band(12);
     const short = band(10);
 
-    // A note two cells tall goes, and the card with no spare takes its new need.
     assert.equal(shownFit(short, 8, { spare: 0 }).rows, short.heightAt(8));
-    // A loaded table of 40 rows at its collapsed count, two cells over its need,
-    // where the next row starts one cell over.
     assert.equal(tall.heightAt(11) - tall.heightAt(10), 2);
     const loaded = shownFit(tall, 10, { held: tall.heightAt(10) + 2 });
     assert.deepEqual([loaded.rows, loaded.shown, loaded.spare], [tall.heightAt(10) + 2, 10, 2]);
-    // The spare holds as the need changes beneath it.
     assert.equal(shownFit(short, 10, { spare: loaded.spare }).rows, short.heightAt(10) + 2);
 });
 
@@ -470,7 +442,6 @@ test('a table makes room for every line of its source, under a left-out line too
             widget: { ...recipients(2), info: { ...info(null), sourceName, leftOut } },
             widthCells: 22,
         });
-    // Four lines beside the mark, three more than the short name's, at 14.85 px each.
     const long = 'Multilateral development banks '.repeat(7);
 
     for (const leftOut of [undefined, ['No figures for Italy.']]) {

@@ -1,18 +1,11 @@
 /**
- * The Activity tab's view of one turn: its question, an outcome line, the
- * steps that did work on the planner rail, and the full log behind "Show
- * all". Pure rules over the `ActivityEntry` useChat keeps, so the tab needs
- * no data beyond the steps, the card titles and the turn's approved plan.
- *
- * A step with a `tool` (kept as `args`) or a card is work; one without is a
- * status line ("Working out the next step"), shown only in the full log
- * unless it is running or failed for good. A failed work step folds into a
- * later step of the same label and tool in the same turn that did not fail,
- * as one of its tries. The harness sends no link between the tries, so this
- * match by label and tool is the only one the client can make, and it misses
- * a retry the agent corrected. A failure no later try matched therefore reads
- * as an error the step hit, and only a turn that ended without its answer
- * marks its failures as steps not done.
+ * The Activity tab's view of one turn.
+ * A step with a `tool` or a card is work. One without is a status line, shown only in the full log
+ * unless it is running or failed for good.
+ * The harness sends no link between tries, so a failed step folds into a later step of the same
+ * label and tool that did not fail. That misses a retry the agent corrected, so a failure with no
+ * match reads as an error the step hit, and as a step not done only in a turn that ended without
+ * its answer.
  */
 
 import type { ActivityEntry, ActivityTool } from './activity';
@@ -21,10 +14,8 @@ import { isPrompt } from './transcript.ts';
 
 import type { ChatMessage } from '@/components/organisms/Studio/hooks/useChat';
 
-// A step this long shows its duration without a hover.
 export const SLOW_MS = 10_000;
 
-// A completed step's detail is cut to this many characters.
 const DETAIL_MAX = 140;
 
 export type Attempt = {
@@ -34,8 +25,6 @@ export type Attempt = {
     worked: boolean;
 };
 
-// The tries before a step that worked: the first try's cause, once, and
-// every try with the one that worked last.
 export type Retry = {
     cause: string | null;
     attempts: Attempt[];
@@ -45,8 +34,6 @@ export type StepRow = {
     kind: 'step';
     key: string;
     label: string;
-    // `errored` and `failed` are a failure no later try matched: `failed` in a
-    // turn that ended without its answer, `errored` in any other.
     state: 'complete' | 'errored' | 'failed' | 'skipped' | 'pending' | 'running';
     detail: string | null;
     startedAt: number;
@@ -65,15 +52,13 @@ export type PlanRow = {
 
 export type RailRow = StepRow | PlanRow;
 
-// One line of the full log. `retried` is a failed try a later one fixed,
-// with the time of the try after it.
+// `retried` is a failed try a later one fixed, with the time of the try after it.
 export type LogLine = {
     key: string;
     at: number;
     label: string;
     state:
         'complete' | 'errored' | 'failed' | 'retried' | 'skipped' | 'pending' | 'running' | 'plan';
-    // True for a status line, false for a step that did work.
     quiet: boolean;
     durationMs: number | null;
     detail: string | null;
@@ -86,10 +71,8 @@ export type TurnOutcome =
     | {
           state: 'ended';
           startedAt: number;
-          // Null for a turn saved before it ended.
           durationMs: number | null;
           cards: number;
-          // The turn ended without its answer.
           failed: boolean;
       };
 
@@ -103,15 +86,12 @@ export type TurnView = {
 
 export type TurnViewInput = {
     entry: ActivityEntry;
-    // Card titles by widget id, renames applied.
     cardTitles: Record<string, string>;
-    // The plan the user approved for this turn, if any; the entry holds when.
-    // Without that time the plan heads the rail and stays out of the timed
-    // log. A stored plan may lack its steps, as `approvedFromFrame` allows.
+    // The plan the user approved for this turn. Without an approval time it heads the rail and
+    // stays out of the timed log. A stored plan may lack its steps.
     plan?: { title: string; steps?: readonly unknown[] | null } | null;
-    // Whether this is the newest turn, whether its stream is running, and
-    // whether a plan or question waits on the user. Any other turn that never
-    // closed (an older one, or one restored from a save) reads as ended.
+    // `isLast` is the newest turn. Any other turn that never closed (an older one, or one restored
+    // from a save) reads as ended.
     isLast: boolean;
     thinking: boolean;
     waiting: boolean;
@@ -121,15 +101,11 @@ const isWork = (tool: ActivityTool) => tool.args != null || tool.widgetId != nul
 
 const isOpen = (tool: ActivityTool) => tool.state === 'pending' || tool.state === 'running';
 
-// An advice clause: ", so …" up to the next ':' or ';', or the end.
 const ADVICE = /, so [^:;]*?(?=[:;]|\.?$)/g;
 
-/**
- * A failure line without its advice, for a failure a later try fixed:
- * "X, so ask again…" reads "X.", and in "X, so ask narrower: A; Y: B" only
- * the clause goes, keeping what follows. A line with no such clause comes
- * back whole. A failure that stands keeps its advice, which says what to do.
- */
+/** A failure line without its advice, for a failure a later try fixed: "X, so ask again…" reads
+ *  "X.", and "X, so ask narrower: A; Y: B" loses only the clause. A failure that stands keeps its
+ *  advice, which says what to do. */
 export const causeOf = (sentence: string | undefined): string | null => {
     const text = sentence?.trim();
 
@@ -146,11 +122,8 @@ export const causeOf = (sentence: string | undefined): string | null => {
     return /[.!?]$/.test(cut) ? cut : `${cut}.`;
 };
 
-/**
- * What a completed step reports. A search's detail is "query · Found …",
- * and the part after the last " · " is what it found. Any other detail is
- * cut to its first sentence and DETAIL_MAX characters.
- */
+/** A search's detail is "query · Found …", and the part after the last " · " is what it found. Any
+ *  other detail is cut to its first sentence and `DETAIL_MAX` characters. */
 export const detailOf = (tool: ActivityTool): string | null => {
     let text = tool.summary?.trim();
 
@@ -169,17 +142,12 @@ export const detailOf = (tool: ActivityTool): string | null => {
     return first.length > DETAIL_MAX ? `${first.slice(0, DETAIL_MAX - 1)}…` : first || null;
 };
 
-/**
- * Whether `later` started after `failed` was done. By arrival order when the
- * entry holds it; a save without it compares the clock, the later step's
- * start against the failed try's start plus its duration.
- */
+/** By arrival order, or by the clock for a save without it. */
 const startedAfter = (later: ActivityTool, failed: ActivityTool): boolean =>
     later.startOrder != null && failed.settleOrder != null
         ? later.startOrder > failed.settleOrder
         : later.startedAt >= failed.startedAt + (failed.durationMs ?? 0);
 
-/** Each folded failed try mapped to the later step that took its place. */
 const foldRetries = (tools: ActivityTool[]): Map<ActivityTool, ActivityTool> => {
     const retriedBy = new Map<ActivityTool, ActivityTool>();
 
@@ -193,9 +161,8 @@ const foldRetries = (tools: ActivityTool[]): Map<ActivityTool, ActivityTool> => 
                 other.name === tool.name &&
                 other.args === tool.args &&
                 (other.state === 'complete' || isOpen(other)) &&
-                // A retry starts once the failed try is done; a step that
-                // ran beside it (parallel searches share a label) is
-                // another step.
+                // A retry starts once the failed try is done. A step that ran beside it (parallel
+                // searches share a label) is another step.
                 startedAfter(other, tool),
         );
 
@@ -217,19 +184,12 @@ const plural = (count: number, one: string, many = `${one}s`) =>
     `${count} ${count === 1 ? one : many}`;
 
 /**
- * The turn of each message in a transcript: a prompt opens its turn, and the
- * replies and answers after it belong to that turn. A message before any
- * prompt has turn 0. A prompt stamped with the page turn it opened (`turn`)
- * has that turn, wherever a state read placed it. An unstamped prompt, from
- * a save made before prompts were stamped, is numbered back from the last
- * Activity entry's turn, so the last prompt takes that turn. This holds
- * because each prompt is appended with its entry, and a card or canvas share
- * empties both the transcript and Activity while keeping `turnCount` (1 for
- * a card share), from which a fork numbers its new entries and cards.
- * Counting prompts from the start would number a fork's turns too low. A
- * save made before Activity was kept has no entries, and a transcript
- * holding more prompts than the last entry's turn cannot align, so both
- * count from turn 1.
+ * The turn of each message. A prompt stamped with the page turn it opened (`turn`) has that turn.
+ * An unstamped prompt, from an older save, is numbered back from the last Activity entry's turn.
+ * That holds because each prompt is appended with its entry, and a card or canvas share empties
+ * both while keeping `turnCount`, from which a fork numbers its new entries. Counting from the
+ * start would number a fork's turns too low. A save with no entries, or with more prompts than the
+ * last entry's turn, counts from turn 1. A message before any prompt has turn 0.
  */
 export const messageTurns = (
     messages: readonly ChatMessage[],
@@ -250,12 +210,6 @@ export const messageTurns = (
     });
 };
 
-/**
- * The transcript with each unstamped prompt stamped with the page turn
- * (`turn`) messageTurns gives it in the transcript as saved. A turn a state
- * read inserts later then cannot renumber it. Unchanged when every prompt
- * has its stamp.
- */
 export const withTurnStamps = (
     messages: ChatMessage[],
     activity: readonly ActivityEntry[],
@@ -277,7 +231,6 @@ export const withTurnStamps = (
     );
 };
 
-/** Each turn's approved plan, found on the reply it produced. */
 export const plansByTurn = (
     messages: readonly ChatMessage[],
     turns: readonly number[],
@@ -293,7 +246,6 @@ export const plansByTurn = (
     return plans;
 };
 
-/** The view of one turn of the Activity tab. */
 export const turnView = ({
     entry,
     cardTitles,
@@ -310,8 +262,6 @@ export const turnView = ({
         triesOf.set(later, [...(triesOf.get(later) ?? []), failed]);
     }
 
-    // A failure no later try matched: a step not done when the turn ended
-    // without its answer, else an error the step hit.
     const failedAs = entry.failed ? 'failed' : 'errored';
     const cards = new Set(tools.flatMap((tool) => (tool.widgetId ? [tool.widgetId] : []))).size;
 
@@ -350,8 +300,8 @@ export const turnView = ({
         };
     };
 
-    // The rail: work steps not folded into a later try, the running step
-    // whatever its kind, and any failure that stands.
+    // Work steps not folded into a later try, the running step whatever its kind, and any failure
+    // that stands.
     const onRail = (tool: ActivityTool) =>
         tool.state === 'running' ||
         (tool.state === 'failed' && !retriedBy.has(tool)) ||
@@ -389,9 +339,8 @@ export const turnView = ({
             title: plan.title,
             stepCount: plan.steps?.length ?? 0,
         };
-        // The plan goes before the first step that started after the
-        // approval: by arrival order when the entry holds it, else by the
-        // clock. Without an approval time it heads the rail.
+        // The plan goes before the first step that started after the approval, by arrival order
+        // where the entry has it, else by the clock.
         const { approvedAt, approvedOrder } = entry;
         const afterApproval = (tool: ActivityTool) =>
             approvedOrder != null && tool.startOrder != null
@@ -432,37 +381,24 @@ export const turnView = ({
     return { turn: entry.turn, question: entry.prompt, outcome, rows, log };
 };
 
-// --- Formats -----------------------------------------------------------------
-
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** A clock time, "23:29:38", in the reader's time zone. */
 export const clockText = (ms: number): string => {
     const date = new Date(ms);
 
     return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 };
 
-/** A step's duration in seconds to one decimal: "3.6s". */
 export const secondsText = (ms: number): string => `${(ms / 1000).toFixed(1)}s`;
 
-/** A turn's length: "38 s", "2 min 3 s". */
 export const spanText = (ms: number): string => {
     const total = Math.max(0, Math.round(ms / 1000));
 
     return total < 60 ? `${total} s` : `${Math.floor(total / 60)} min ${total % 60} s`;
 };
 
-// One part of a turn's outcome line; `alert` marks a turn without its
-// answer in red.
 export type OutcomePart = { key: string; text: string; alert?: true };
 
-/**
- * The outcome line after the question. An ended turn: its start, its
- * length, the cards it made, and "No answer" when it ended without one. A
- * live or waiting turn: its time so far and the cards made yet. A count of
- * zero cards is left out.
- */
 export const outcomeParts = (outcome: TurnOutcome, now: number): OutcomePart[] => {
     const parts: (OutcomePart | null)[] =
         outcome.state === 'ended'

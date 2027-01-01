@@ -1,8 +1,6 @@
 /**
- * The card cache under Next's own incremental cache, as `next start` builds
- * it with no custom cache handler: the file-system handler, with its memory
- * store and its 2 MiB limit on one entry, which `nextCacheStub.ts` stands in
- * for elsewhere. A card at the size cap must fit, or dfo-apis draws it
+ * Uses Next's incremental cache as `next start` builds it, with its 2 MiB limit on one entry, which
+ * `nextCacheStub.ts` stands in for elsewhere. A card at the size cap must fit, or dfo-apis draws it
  * again for every view.
  */
 import assert from 'node:assert/strict';
@@ -78,8 +76,7 @@ after(async () => {
 const CARD = { component_id: 'cmp_big00000', revision: 2 };
 const held = heldDataCard({ kind: 'chart', id: 'c1', turn: 1, chartType: 'line' }, CARD);
 
-/** A dfo-apis whose slot reads answer a card at the size cap after
- *  `delayMs`. `reads` counts them, less those it answers 304. */
+/** `reads` leaves out the reads it answers 304. */
 const apisOf = (delayMs = 5) => {
     const reads: string[] = [];
     const body = JSON.stringify(largeSlotRead(CARD.component_id));
@@ -123,7 +120,6 @@ test("a card at the size cap is stored in Next's cache, so a second view only co
 
 test('eight cold views of one card at once draw it once', async () => {
     const { backend, reads } = apisOf(20);
-    // Another share, so no entry of the test above answers.
     const target: SlotTarget = { slot: 1, card: CARD, frame: null };
     const loads = await Promise.all(
         Array.from({ length: 8 }, () => cachedCardLoad(backend, 'Zz9yXx8w', target, held)),

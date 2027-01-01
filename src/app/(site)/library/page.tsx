@@ -6,16 +6,13 @@ import { libraryView } from '@/lib/library/server';
 import { listArtifacts } from '@/lib/library/store';
 import { NOT_FOUND_METADATA, pageOpenGraph } from '@/lib/site';
 
-// Read per request, so a newly published artifact shows at once and
-// `next build` needs no database.
+// Read per request, so a newly published artifact shows at once and `next build` needs no database.
 export const dynamic = 'force-dynamic';
 
 const DESCRIPTION =
     'A citable collection of DFO charts, datasets, and canvases using live data or point-in-time snapshots.';
 
-// While LIBRARY_ENABLED is off, admins see the page and search engines are
-// told to leave it out; everyone else gets the 404, which carries the
-// not-found page's metadata.
+// While LIBRARY_ENABLED is off, only admins see the page, and it says noindex.
 export const generateMetadata = async (): Promise<Metadata> => {
     const view = await libraryView();
 
@@ -32,8 +29,7 @@ export const generateMetadata = async (): Promise<Metadata> => {
     };
 };
 
-// The list reads no artifact's text section or build steps, so they stay on
-// the server.
+// The list reads no artifact's text section or build steps, so they stay on the server.
 const listed = async () =>
     (await listArtifacts()).map((artifact) => ({
         ...artifact,

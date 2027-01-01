@@ -21,26 +21,17 @@ import { keptUntil, warningsOf } from '../search/v2/warnings.ts';
 import { dataCardsOf } from './liveCards.ts';
 
 /**
- * The Studio share dialog's links (`ShareModal`): one per share kind, card,
- * and mode, each made once per opening.
+ * The Studio share dialog's links (`ShareModal`): one per share kind, card, and mode, each made
+ * once per opening. The site checks a live share's data cards before it makes the share. When they
+ * cannot show live data, no share is made, and the refusal withdraws the link and names the cards.
  *
- * A link is ready as soon as `POST /api/share` answers. The site checks a
- * live share's data cards before it makes the share. When they cannot show
- * live data, no share is made, and the refusal withdraws the link and names
- * the cards.
- *
- * The module has no React or path-alias dependency, so `node --test`
- * imports it.
+ * No React or path-alias dependency, so `node --test` imports it.
  */
 
-/** A data card a share holds: its widget id and the title its owner sees. */
 export type SharedCard = { id: string; title: string };
 
-/** Why the site made no share. `payload_too_large`, `share_refused`,
- *  `share_data_withdrawn`, and `not_retryable`, any other refusal that says so in `retryable`, are ones a
- *  second try would meet again. `idempotency_key_reused` is one a
- *  try under a new key outlives. `failed` is every fault a second
- *  try can outlive: the network, a 5xx, a session that lapsed. */
+/** `failed` is every fault a second try can outlive. A try under a new key outlives
+ *  `idempotency_key_reused`. */
 export type ShareRefusal =
     | { code: 'live_cards_blocked'; cardIds: string[] }
     | { code: 'live_too_many_cards'; limit: number; count: number }
@@ -55,35 +46,23 @@ export type ShareRefusal =
     | { code: 'idempotency_key_reused' }
     | { code: 'failed' };
 
-/** What `POST /api/share` came to: the share's id, with what its address
- *  shows in place of the id (`shareCode`) when that is another, and the moment a
- *  snapshot's data dates from (`servedAt`, ISO) when the site gives one, or
- *  the refusal. */
+/** `shareCode` is what the share's address shows in place of the id. `servedAt` is the moment a
+ *  snapshot's data dates from. */
 export type ShareAnswer =
     { id: string; shareCode?: string; servedAt?: string } | { refusal: ShareRefusal };
 
-/** A made share with the data cards it holds, or the refusal with the cards
- *  the share would have held. */
 export type ShareMint = (ShareAnswer & { cards: SharedCard[] }) | { refusal: ShareRefusal };
 
-/** Why a live link is not offered. `cards` names the ones that cannot
- *  show live data. `limit` is the cap on a live share's data cards. `page`
- *  names the parts of the canvas a live page cannot hold. */
 export type Withdrawal =
     | { reason: 'cards'; cards: SharedCard[] }
     | { reason: 'limit'; limit: number; count: number }
     | { reason: 'page'; limits: NamedLimit[] };
 
 /**
- * One link of the dialog. A key with no entry is being made. `ready`: the
- * link to copy, in the mode it has now. `withdrawn`: no link, and why.
- * `removed`: its owner took the link down in this opening.
- * `failed`: the share was not made and a second try may make it. `limited`:
- * this network has made today's shares (dfo-apis' share allowance).
- * `refused`: the share cannot be made as it stands, because it is too large,
- * its canvas is empty or dfo-apis refuses it, so no second try is offered. `cards` names the
- * cards dfo-apis refuses, and `withdrawn` is a refusal for withdrawn data that
- * names none.
+ * One link of the dialog. A key with no entry is being made. `removed`: its owner took the link
+ * down in this opening. `limited`: this network has made today's shares. `refused`: the share
+ * cannot be made as it stands, so no second try is offered; `cards` names the cards dfo-apis
+ * refuses, and its `withdrawn` is a refusal for withdrawn data that names none.
  */
 export type ShareLink =
     | { status: 'ready'; id: string; shareCode?: string; mode: ShareMode }
@@ -94,8 +73,7 @@ export type ShareLink =
     | { status: 'refused'; reason: 'too_large' | 'withdrawn' | 'empty' | 'refused' }
     | ({ status: 'refused'; reason: 'cards' } & CardsRefusal);
 
-/** The dialog's key for a link, which keeps one mode's link from showing for
- *  the other mode and one card's from showing for another. */
+/** One mode's link must not show for the other mode, nor one card's for another. */
 export const shareLinkKey = (
     kind: StudioShareKind,
     cardId: string | undefined,
@@ -103,10 +81,7 @@ export const shareLinkKey = (
 ): string => `${kind}:${cardId ?? ''}:${mode}`;
 
 /**
- * Whether the dialog offers the mode choice for a link of `kind`, and the
- * mode that link is made in. `offerLive` is false when the share would
- * hold no data card. When it is false, and for a conversation always, there
- * is no choice and the link is a snapshot.
+ * Without a data card (`offerLive` false), and for a conversation always, the link is a snapshot.
  */
 export const shareModeFor = (
     offerLive: boolean,
@@ -120,8 +95,6 @@ export const shareModeFor = (
 
 const FAILED: ShareAnswer = { refusal: { code: 'failed' } };
 
-/** The answer of `POST /api/share` for a Studio share, from the response's
- *  `ok` and its JSON body. */
 export const readShareAnswer = (ok: boolean, answer: unknown): ShareAnswer => {
     const body = asRecord(answer);
 
@@ -145,7 +118,6 @@ export const readShareAnswer = (ok: boolean, answer: unknown): ShareAnswer => {
         };
     }
 
-    // Every refusal is a problem document; its `code` says which.
     const { code, cards, limit, count } = body;
 
     if (code === 'live_cards_blocked' && Array.isArray(cards)) {
@@ -186,7 +158,6 @@ export const readShareAnswer = (ok: boolean, answer: unknown): ShareAnswer => {
         return { refusal: { code } };
     }
 
-    // A permanent refusal says so in `retryable`.
     if (body['retryable'] !== false) {
         return FAILED;
     }
@@ -199,12 +170,6 @@ export const readShareAnswer = (ok: boolean, answer: unknown): ShareAnswer => {
         : { refusal: { code: 'not_retryable' } };
 };
 
-/**
- * The data cards a share of `kind` holds, with the titles their owner
- * sees: the cards the site checks when a live share is made and the ones a
- * viewer's page refreshes. `titleOf` is the title a card draws when its
- * owner set none.
- */
 export const sharedDataCards = (
     saved: SavedConversation,
     kind: StudioShareKind,
@@ -216,13 +181,9 @@ export const sharedDataCards = (
         title: saved.titles?.[widget.id] ?? titleOf(widget),
     }));
 
-/** What the dialog says when `sharesOwnWords`. */
 export const OWN_WORDS_TEXT =
     'Your titles and notes are shared as you wrote them and do not change with the data. Check them before you share.';
 
-/** Whether a share of `kind` holds a data card whose title or note its owner
- *  wrote. The words of a card the share leaves out do not count, and neither
- *  does a text card. */
 export const sharesOwnWords = (
     saved: SavedConversation,
     kind: StudioShareKind,
@@ -259,10 +220,6 @@ const withdrawalOf = (refusal: ShareRefusal, cards: SharedCard[]): Withdrawal | 
 
 const shareUrl = (id: string): string => `/api/share/${encodeURIComponent(id)}`;
 
-/** Turns the caller's own live share into a snapshot
- *  (`PATCH /api/share/[id]`). `blocked` is a snapshot some card cannot be
- *  saved in, `refused` any other answer that says a retry will not help, and
- *  `failed` a fault a second try can outlive. */
 export const snapshotShare = async (
     fetcher: typeof fetch,
     id: string,
@@ -288,10 +245,8 @@ export const snapshotShare = async (
     }
 };
 
-/** Takes down the caller's own share (`DELETE /api/share/[id]`). A share that
- *  is already gone is `done`, as after a try whose answer was lost. `refused`
- *  is any other answer that says a retry will not help, and `failed` a fault a
- *  second try can outlive. */
+/** A share that is already gone is `done`, as after a try whose answer was lost. `refused` is an
+ *  answer that says a retry will not help, and `failed` a fault a second try can outlive. */
 export const removeShare = async (
     fetcher: typeof fetch,
     id: string,
@@ -311,14 +266,10 @@ export const removeShare = async (
     }
 };
 
-/** An earlier link of the conversation: how it was made, and the address and mode it has. */
 export type EarlierLink = ShareMark & { address: string; mode?: ShareMode };
 
-// The most links one read asks for (`GET /api/share`).
 const MAX_LINKS = 100;
 
-/** The links among `marks` that are in force and the caller's to remove, newest first, of the last
- *  MAX_LINKS made. Null when they cannot be read. */
 export const earlierLinks = async (
     fetcher: typeof fetch,
     marks: readonly ShareMark[],
@@ -367,8 +318,7 @@ export type ShareLinkDeps = {
     ) => Promise<ShareMint>;
 };
 
-/** Makes the share of `slot` under its key in `keys`, so a retry repeats the
- *  key and the site makes one share. A key the API holds for another body is
+/** A retry repeats the key, so the site makes one share. A key the API has for another body is
  *  forgotten, and the next try starts with a new one. */
 export const mintOnce = async (
     keys: ActionKeys,
@@ -384,7 +334,6 @@ export const mintOnce = async (
     return made;
 };
 
-// Where a refusal that withdraws no link leaves it.
 const unmadeLink = (refusal: ShareRefusal): ShareLink => {
     switch (refusal.code) {
         case 'share_limit':
@@ -413,9 +362,6 @@ const unmadeLink = (refusal: ShareRefusal): ShareLink => {
     }
 };
 
-/** Makes one link and reports where it ends: `ready`, `withdrawn`,
- *  `limited`, `refused`, or `failed`. `keys` lasts for one opening of the
- *  dialog (`mintOnce`). */
 export const openShareLink = async (
     { createShare, keys }: ShareLinkDeps & { keys: ActionKeys },
     request: { kind: StudioShareKind; cardId: string | undefined; mode: ShareMode },
@@ -439,8 +385,6 @@ export const openShareLink = async (
     report({ status: 'ready', id, ...(shareCode && { shareCode }), mode });
 };
 
-// What a component page keeps of the canvas. A live page keeps its layout. A snapshot page is a
-// plain column or a live page made a snapshot, which its id does not tell apart.
 const PAGE_LAYOUT: Record<ShareMode, string> = {
     live: "The page keeps the canvas's layout, or one column on a narrow screen, in the Observatory's theme.",
     snapshot: "The page keeps the order of the cards, in the Observatory's theme.",
@@ -449,11 +393,8 @@ const LIVE_DATA =
     'Each data card shows the latest data whenever the link opens, and your titles, notes and text stay as written.';
 
 /**
- * What the dialog says of a canvas link and of its embed code. `id` is the
- * link's share, which says what the link opens: a component page, whose id is
- * a component's, or a v1 share, which keeps the canvas's layout and theme. With
- * no link yet the text says nothing of either. `mode` is the link's mode, or
- * the one it is being made in.
+ * `id` says whether the link opens a component page or a v1 share, which keeps the canvas's layout
+ * and theme. With no link yet the text says nothing of either.
  */
 export const canvasLinkText = (
     id: string | undefined,
@@ -489,12 +430,11 @@ export const canvasLinkText = (
 };
 
 /**
- * What the dialog tells a guest of a link. A component page (`id`, as in
- * `canvasLinkText`) stays up, and says that a chart is unavailable once its
- * data is no longer kept. A snapshot's data is that of the cards in `saved`,
- * so it starts to go on the first day their warnings give. A card with no day
- * may go sooner, and the sentence then speaks of some of the data. A live link moves to newer data,
- * whose day nobody knows yet. A v1 share holds its own copy of the figures.
+ * What the dialog tells a guest of a link. A component page stays up, and says that a chart is
+ * unavailable once its data is no longer kept. A snapshot's data starts to go on the first day its
+ * cards' warnings give; a card with no day may go sooner, and the sentence then speaks of some of
+ * the data. A live link moves to newer data, whose day nobody knows yet. A v1 share has a copy of
+ * the figures.
  */
 export const guestLinkText = (
     id: string | undefined,
@@ -528,8 +468,6 @@ const NAMES = new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' 
 const quoted = (cards: SharedCard[]): string =>
     NAMES.format(cards.map((card) => `"${card.title}"`));
 
-/** The sentence that says why there is no live link. `single` is a share
- *  of one card, where the card needs no naming. */
 export const withdrawalText = (withdrawal: Withdrawal, single: boolean): string => {
     switch (withdrawal.reason) {
         case 'page':

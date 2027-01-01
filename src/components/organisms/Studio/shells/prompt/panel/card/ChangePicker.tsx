@@ -6,24 +6,15 @@ import Button from '@/components/atoms/Button/Button';
 
 type ChangePickerProps = {
     id: string;
-    /** The row's key, such as `unit`. */
     rowKey: string;
-    /** The row's label, which names the picker. */
     label: string;
-    /** Whether the selection differs from the row's value and can be sent. */
     canApply: boolean;
     onApply: () => void;
     onCancel: () => void;
-    /** The choices: the unit, the years, the places or the split. The element
-     *  carrying `data-pick-focus` takes focus when the picker opens. */
+    /** The choices. The element with `data-pick-focus` takes focus when the picker opens. */
     children: ReactNode;
 };
 
-/**
- * The bordered box a row's `Change` opens under the row: the choices, then
- * `Cancel` and `Apply`. It takes focus as it opens; the row returns focus to
- * its `Change` when it closes.
- */
 const ChangePicker = ({
     id,
     rowKey,
@@ -43,11 +34,10 @@ const ChangePicker = ({
 
         target?.focus({ preventScroll: true });
 
-        // Brings the frame, with its `Apply`, into the panel's view, and once
-        // more when it first changes size (a places list that loads). After
-        // that a reader who scrolls on is not pulled back. Only the
-        // panel's own scroller moves. The back row pinned over its top hides
-        // the first rows of its content, and the foot fade the last 40 px.
+        // Brings the frame into the panel's view, and once more when it first changes size (a
+        // places list that loads). After that a reader who scrolls on is not pulled back. The
+        // pinned back row hides the first rows of the scroller's content, and the foot fade the
+        // last 40 px.
         const scroller = box?.closest<HTMLElement>('[data-sp-scroll]');
         const pinned = scroller?.querySelector<HTMLElement>('[data-sp-backrow]');
 
@@ -66,8 +56,7 @@ const ChangePicker = ({
         };
         let sizes = 0;
         const watch = new ResizeObserver(() => {
-            // The first report is the frame as it opened, which the reveal
-            // below has just shown.
+            // The first report is the frame as it opened, which the reveal below has just shown.
             sizes += 1;
 
             if (sizes < 2) {
@@ -78,8 +67,6 @@ const ChangePicker = ({
             watch.disconnect();
         });
 
-        // The reader's own scroll, press or typing ends the watch, and from
-        // then on the panel stays where they put it.
         const events = ['wheel', 'touchstart', 'pointerdown', 'keydown', 'input'] as const;
         const stop = () => watch.disconnect();
 

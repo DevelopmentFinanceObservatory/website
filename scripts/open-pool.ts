@@ -7,11 +7,7 @@ import {
     setCloudSqlRuntimeStream,
 } from '../db/connection.ts';
 
-/**
- * A one-connection pool for a maintenance script, on DATABASE_URL or on the
- * WEBSITE_DB_* Cloud SQL variables the runtime uses, and the function that
- * closes it.
- */
+/** On DATABASE_URL, or on the WEBSITE_DB_* Cloud SQL variables the runtime uses. */
 export const openPool = async (): Promise<{ pool: Pool; close: () => Promise<void> }> => {
     const connection = resolveRuntimeConnection();
 

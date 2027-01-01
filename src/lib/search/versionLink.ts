@@ -1,10 +1,7 @@
 /**
- * Version links: `/data?spec=<spec_id>&v=<content_version>` opens one stored
- * version of a dataset on the search page, and `/data?spec=<spec_id>` alone
- * opens the definition's latest data. This module holds their id shapes.
- *
- * This module has no DOM or path-alias dependency, so `node --test` imports
- * it directly.
+ * `/data?spec=<spec_id>&v=<content_version>` opens one stored version, and `/data?spec=<spec_id>`
+ * the latest data.
+ * No DOM or path-alias dependency, so `node --test` imports this module directly.
  */
 
 export type VersionLink = { specId: string; contentVersion: string | null };

@@ -25,13 +25,6 @@ const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../../../../db/migr
 const BASE = 'http://localhost:3000';
 const SECRET = 'a-test-secret-long-enough-for-better-auth';
 
-/**
- * The API key service (src/lib/apiKeys/service) on a migrated database, as
- * the runtime role and through a real Better Auth instance set up as the
- * site's is: ownership (the plugin's own, on a signed-in session), the forced
- * prefix, the key shown once, the cap, and the operator functions, with a
- * key made here verified by the proxy's own verifier.
- */
 test('API key service', async (t) => {
     const database = await createTestDatabase();
     t.after(() => database.teardown());
@@ -63,7 +56,6 @@ test('API key service', async (t) => {
     let cap = 3;
     let defaultDaily = 1000;
     let mintable = true;
-    // What dfo-apis answers a read of the counts or a reset with.
     let apis: (path: string, body: { accounts: string[]; keys: string[] }) => Response = (
         _path,
         { accounts, keys },
@@ -100,7 +92,6 @@ test('API key service', async (t) => {
             )
         ).id;
 
-    // A signed-in request for the account, as the account page makes one.
     const as = async (userId: string) => {
         const session = await context.internalAdapter.createSession(userId);
         const signature = await makeSignature(session.token, SECRET);
@@ -145,7 +136,6 @@ test('API key service', async (t) => {
         // The plugin's own per-key limiter is off (apiKeyOptions), so its stored
         // default is inert; the account's limit is the one that counts.
         assert.equal(row?.remaining, null);
-        // Stored as JSON text, where null may be the text `null`.
         assert.equal(JSON.parse(row?.permissions ?? 'null'), null);
         assert.equal(JSON.parse(row?.metadata ?? 'null'), null);
     });
@@ -174,11 +164,9 @@ test('API key service', async (t) => {
 
         assert.equal(everything.includes(made.key), false);
         assert.equal(everything.includes(row.key), false);
-        // The start is the prefix and three random characters, nothing more.
         assert.equal(listed[0]!.start, made.key.slice(0, API_KEY_START_LENGTH));
         assert.equal(listed[0]!.start?.length, 9);
         assert.match(listed[0]!.start ?? '', /^dfo_k_[A-Za-z0-9]{3}$/);
-        // The tail is the key's last four characters, also nothing more.
         assert.equal(listed[0]!.tail, made.key.slice(-4));
 
         await service.deleteOwn(await as(bob), made.id);
@@ -216,7 +204,6 @@ test('API key service', async (t) => {
 
         assert.ok(made.ok);
 
-        // A verifier with no cache memory to speak of: every call reads.
         const verifier = createKeyVerifier(db, { validMs: 0, invalidMs: 0 });
 
         assert.equal((await verifier.verify(made.key)).kind, 'valid');
@@ -250,7 +237,6 @@ test('API key service', async (t) => {
 
         assert.equal(held.length, cap);
         assert.equal(results.filter((r) => r.ok).length, cap - 1);
-        // Every key a create reported is one the account holds.
         for (const r of results) {
             if (r.ok) {
                 assert.ok(held.some((k) => k.id === r.id));
@@ -308,14 +294,12 @@ test('API key service', async (t) => {
             reason: 'name_taken',
         });
         assert.equal((await service.listOwn(await as(nell))).length, 1);
-        // Another account may use the name.
         assert.ok((await service.createOwn(other, 'laptop')).ok);
     });
 
     await t.test('creates of one name in parallel leave one key of that name', async () => {
         const nora = await account('nora@n.example');
         const results = await Promise.all(
-            // No more than the cap, so the only refusal is the name.
             Array.from({ length: cap }, () => service.createOwn(nora, 'same')),
         );
         const held = await service.listOwn(await as(nora));
@@ -342,7 +326,6 @@ test('API key service', async (t) => {
         });
         assert.equal((await service.listOwn(await as(carol))).length, 3);
 
-        // The cap is another account's business: Dave is not held by Carol's keys.
         const dave = await account('dave@d.example');
 
         assert.ok((await service.createOwn(dave, 'mine')).ok);
@@ -350,7 +333,6 @@ test('API key service', async (t) => {
         assert.equal(await service.deleteOwn(await as(carol), made[0]!.id), 'deleted');
         assert.ok((await service.createOwn(carol, 'fits now')).ok);
 
-        // Changing the setting applies to the next call.
         cap = 4;
         assert.ok((await service.createOwn(carol, 'fifth place')).ok);
         cap = 3;
@@ -382,7 +364,6 @@ test('API key service', async (t) => {
 
         assert.ok(made.ok);
 
-        // As the admin page's user table reads it.
         const accountLimit = async () =>
             (await service.adminListUsers({ query: 'frank@f.example' })).users[0]!.accountLimit;
 
@@ -390,7 +371,6 @@ test('API key service', async (t) => {
         assert.equal((await service.accountQuota(frank)).rateLimit, 600);
         assert.equal(await service.adminSetLimit('ops@example.org', 'Frank@F.example', 250), true);
         assert.equal(await accountLimit(), 250);
-        // As the account panel reads it.
         assert.equal((await service.accountQuota(frank)).rateLimit, 250);
 
         const verdict = await createKeyVerifier(db).verify(made.key);
@@ -398,7 +378,6 @@ test('API key service', async (t) => {
         assert.ok(verdict.kind === 'valid');
         assert.equal(verdict.rateLimit, 250);
 
-        // Clearing returns the account to the default.
         assert.equal(await service.adminSetLimit('ops@example.org', 'frank@f.example', null), true);
         assert.equal(await accountLimit(), null);
 
@@ -456,7 +435,6 @@ test('API key service', async (t) => {
         assert.ok(filtered.every((k) => k.ownerEmail === 'alice@a.example'));
         assert.deepEqual(await service.adminList('no-match-anywhere'), []);
 
-        // LIKE wildcards in the filter are text, not patterns.
         assert.deepEqual(await service.adminList('%'), []);
         assert.deepEqual(await service.adminList('_'), []);
     });
@@ -492,14 +470,12 @@ test('API key service', async (t) => {
 
             assert.ok(made.ok);
 
-            // The proxy's verifier reads the same column.
             const verdict = await createKeyVerifier(db).verify(made.key);
 
             assert.ok(verdict.kind === 'valid');
             assert.equal(verdict.accountDailyLimit, 25);
             assert.equal(verdict.dailyLimit, null);
 
-            // Clearing returns the account to the default, which is read per call.
             assert.equal(
                 await service.adminSetDailyLimit('ops@example.org', 'ida@i.example', null),
                 true,
@@ -570,7 +546,6 @@ test('API key service', async (t) => {
                 apis = before;
             });
 
-            // The keyed calls the site counts itself, such as one to /codes.
             await pool.query(
                 `insert into limit_counter (key, window_start, count)
              select unnest($1::text[]), date_bin('86400 s', now(), timestamptz 'epoch'), 5`,
@@ -621,13 +596,11 @@ test('API key service', async (t) => {
 
             assert.ok((await service.createOwn(pat, 'one')).ok);
             assert.ok((await service.createOwn(pat, 'two')).ok);
-            // One of Pat's two keys has expired, so only one is active.
             await pool.query(
                 `update apikey set expires_at = now() - interval '1 hour'
              where id = (select id from apikey where reference_id = $1 limit 1)`,
                 [pat],
             );
-            // Quinn signs up after Pat.
             await pool.query(`update "user" set created_at = '2100-01-01' where id = $1`, [quinn]);
 
             const everyone = await service.adminListUsers({});
@@ -651,7 +624,6 @@ test('API key service', async (t) => {
             );
             assert.ok(found.users.every((u) => u.createdAt instanceof Date));
 
-            // A page, with the match count unchanged.
             const page = await service.adminListUsers({ query: 'needle', offset: 1, limit: 1 });
 
             assert.equal(page.matched, 2);
@@ -661,7 +633,6 @@ test('API key service', async (t) => {
             );
             assert.equal((await service.adminListUsers({ limit: 3 })).users.length, 3);
 
-            // LIKE wildcards in the query are text.
             assert.equal((await service.adminListUsers({ query: '%' })).matched, 0);
             assert.equal((await service.adminListUsers({ query: '_' })).matched, 0);
             assert.deepEqual(await service.adminListUsers({ query: 'no-match-anywhere' }), {
@@ -728,7 +699,6 @@ test('API key service', async (t) => {
             assert.equal(logged.includes(key), false);
         }
 
-        // A refused admin attempt (no such key) logs nothing.
         const count = lines.length;
 
         await service.adminDelete('ops@example.org', 'no-such-key');

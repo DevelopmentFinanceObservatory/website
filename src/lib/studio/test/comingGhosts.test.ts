@@ -15,7 +15,6 @@ import {
 } from '../../../components/organisms/Studio/canvas/layout.ts';
 import type { Widget } from '../../chat/widgets.ts';
 
-// Takes several lines at any start width.
 const long =
     'Total official development assistance disbursements to sub-Saharan Africa from Development Assistance Committee countries, constant 2023 US dollars, excluding in-donor refugee costs';
 

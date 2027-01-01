@@ -1,10 +1,3 @@
-/**
- * Guest moves through the site's own Better Auth settings (../auth.ts), its
- * hook included, as the runtime role on a migrated database, against a stubbed
- * dfo-apis: whose account each guest's pages reach when a move fails and
- * several people share a browser, and what an account deletion does with a
- * move that is pending.
- */
 import '../../test/serverModules.ts';
 
 import assert from 'node:assert/strict';
@@ -53,7 +46,6 @@ Object.assign(process.env, {
     TURNSTILE_SECRET_KEY: 'test-turnstile-secret',
 });
 
-// What ../auth.ts sends and counts outside its own database.
 const outside = { mail: [] as { subject: string }[], events: [] as unknown[][] };
 
 Object.assign(globalThis, { outside });
@@ -89,7 +81,6 @@ test.after(async () => {
     await database.teardown();
 });
 
-/** The guests with a move pending, in order. */
 const pendingMoves = async (): Promise<string[]> =>
     (await admin.query<{ guest: string }>('select guest from guest_move order by guest')).rows.map(
         ({ guest }) => guest,
@@ -105,8 +96,6 @@ const setup = async (t: TestContext) => {
 
     const auth = betterAuth({ ...site.options, rateLimit: { enabled: false } });
 
-    // The API's answer to a move, the calls it was sent, the account it gave
-    // each guest's pages to, and the accounts it deleted, with their pages.
     const api = {
         status: 200,
         code: 'forbidden',
@@ -114,7 +103,6 @@ const setup = async (t: TestContext) => {
         owners: new Map<string, string>(),
         deleted: [] as string[],
     };
-    // Who GitHub says is signing in.
     let email = '';
 
     t.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
@@ -157,7 +145,6 @@ const setup = async (t: TestContext) => {
         return Response.json({ code: api.code }, { status: api.status });
     });
 
-    /** One browser, with cookies of its own. */
     const browser = () => {
         const jar = new Map<string, string>();
         const call = async (path: string, body?: object, status = 200) => {
@@ -191,7 +178,6 @@ const setup = async (t: TestContext) => {
 
         return {
             jar,
-            /** Signs a person up, or in when they have an account, and answers their id. */
             signIn: async (name: string, path: SignInPath = 'email'): Promise<string> => {
                 email = `${name}@one.test`;
 
@@ -220,7 +206,6 @@ const setup = async (t: TestContext) => {
             signOut: () => call('/sign-out', {}),
             readSession: () => call('/get-session'),
             deleteAccount: (status = 200) => call('/delete-user', {}, status),
-            /** Registers a guest on the browser and answers its subject. */
             guest: (): string => {
                 const cookie = issueGuestCookie('test-hmac-key');
 
@@ -263,7 +248,6 @@ test('a later guest never reaches the next person after an earlier move failed',
 
     const second = guest();
 
-    // The API is still down for the second guest too.
     await signIn('u');
     assert.equal(jar.has(GUEST_COOKIE), false);
     await signOut();
@@ -328,7 +312,6 @@ test('a pending move outlasts every refusal, with one attempt a session read', a
     assert.deepEqual([...api.owners], [[subject, user]]);
     assert.deepEqual(await pendingMoves(), []);
 
-    // A move whose row outlived the API's answer is asked for again.
     await admin.query('insert into guest_move (guest, user_id) values ($1, $2)', [subject, user]);
     await readSession();
     assert.deepEqual([...api.owners], [[subject, user]]);
@@ -375,13 +358,11 @@ test('a deletion from another browser first makes the move that was pending', as
     await other.signIn('u');
     api.asked.length = 0;
 
-    // The move cannot be made, so nothing is deleted.
     assert.equal((await other.deleteAccount(503)).code, 'SHARES_NOT_REMOVED');
     assert.deepEqual([...new Set(api.asked)], [subject]);
     assert.deepEqual(await pendingMoves(), [subject]);
     assert.equal(await accounts(), 1);
 
-    // A repeat finishes, and the guest's pages go with the account.
     api.status = 200;
     api.asked.length = 0;
     await other.deleteAccount();

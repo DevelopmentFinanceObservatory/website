@@ -4,20 +4,14 @@ import path from 'node:path';
 import { z } from 'zod';
 
 /**
- * The roadmap in a docs corpus version (docs corpus contract, "Roadmap"):
- * `roadmap.json` names the tracks in tab order, and each track's categories
- * and entries sit in the document at the `file` its entry gives,
- * `roadmap/<track>.json`. The schemas below mirror dfo-docs'
- * `roadmap.schema.json` and `roadmap-track.schema.json`, field for field and
- * rule for rule, and the docs build checks its output against those, so the
- * build and the site refuse the same roadmaps. A version written to another
- * `schema_version` refuses its corpus version and the site keeps the one
- * before it.
+ * The roadmap in a docs corpus version (docs corpus contract, "Roadmap"). The schemas mirror
+ * dfo-docs' `roadmap.schema.json` and `roadmap-track.schema.json`, so the build and the site refuse
+ * the same roadmaps. A version written to another `schema_version` is refused, and the site keeps
+ * the one before it.
  *
- * One rule differs on purpose: these schemas let unknown fields through,
- * where the published ones set `additionalProperties: false`. The contract
- * keeps `schema_version` when a field is added, so a site still on this
- * reader has to accept a corpus that carries the new field.
+ * One rule differs on purpose: these schemas let unknown fields through, where the published ones
+ * set `additionalProperties: false`. The contract keeps `schema_version` when a field is added, so
+ * a site on this reader has to accept a corpus that has the new field.
  */
 
 export const ROADMAP_INDEX_FILE = 'roadmap.json';
@@ -56,7 +50,6 @@ const entrySchema = z
             .refine((ids) => new Set(ids).size === ids.length, 'categories repeat an id')
             .optional(),
         status: statusSchema,
-        // "2026-Q3"
         expected: z
             .string()
             .regex(/^\d{4}-Q[1-4]$/)
@@ -123,7 +116,6 @@ export type RoadmapTrackData = {
     entries: RoadmapEntryData[];
 };
 
-/** Every track, in tab order. */
 export type RoadmapData = { tracks: RoadmapTrackData[] };
 
 export class RoadmapRefusedError extends Error {
@@ -148,13 +140,7 @@ const parse = <T>(schema: z.ZodType<T>, value: unknown, file: string): T => {
     return result.data;
 };
 
-/**
- * The roadmap of the corpus unpacked in `dir`, or null when the version has
- * no `roadmap.json`. Throws a RoadmapRefusedError when a file breaks its
- * schema, a track names a file outside `roadmap/<id>.json`, a track document
- * names another track, or an entry names a category its track does not
- * declare.
- */
+/** Null when the version has no `roadmap.json`. Throws a RoadmapRefusedError on any other fault. */
 export const readCorpusRoadmap = (dir: string): RoadmapData | null => {
     if (!existsSync(path.join(dir, ROADMAP_INDEX_FILE))) {
         return null;
@@ -164,8 +150,7 @@ export const readCorpusRoadmap = (dir: string): RoadmapData | null => {
 
     return {
         tracks: index.tracks.map((ref) => {
-            // The contract fixes the file from the id, so a file elsewhere is
-            // refused before it is read.
+            // A file elsewhere is refused before it is read.
             if (ref.file !== `roadmap/${ref.id}.json`) {
                 throw new RoadmapRefusedError(
                     `${ROADMAP_INDEX_FILE}: track ${ref.id} names the file ${ref.file}`,

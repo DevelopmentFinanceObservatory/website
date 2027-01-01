@@ -9,15 +9,10 @@ import { keyService } from './server';
 import { refuseCrossOrigin } from './sameOrigin';
 import { maxKeysPerAccount } from './settings';
 
-// The handlers behind /api/account/api-keys, which the account panel calls
-// with fetch. A route handler is a request anyone can send, so each call
-// reads the session itself, and a mutating one first checks that it came
-// from a page of this site (./sameOrigin). An account only ever acts on its
-// own keys: the owner is the session's user and nothing from the caller, and
-// a delete goes through the plugin on the request's own session.
-// Every answer, a refusal included, is `no-store`, since it holds a key or
-// names an account's keys. A refusal is a problem document whose `detail` is
-// the message the panel shows.
+// Anyone can send a request to a route handler, so each call reads the session itself, and a
+// mutating one first checks that it came from a page of this site. The owner is always the
+// session's user and never a value from the caller. Every answer is `no-store`, since it names an
+// account's keys.
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
@@ -68,7 +63,6 @@ const REFUSALS = {
 
 const issued = (key: string) => Response.json({ key }, { headers: NO_STORE });
 
-/** The signed-in user's name, email, limits, keys and key cap. */
 export const listKeys = async (request: Request): Promise<Response> => {
     const user = await getUser();
 
@@ -104,7 +98,6 @@ export const listKeys = async (request: Request): Promise<Response> => {
     return Response.json(data, { headers: NO_STORE });
 };
 
-/** Creates a key for the signed-in user from the body's `label` and answers with it, once. */
 export const createKey = async (request: Request): Promise<Response> => {
     const crossOrigin = refuseCrossOrigin(request);
 
@@ -129,7 +122,6 @@ export const createKey = async (request: Request): Promise<Response> => {
     return result.ok ? issued(result.key) : REFUSALS[result.reason]();
 };
 
-/** Deletes one of the signed-in user's keys. Another account's is "not found". */
 export const deleteKey = async (request: Request, keyId: string): Promise<Response> => {
     const crossOrigin = refuseCrossOrigin(request);
 

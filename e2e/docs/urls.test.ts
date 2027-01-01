@@ -1,16 +1,8 @@
 /**
- * Every docs URL the site must keep answering, checked on a running server:
- * each page with a 200 that a shared cache cannot serve for a twin, renders
- * no href ending in `/null`, and names a Markdown alternate that answers; each file with a 200;
- * each Markdown twin with a 200 in text/markdown that opens with the page
- * title; each redirect with a 308 to its target; and the llms files under
- * /docs as at the root. The list is src/lib/docs/test/fixtures/corpus-urls.json,
- * the URLs of the fixture corpus beside it.
+ * Start a production build (`pnpm build`, then `next start`) with DOCS_CORPUS_DIR set to
+ * src/lib/docs/test/fixtures/corpus, then run:
  *
- * Start a production build (`pnpm build`, then `next start`) with
- * DOCS_CORPUS_DIR set to src/lib/docs/test/fixtures/corpus, then run:
- *
- *   DOCS_E2E_BASE_URL=http://localhost:3000 pnpm test:docs
+ * DOCS_E2E_BASE_URL=http://localhost:3000 pnpm test:docs
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -23,13 +15,11 @@ if (!BASE) {
     throw new Error('Set DOCS_E2E_BASE_URL to the origin of a running site');
 }
 
-// Requests in flight at once: enough to finish in seconds, few enough to keep
-// a single server's responses quick.
+// Few enough to keep a single server's responses quick.
 const CONCURRENCY = 8;
 
 const get = (path: string) => fetch(new URL(path, BASE), { redirect: 'manual' });
 
-/** Runs `check` on every item, a few at a time, and fails with every miss. */
 const each = async <TItem>(items: TItem[], check: (item: TItem) => Promise<string | undefined>) => {
     assert.ok(items.length > 0);
 
@@ -51,15 +41,13 @@ const each = async <TItem>(items: TItem[], check: (item: TItem) => Promise<strin
     assert.deepEqual(misses, []);
 };
 
-/** The href of the page's `<link rel="alternate" type="text/markdown">`. */
 const markdownAlternate = (html: string): string | undefined =>
     html
         .match(/<link\b[^>]*>/g)
         ?.find((tag) => /\brel="alternate"/.test(tag) && /\btype="text\/markdown"/.test(tag))
         ?.match(/\bhref="([^"]+)"/)?.[1];
 
-// Production logs showed requests for `.../null` under /docs, from a link
-// built from a missing value.
+// A link built from a missing value ends in `/null`.
 const NULL_HREF = /\bhref="(?:[^"]*\/)?null(?:[?#][^"]*)?"/;
 
 const isRedirect = (status: number) => [301, 302, 307, 308].includes(status);
@@ -89,7 +77,6 @@ test('every docs page answers uncached by Accept, links no null, and names a Mar
             return `${url} renders ${nullHref}`;
         }
 
-        // An external package's page has a twin too, and its alternate names it.
         const alternate = markdownAlternate(html);
 
         if (!alternate) {

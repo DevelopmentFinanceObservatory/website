@@ -13,7 +13,6 @@ const { guestDeps, registerGuest } = await import('../issue.ts');
 const { guestSubject } = await import('../guest.ts');
 const { NextRequest } = await import('next/server.js');
 
-// Registration opens where the server can sign tokens. It signs none itself.
 const configureTokens = (t: TestContext) =>
     setEnv(t, { DFO_TOKEN_SIGNING_KEY: 'set', DFO_TOKEN_ISSUER: 'https://site.test' });
 

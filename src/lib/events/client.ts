@@ -18,24 +18,19 @@ if (typeof window !== 'undefined') {
         browser.report(given);
     });
 
-    // UC_CONSENT may have fired before this module loaded, so ask once. A CMP
-    // that is still loading answers no here, so only a yes counts.
+    // UC_CONSENT may have fired before this module loaded, so ask once. A CMP that is still loading
+    // answers no here, so only a yes counts.
     void hasServiceConsent(USAGE_STATS_SERVICE).then((given) => {
         if (!heard && given) browser.report(true);
     });
 }
 
-/**
- * Whether `docs.search` carries the text typed in the docs search box: only for
- * visitors who accept usage statistics as it is sent.
- */
+/** Only visitors who accept usage statistics send the text typed in the docs search box. */
 export const sendsTypedQuery = (): boolean => browser.id() !== null;
 
 /**
- * Record a usage event from the browser (POST /api/events). Fire-and-forget
- * with `keepalive`, so an event sent on the way out of a page still lands.
- * `page` defaults to the current path; an event sent after a navigation passes
- * the page it describes.
+ * Fire-and-forget with `keepalive`, so an event sent on the way out of a page still lands. An event
+ * sent after a navigation passes the page it describes.
  */
 export const track = (
     name: BrowserEventName,
@@ -59,6 +54,5 @@ export const track = (
     }
 };
 
-/** A Prompt layout event, typed by the members STUDIO_LAYOUT_EVENTS lists for it. */
 export const trackLayout = <N extends LayoutEventName>(name: N, props: LayoutEventProps<N>) =>
     track(name, props);

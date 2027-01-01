@@ -1,14 +1,9 @@
 /**
- * Studio canvas theming. A theme is three tokens (the Customize panel's
- * Custom rows: accent, card surface, text) plus a series palette for the
- * charts — the canvas background itself stays fixed. The accent IS the
- * chart palette's root: a preset ships a hand-tuned palette whose first
- * series is its accent; overriding the accent regenerates the palette as
- * shades spun off the new colour. Presets ship
- * complete themes; Custom edits override single tokens on top of the active
- * preset. Applied as CSS custom properties on the canvas root — the cards'
- * SCSS reads them via the theme-scoped variables below — while Chart.js
- * (canvas 2D, blind to CSS) gets the resolved hex values through props.
+ * Studio canvas theming. A theme is three tokens (accent, card surface, text) plus a series palette
+ * for the charts. The accent is the palette's root: a preset ships a hand-tuned palette whose first
+ * series is its accent, and overriding the accent regenerates the palette. The cards read CSS
+ * custom properties, while Chart.js (canvas 2D, blind to CSS) gets the resolved hex values through
+ * props.
  */
 
 export type ThemeTokens = {
@@ -24,10 +19,8 @@ export type ThemePreset = {
     label: string;
     tokens: ThemeTokens;
     series: SeriesPair[];
-    // The five swatches shown on the preset tile.
     swatches: string[];
-    // Hand-set derived colours (Default = the global palette verbatim);
-    // presets without them get the mixed derivation.
+    // Hand-set derived colours. Presets without them get the mixed derivation.
     derived?: Partial<Pick<ThemeDerived, 'line' | 'muted' | 'caption' | 'popup' | 'glow'>>;
 };
 
@@ -36,20 +29,14 @@ export type StudioTheme = {
     overrides: Partial<ThemeTokens>;
 };
 
-// The canvas background is NOT themeable (--color-grid-bg-light) — only
-// the cards, accents and charts recolour. Kept here for the glow and the
-// outline label.
+// The same colour as `$color-grid-bg-light`. No theme changes the canvas background.
 const CANVAS_BG = '#f7f7ee';
 
-/** How much of the card's face a coming card's outline shows over the canvas,
- *  the rest being the canvas (ComingOutline). */
 const OUTLINE_FACE = 0.6;
 
-// The house stone, an outline's label where it reads on the outline's face.
 const STONE = '#5e5e52';
 
-// The house series palette (Figma), [base, lighter] per series — drives the
-// checkered weave.
+// [base, lighter] per series, for the checkered weave.
 const DEFAULT_SERIES: SeriesPair[] = [
     ['#6467de', '#8285e7'],
     ['#f6935a', '#f9b170'],
@@ -57,8 +44,7 @@ const DEFAULT_SERIES: SeriesPair[] = [
     ['#bb6fdc', '#cf94e8'],
     ['#662d6e', '#7f4487'],
     ['#463138', '#5e474f'],
-    // Seventh to tenth, the hues the six leave open (teal, gold, green and
-    // brown), so ten lines never share a colour.
+    // Seventh to tenth, the hues the six leave open, so ten lines never share a colour.
     ['#2a9d8f', '#35c5b4'],
     ['#c9a227', '#dbb848'],
     ['#6b9e3f', '#86b55a'],
@@ -72,9 +58,7 @@ export const THEME_PRESETS: ThemePreset[] = [
         tokens: { accent: '#6467de', card: '#ffffff', text: '#484842' },
         series: DEFAULT_SERIES,
         swatches: ['#d2d2c5', '#e8e8d5', '#c6cebc', '#484842', '#f7f7ee'],
-        // The house palette: net-light lines, stone muted text,
-        // gray-1500 card captions (darkened to 4.5:1 on the card face), popup
-        // face, and the original glow shades.
+        // Captions are gray-1500 darkened to 4.5:1 on the card face.
         derived: {
             line: '#ececdb',
             muted: STONE,
@@ -94,13 +78,12 @@ export const THEME_PRESETS: ThemePreset[] = [
             ['#5c5c5c', '#757575'],
             ['#a9a9a9', '#bdbdbd'],
             ['#404040', '#585858'],
-            // A monochrome theme has only lightness to space series out
-            // with, so these fill its widest gaps.
+            // A monochrome theme has only lightness to space series out with, so these fill its
+            // widest gaps.
             ['#737373', '#8d8d8d'],
             ['#e0e0e0', '#ebebeb'],
-            // The ninth and tenth sit in the one gap left, below the accent
-            // and between it and #404040. The first eight keep their places,
-            // so saved charts keep their colours.
+            // The ninth and tenth sit in the one gap left. The first eight keep their places, so
+            // saved charts keep their colours.
             ['#000000', '#1a1a1a'],
             ['#2d2d2d', '#434343'],
         ],
@@ -190,8 +173,6 @@ export const resolveTokens = (theme: StudioTheme): ThemeTokens => ({
     ...theme.overrides,
 });
 
-// --- Colour helpers ----------------------------------------------------------
-
 const hexToRgb = (hex: string): [number, number, number] => {
     const clean = hex.replace('#', '');
     const full =
@@ -215,7 +196,6 @@ const rgbToHex = (r: number, g: number, b: number): string =>
         )
         .join('')}`;
 
-// Mix `hex` toward `toward` by `amount` (0..1).
 export const mix = (hex: string, toward: string, amount: number): string => {
     const [r1, g1, b1] = hexToRgb(hex);
     const [r2, g2, b2] = hexToRgb(toward);
@@ -269,25 +249,16 @@ const hslToHex = (h: number, sat: number, l: number): string => {
     return rgbToHex((r + m) * 255, (g + m) * 255, (b + m) * 255);
 };
 
-// A ten-series palette spun off one accent. The accent itself comes first,
-// then shades stepping around the hue wheel and through lightness so
-// neighbours stay distinguishable. Ten, so a chart of up to ten series never
-// draws two the same colour. Each series' lighter partner is the weave's
-// second square.
+// Ten, so a chart of up to ten series never draws two the same colour. Each series' lighter partner
+// is the weave's second square.
 export const paletteFromAccent = (accent: string): SeriesPair[] => {
     const [h, sat, l] = hexToHsl(accent);
-    // The derived nine carry their own floors. The accent's own shade is
-    // whatever the user picked (black, grey, anything), and stepping the
-    // hue of a colour with no saturation, or lightening one that is nearly
-    // black, would give shades of the same thing without them.
+    // The derived nine need these floors: the accent can be any shade, and stepping the hue of a
+    // grey, or lightening a near-black, would otherwise give shades of the same thing.
     const spread = Math.min(0.9, Math.max(0.42, sat));
-    // Away from the ends, where lightness has nowhere left to move.
     const anchor = Math.min(0.62, Math.max(0.36, l));
-    // Each entry is the hue step from the accent and the lightness lift.
-    // The first seven go round the wheel in 45° steps, lightness riding a
-    // short cycle on top, so neighbours differ in both. The last two sit in
-    // the gaps either side of the accent's hue, lighter than it. They come
-    // last so the first eight colours of a saved chart hold.
+    // [hue step, lightness lift]. Neighbours differ in both. The last two come last so the first
+    // eight colours of a saved chart stay.
     const steps: [number, number][] = [
         [45, 0],
         [90, 0.12],
@@ -320,7 +291,6 @@ export const isDark = (hex: string): boolean => {
     return (r * 299 + g * 587 + b * 114) / 1000 < 128;
 };
 
-// WCAG 2 relative luminance and contrast ratio.
 const luminance = (hex: string): number => {
     const [r, g, b] = hexToRgb(hex)
         .map((v) => v / 255)
@@ -339,14 +309,11 @@ const contrast = (a: string, b: string): number => {
     return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 };
 
-// WCAG AA for body text.
 const TEXT_CONTRAST = 4.5;
 
-// Returns `hex` unchanged when it holds 4.5:1 on `face`, else scaled toward black (or toward white, on faces where white
-// contrasts more) just far enough to reach it. Scaling every channel by
-// the same factor keeps the colour's hue, so a cool grey stays a cool grey.
-// Every face reaches 4.5:1 against black or white, so the search always
-// lands.
+// `hex` when it has 4.5:1 on `face`, else scaled toward black or white just far enough to reach it.
+// Scaling every channel by the same factor keeps the colour's hue. Every face reaches 4.5:1 against
+// black or white, so the search always ends.
 const legible = (hex: string, face: string): string => {
     const target = contrast('#000000', face) >= contrast('#ffffff', face) ? '#000000' : '#ffffff';
     const faceLight = target === '#000000';
@@ -373,39 +340,29 @@ const legible = (hex: string, face: string): string => {
     return mix(hex, target, hi);
 };
 
-// The full set of derived colours a theme needs, from the four tokens.
 export type ThemeDerived = ThemeTokens & {
-    // Card border / grid lines / hairlines: text tinted into the surface.
     line: string;
-    // Muted text (axis, secondary labels).
     muted: string;
-    // Card captions — the source tag and "Built with": a step quieter than
-    // muted, so they recede under the data. Muted and caption both hold
-    // 4.5:1 on the card, which can bring the two together.
+    // Card captions, a step quieter than muted so they recede under the data. Muted and caption
+    // both keep 4.5:1 on the card, which can bring the two together.
     caption: string;
-    // The label of a coming card's outline: the house stone, held to 4.5:1 on
-    // the outline's face, which is the card's own thinned over the canvas.
+    // The label of a coming card's outline, kept to 4.5:1 on the outline's face, which is the
+    // card's thinned over the canvas.
     outlineLabel: string;
-    // Popup / menu face: card nudged toward text.
     popup: string;
-    // Shockwave shades: the canvas nudged toward text, three steps.
     glow: [string, string, string];
-    // Text on top of the accent (yellow pill, beacons).
     onAccent: string;
-    // Series pairs.
     series: SeriesPair[];
 };
 
-// `face` is the card face when the host paints its own (the home page's
-// showcase sits its cards on the site's off-white). The preset's hand-set
-// colours apply, and the text floor is measured against that face.
+/** `face` is the card face when the host paints another than the theme's, and the text contrast is
+ *  measured against it. */
 export const deriveTheme = (theme: StudioTheme, face?: string): ThemeDerived => {
     const preset = presetOf(theme);
     const resolved = resolveTokens(theme);
     const tokens = face ? { ...resolved, card: face } : resolved;
     const dark = isDark(tokens.card);
-    // A preset's hand-set derived colours hold as long as its surface
-    // tokens do; overriding card/text falls back to the mixed derivation.
+    // A preset's hand-set derived colours apply only while its surface tokens do.
     const surfaceIntact = !theme.overrides.card && !theme.overrides.text;
     const hand = surfaceIntact ? (preset.derived ?? {}) : {};
 
@@ -422,16 +379,13 @@ export const deriveTheme = (theme: StudioTheme, face?: string): ThemeDerived => 
             mix(CANVAS_BG, tokens.text, 0.22),
         ],
         onAccent: isDark(tokens.accent) ? '#ffffff' : '#484842',
-        // A custom accent regenerates the palette; otherwise the preset's
-        // hand-tuned one stands.
         series: theme.overrides.accent
             ? paletteFromAccent(theme.overrides.accent)
             : presetOf(theme).series,
     };
 };
 
-// CSS custom properties consumed by the canvas SCSS (scoped, so the rest of
-// the page keeps the global palette).
+// Scoped to the canvas, so the rest of the page keeps the global palette.
 export const themeVars = (derived: ThemeDerived): Record<string, string> => ({
     '--th-accent': derived.accent,
     '--th-card': derived.card,
@@ -443,7 +397,6 @@ export const themeVars = (derived: ThemeDerived): Record<string, string> => ({
     '--th-outline-face': `${OUTLINE_FACE * 100}%`,
     '--th-popup': derived.popup,
     '--th-on-accent': derived.onAccent,
-    // First series pair — the table header strip.
     '--th-series-dark': derived.series[0]![0],
     '--th-series-light': derived.series[0]![1],
 });

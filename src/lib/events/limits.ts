@@ -1,51 +1,36 @@
-/** The most one event's props may weigh as JSON; /api/events answers 413
- *  past it, so a stray payload can't bloat the table. The browser's search
- *  events are shaped to fit it (src/lib/search/v2/events.ts). */
+/** /api/events answers 413 past this, so a stray payload can't bloat the table. The search
+ *  events are shaped to fit it. */
 export const MAX_PROPS_BYTES = 8 * 1024;
 
-/** The route's measure: the length of the props' JSON, in UTF-16 code units.
- *  /api/events and the search events' ladder both use it. */
 export const fitsProps = (props: unknown): boolean =>
     JSON.stringify(props).length <= MAX_PROPS_BYTES;
 
-/** The most ids a list prop carries (`measures`, `specIds`).
- *  The export keeps a list prop only up to this length (db/event-export.ts). */
+/** The export drops a longer list prop (db/event-export.ts). */
 export const MAX_LIST_IDS = 10;
 
-/** What a list prop holds in place of a part that has no id to give, so two
- *  parallel lists (`specIds`, `measures`) stay one entry per part and zip. */
+/** Stands for a part with no id, so two parallel lists (`specIds`, `measures`) stay one entry
+ *  per part. */
 export const NO_ID = '-';
 
-/** What a `token`, a `digest` or one entry of a list prop must match for the
- *  export to keep it (db/event-export.ts). */
+/** The export keeps a `token`, a `digest` or a list entry only when it matches this. */
 export const TOKEN_PATTERN = /^[A-Za-z0-9][\w.:/-]{0,127}$/;
 
-/** What one entry of the `measures` list must match for the export to keep
- *  it: TOKEN_PATTERN plus `|`, which joins the members of a described
- *  measure in rows the v1 search page wrote. The site writes NO_ID for each
- *  measure. A Data Commons dcid has `/` but no `|`. Only `measures` takes it, so no other prop admits
- *  a `|`. */
+/** TOKEN_PATTERN plus `|`, which joins the members of a described measure in rows the v1 search
+ *  page wrote. Only `measures` takes it. */
 export const MEASURE_PATTERN = /^[A-Za-z0-9][\w.:/|-]{0,127}$/;
 
-/** A path on the site: a slash, then letters, digits and `_ - . : /`, up to
- *  the 300 characters POST /api/events keeps. The routes under src/app use
- *  fixed names plus dcids (/data/sources/<dcid>), doc slugs, UUIDs
- *  (/studio/<id>) and share ids (/s/<id>, /embed/<id>), all within that set.
- *  Spaces, `@`, `,` and `%` escapes are refused, so text a visitor typed
- *  does not pass. The export keeps a page only when it matches
- *  (db/event-export.ts). */
+/** The export keeps a page only when it matches this. Spaces, `@`, `,` and `%` escapes are
+ *  refused, so text a visitor typed does not pass. */
 export const PAGE_PATH = /^\/[\w.:/-]{0,299}$/;
 
-// The share pages and everything under them. A share id opens its share, so
-// no sink keeps it.
+// A share id opens its share, so no sink keeps it.
 const SHARE_PATH = /^\/(s|embed)\/[^/?#]+/;
 
-/** `page` with a share id in /s/<id> or /embed/<id> written `:id`. */
 export const redactSharePage = (page: string): string => page.replace(SHARE_PATH, '/$1/:id');
 
 /**
- * A failed write's error as a code safe to log: the Postgres SQLSTATE of the
- * error or its cause, else the error's name.
+ * The Postgres SQLSTATE of the error or its cause, else the error's name, so the result is safe to
+ * log.
  */
 export const safeErrorCode = (error: unknown): string => {
     const code = (value: unknown): string | undefined =>

@@ -15,10 +15,8 @@ import type { CitedSnapshot, CiteAsk } from '@/components/organisms/Studio/modal
 import type { CardPageView } from '@/lib/studio/cardPageView';
 import { CITE_REFUSAL_TEXT } from '@/lib/studio/infoPanel';
 
-/** Notes shown before `N more`. */
 const NOTES_SHOWN = 3;
 
-/** `Keep in mind`: three notes, then a fold for the rest. */
 export const KeepSection = ({ notes }: { notes: string[] }) => {
     const [open, setOpen] = useState(false);
     const id = useId();
@@ -44,8 +42,6 @@ export const KeepSection = ({ notes }: { notes: string[] }) => {
     );
 };
 
-/** `Source` or `Sources`: who computed the card, its sources, and a computed
- *  card's inputs when no calculation names them. */
 export const SourcesSection = ({ view }: { view: CardPageView }) => {
     if (view.sources.length === 0 && view.inputs.length === 0 && !view.from) return null;
 
@@ -84,17 +80,11 @@ const CITE_FORMS: Record<CiteForm, { label: string; copy: string }> = {
     full: { label: 'Reference list', copy: 'Copy full citation' },
 };
 
-/** The page's link of the snapshot share a card is cited by. */
 export const snapshotUrl = (id: string | undefined): string | null =>
     id && typeof window !== 'undefined'
         ? `${window.location.origin}/s/${encodeURIComponent(id)}`
         : null;
 
-/**
- * `Cite as`: the citation in one form at a time, a switch when it has two,
- * `Copy`, and the owner's offer of a public snapshot link to cite, with the
- * link or why there is none, as More Info has them.
- */
 export const CiteSection = ({
     cite,
     link,
@@ -113,13 +103,10 @@ export const CiteSection = ({
     const linkFailure =
         typeof link === 'string' && link !== 'minting' ? CITE_REFUSAL_TEXT[link] : null;
 
-    // A refused link is said once, as it arrives.
     useEffect(() => {
         if (linkFailure) announce(linkFailure);
     }, [linkFailure, announce]);
 
-    // The copy shows how it ended in the button, and says it, as long as
-    // every panel control does (useConfirm).
     const copyCitation = () =>
         run(() => navigator.clipboard.writeText(text), { done: 'Copied', failed: COPY_FAILED });
     const copyFailed = outcome === 'failed';
@@ -179,8 +166,6 @@ export const CiteSection = ({
     );
 };
 
-/** `How this card was made`, folded: each step as a done mark, its verb and
- *  what it acted on, then notes and the source pages. */
 export const MadeSection = ({ made }: { made: NonNullable<CardPageView['made']> }) => {
     const [open, setOpen] = useState(false);
     const id = useId();
@@ -230,8 +215,6 @@ export const MadeSection = ({ made }: { made: NonNullable<CardPageView['made']> 
     );
 };
 
-/** A legacy card's indicators, each with its id where a reader can use it,
- *  and its description. */
 export const IndicatorsSection = ({ indicators }: { indicators: CardPageView['indicators'] }) =>
     indicators.length > 0 ? (
         <Section label="Indicators" count={indicators.length} data-sp-sec="c-ind">

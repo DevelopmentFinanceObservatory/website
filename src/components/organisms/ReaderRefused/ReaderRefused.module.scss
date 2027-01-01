@@ -2,8 +2,6 @@
 @use "mixins" as *;
 @use "breakpoints" as *;
 
-// The page-tall light band with the pale box low on the left, as the 404
-// draws it, without the map.
 .section {
     @include flex(column, flex-end, flex-start);
 

@@ -1,11 +1,6 @@
 import { Client } from './client.ts';
 
-// Only letters, digits, and underscores -- every identifier this module
-// quotes is a fixed local name (db/migrate-local.ts) or a randomly
-// generated `test_*` suffix (db/test/harness.ts), never user input. This
-// still guards against a typo turning into a broken-out-of-the-quotes SQL
-// string, the same concern apply-migrations.ts's VALID_IDENTIFIER guards
-// against for its own, differently-shaped identifiers (SA emails).
+// No identifier here is user input. This guards against a typo breaking out of the quotes.
 const VALID_IDENTIFIER = /^[A-Za-z0-9_]+$/;
 
 function quoteIdentifier(name: string): string {
@@ -16,12 +11,7 @@ function quoteIdentifier(name: string): string {
     return `"${name}"`;
 }
 
-// `create/alter role ... password '...'` has no placeholder for the password
-// (Postgres's role DDL doesn't accept query parameters there), so unlike the
-// rest of this module's DDL we can't lean on $1 binding. Doubling embedded
-// single quotes is the standard SQL-literal escape and keeps a password
-// containing a `'` from breaking out of the string, mirroring the defense
-// quoteIdentifier gives the identifier half of the same statements.
+// Postgres's role DDL takes no query parameters, so the password is escaped as a literal.
 function quoteLiteral(value: string): string {
     return `'${value.replace(/'/g, "''")}'`;
 }
@@ -41,13 +31,7 @@ export interface DatabaseRolesOptions {
     runtimePassword: string;
 }
 
-/**
- * Creates the role if it doesn't exist, otherwise resets its password. The
- * latter keeps a re-run (`just db-migrate` a second time, or a developer
- * who edited the dev password) converging on the requested state instead
- * of silently keeping whatever password the role happened to be created
- * with.
- */
+/** Resets the password of an existing role, so a re-run converges on the requested state. */
 async function ensureRole(client: Client, roleName: string, password: string): Promise<void> {
     const quotedRole = quoteIdentifier(roleName);
     const { rows } = await client.query('select 1 from pg_roles where rolname = $1', [roleName]);
@@ -61,11 +45,7 @@ async function ensureRole(client: Client, roleName: string, password: string): P
     }
 }
 
-/**
- * The NOLOGIN role the event export reads `event` through (migration
- * 0019). It is cluster-wide, so parallel test databases share it, and a
- * concurrent create is not an error.
- */
+/** Cluster-wide (migration 0019), so parallel tests share it and may create it at once. */
 export const EXPORT_READER_ROLE = 'website_export_reader';
 
 async function ensureExportReaderRole(client: Client): Promise<void> {
@@ -90,24 +70,8 @@ async function ensureDatabaseExists(client: Client, databaseName: string): Promi
 }
 
 /**
- * Idempotently brings a local Postgres server to the same role/grant shape
- * dfo-infra's Terraform gives the migrator and runtime roles on Cloud SQL
- * (mirrored by db/test/harness.ts for tests): two login roles, the target
- * database, CONNECT + CREATE on the database for the migrator, CONNECT
- * only for the runtime role, PUBLIC's default CONNECT revoked from the
- * database (GRANT before REVOKE, same order Terraform's provision script
- * uses), and CREATE + USAGE on schema `public` for the migrator plus USAGE
- * for the runtime role (migration 0000's ALTER DEFAULT PRIVILEGES then
- * extends the runtime role's read/write down to every table the migrator
- * creates). The NOLOGIN `website_export_reader` gets CONNECT and USAGE, as
- * the website stack's provision scripts give it.
- *
- * `adminConnection` authenticates as a superuser (the `db-up` container's
- * `postgres` role) -- callers never need a database name for it because
- * this function opens its own connections to the `postgres` maintenance
- * database (role/database DDL) and, separately, to `databaseName` (the
- * schema grant, since schema `public` belongs to that database, not
- * `postgres`).
+ * The roles and grants that dfo-infra's Terraform gives the migrator and runtime roles on Cloud
+ * SQL: keep the two in step. Safe to run again. `adminConnection` is a superuser's.
  */
 export async function ensureDatabaseRoles(
     adminConnection: AdminConnection,

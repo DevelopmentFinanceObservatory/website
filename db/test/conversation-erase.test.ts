@@ -28,7 +28,6 @@ const saved = (id: string, sessionId: string): SavedConversation => ({
     layout: {},
 });
 
-/** A harness holding `stored`, in which a turn of each of `running` runs. */
 const harnessOf = (stored: Set<string>, running: Set<string>) => {
     const erase: EraseInHarness = async (ids, dryRun) => {
         const held = ids.filter((id) => stored.has(id));
@@ -76,16 +75,13 @@ test('each deleted conversation is erased, and no other', async (t) => {
     await saveConversation(db, 'user-ana', saved('conv-account', 'of-account'));
     await saveConversation(db, 'user-ben', saved('conv-kept', 'kept'));
     await saveConversation(db, 'user-ben', saved('conv-deleted', 'deleted'));
-    // Another account's copy of a share names the owner's harness conversation.
     await db.insert(user).values({ id: 'user-cai', name: 'Cai', email: 'cai@example.org' });
     await saveConversation(db, 'user-cai', saved('conv-copy', 'deleted'));
-    // Deleted before the website recorded deletions, with a turn still running.
     await saveConversation(db, 'user-ben', saved('conv-past', 'running'));
     await db.delete(user).where(eq(user.id, 'user-ana'));
     await deleteSavedConversation(db, 'user-ben', 'conv-deleted');
     await db.delete(conversation).where(eq(conversation.id, 'conv-past'));
 
-    // A turn just claimed it, and the page's first save is on its way.
     await claimSessionOwner(db, 'fresh', 'user-ben');
 
     const stored = new Set(['deleted', 'of-account', 'running', 'kept', 'fresh', 'guest']);
@@ -116,12 +112,10 @@ test('each deleted conversation is erased, and no other', async (t) => {
     assert.equal(stored.size, 6);
     assert.deepEqual(await sessionOwners(db, 'deleted'), ['user-ben']);
 
-    // Unsaved ones wait for a second run, and a turn starts the wait again.
     assert.deepEqual(await run(true), { ...none, due: 1, unsaved: 3, erased: 1 });
     await dayPasses();
     await claimSessionOwner(db, 'fresh', 'user-ben');
 
-    // One the harness cannot erase holds up no other.
     refused.add('of-account');
     assert.deepEqual(await run(true), {
         ...none,
@@ -133,11 +127,9 @@ test('each deleted conversation is erased, and no other', async (t) => {
     });
     await saveConversation(db, 'user-ben', saved('conv-fresh', 'fresh'));
     assert.deepEqual([...stored].sort(), ['fresh', 'guest', 'kept', 'running']);
-    // The proxy refuses a turn of a conversation nobody owns.
     assert.deepEqual(await sessionOwners(db, 'running'), [null]);
     assert.deepEqual(await sessionOwners(db, 'fresh'), ['user-ben']);
 
-    // A tab whose save comes too late keeps its document, as a fork.
     await saveConversation(db, 'user-ben', saved('conv-late', 'running'));
 
     const [late] = await db.select().from(conversation).where(eq(conversation.id, 'conv-late'));
@@ -145,7 +137,6 @@ test('each deleted conversation is erased, and no other', async (t) => {
     assert.equal(late?.agentSessionId, null);
     assert.partialDeepStrictEqual(late?.data, { sessionId: null, localIds: [], canvas: null });
 
-    // Nothing is settled on the run that took its owner off.
     refused.clear();
     running.clear();
     assert.deepEqual(await run(true), { ...none, due: 3, erased: 1, absent: 2 });

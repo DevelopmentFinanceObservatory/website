@@ -13,7 +13,6 @@ const HEAD = 'b'.repeat(40);
 const PARENT = 'c'.repeat(40);
 const NOW = Date.parse('2030-01-10T00:00:00Z');
 
-/** GitHub's answers for a push whose tree passed on its merged pull request. */
 function answers() {
     const pull = {
         number: 7,
@@ -121,7 +120,6 @@ test('the script answers false and exits 0 when it cannot look', (t) => {
     assert.equal(readFileSync(output, 'utf8'), 'passed=false\n');
 });
 
-/** One job's `if` from deploy-v2.yml, as a function of the workflow's contexts. */
 function condition(job: string) {
     const workflow = readFileSync('.github/workflows/deploy-v2.yml', 'utf8');
     const block = workflow.split(`\n  ${job}:\n`)[1]?.split(/\n  \w+:\n/)[0];
@@ -153,7 +151,10 @@ test('the deploy runs only on passed CI or a passed tree', () => {
                 ci: { result: state.ci },
                 passed_tree: { result: state.lookup, outputs: { passed: state.passed } },
                 contract_copies: { result: state.contract_copies },
-                tip: { result: state.tip, outputs: { current: state.current, attempt: state.attempt } },
+                tip: {
+                    result: state.tip,
+                    outputs: { current: state.current, attempt: state.attempt },
+                },
             },
             { DEPLOY_V2: state.enabled },
             { ref: state.ref, run_attempt: '2' },

@@ -9,16 +9,16 @@ import PageFade from '@/components/molecules/PageFade/PageFade';
 import PageHero from '@/components/molecules/PageHero/PageHero';
 
 type AdminApiKeysProps = {
-    // The page's users, already cut to the page.
+    // Already cut to the page.
     users: AdminUserView[];
     // Every user, and those the search matched.
     total: number;
     matched: number;
     query: string;
     page: number;
-    // The per-minute limit an account without its own is held to.
+    // Per minute, for an account with no limit set.
     defaultLimit: number;
-    // The daily quota an account without its own is held to.
+    // Per day, for an account with no quota set.
     defaultDailyLimit: number;
     keysEnabled: boolean;
     actions: AdminActions;
@@ -26,7 +26,6 @@ type AdminApiKeysProps = {
 
 const count = (value: number) => value.toLocaleString('en-GB');
 
-/** The link to a page of the list, keeping the search. */
 const pageHref = (query: string, page: number): string => {
     const params = new URLSearchParams();
 
@@ -43,12 +42,7 @@ const pageHref = (query: string, page: number): string => {
     return text ? `?${text}` : '?';
 };
 
-/**
- * The operators' view of accounts (/admin/api-keys): the dark hero with the
- * user count and the email search, then one row per account that opens to its
- * API keys. The admin gate (lib/apiKeys/server `requireAdmin`) is what keeps
- * it private.
- */
+/** The admin gate (`requireAdmin` in lib/apiKeys/server) is what keeps this private. */
 const AdminApiKeys = ({
     users,
     total,

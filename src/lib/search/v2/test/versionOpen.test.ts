@@ -1,8 +1,3 @@
-/**
- * The search page's links on the `/v2` version path (versionOpen.ts): which
- * link a URL names, the versions a share opens, the id map's answers to old
- * ids, the download links a version offers, and a v2 answer's share body.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -72,7 +67,6 @@ const files = (dataset: string, version: string) => ({
     },
 });
 
-/** A scripted API: each request's method and URL, answered by `answer`. */
 const api = (answer: (method: string, url: string) => Response) => {
     const calls: string[] = [];
     const fetchImpl = apisReplies(async (url: string, init: RequestInit = {}) => {
@@ -124,7 +118,6 @@ test('a snapshot share opens the version each part stored, a live share the late
         mode,
         query: 'aid to Chad',
         refs: [
-            // A v2 capture names `version`; a v1 capture only `contentVersion`.
             { partIndex: 0, variableText: 'aid', specId: SPEC, contentVersion: CV, version: CV },
             { partIndex: 1, variableText: 'debt', specId: NEW_SPEC, contentVersion: NEW_CV },
         ],
@@ -287,7 +280,6 @@ test('a replaced version of a link that names no successor reads as withdrawn', 
         { target, facts: null, failure: null },
     ]);
 
-    // Nothing was withdrawn when the link names no version.
     const latest = { ...target, version: null };
 
     assert.deepEqual(await openVersions([latest], { base: '', fetchImpl }), [
@@ -440,7 +432,6 @@ test('a spent allowance is said in the words of the site, with what an account c
     assert.match(said(false, 'model_spend', 90), /searches.*2 minutes/);
     assert.match(said(false), /00:00 UTC/);
     assert.equal(said(true, 'build', 40_000).startsWith(`${build} Sign in`), true);
-    // An account has the same limit on charts.
     assert.equal(said(true, 'component_writes'), said(false, 'component_writes'));
 });
 
@@ -524,7 +515,6 @@ test('an opened version is headed by its title, with the sentence under it where
 
 test("a v2 answer's share body names each part's drawn version under the dataset that version belongs to, and is the request the share route reads", () => {
     const OTHER = 'spec_00000000000000000000000000000001';
-    // Route 8 mapped SPEC: the drawn version's facts name this dataset.
     const MAPPED = 'spec_00000000000000000000000000000002';
     const parts = sharedVersionParts(
         [
@@ -538,7 +528,6 @@ test("a v2 answer's share body names each part's drawn version under the dataset
                     question: 'aid',
                 },
             },
-            // A chart that never loaded: no version drawn.
             {
                 index: 1,
                 part: { index: 1, status: 'definite', dataset: datasetRef(OTHER), sentence: 's' },

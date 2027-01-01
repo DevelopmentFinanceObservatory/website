@@ -26,29 +26,16 @@ const LANDING_TABS = [
 type StudioLandingProps = {
     query: string;
     onQueryChange: (value: string) => void;
-    // Start a canvas from the prompt or a suggestion, with the source of a
-    // picked question.
     onBegin: (text: string, source?: PromptSource) => void;
-    // The visit's example prompts (pickExamples), drawn by the page.
     examples: readonly string[];
     inputRef: RefObject<PromptField | null>;
-    // The account's recent canvases (the three most recent are shown); null
-    // for a guest — no switch, the suggestions alone.
     history: ConversationMeta[] | null;
-    // The conversation being read, from a row or the page's own address.
     reading: SavedRead | null;
     onOpenSaved: (id: string) => void;
-    // Staggering out on the way to the workspace.
     leaving: boolean;
-    // A guest past the free prompts: shown in place of the prompt.
     wall?: React.ReactNode;
 };
 
-/**
- * The Studio landing: eyebrow, title, lead, the "What data is available?"
- * link and its drawer, the prompt, and the two panels under a segmented
- * switch, "Try one of these" and "My History".
- */
 const StudioLanding = ({
     query,
     onQueryChange,
@@ -62,11 +49,7 @@ const StudioLanding = ({
     wall,
 }: StudioLandingProps) => {
     const [tab, setTab] = useState<'try' | 'history'>('try');
-    // The "What data is available?" drawer, whose two halves are read from
-    // the site's routes when it opens.
     const data = useDataAvailability();
-    // The landing mounts on a fresh Studio and again on "New chat", so the
-    // caret waits in the prompt either way and typing can start at once.
     useEffect(() => {
         inputRef.current?.focus({ preventScroll: true });
         // Mount only, as DataPrompt's autoFocus.
@@ -100,7 +83,6 @@ const StudioLanding = ({
                 onOpenChange={data.onOpenChange}
                 counts={data.counts}
                 sources={data.sources}
-                // Past the wall there is nothing to start, so no follow-up.
                 onAsk={
                     wall
                         ? null
@@ -150,7 +132,6 @@ const StudioLanding = ({
                 )}
             </div>
 
-            {/* Past the wall there is nothing to start — the suggestions go too. */}
             {!wall && (
                 <>
                     {history && (
@@ -163,8 +144,8 @@ const StudioLanding = ({
                         </div>
                     )}
 
-                    {/* Both panels stay mounted in one grid cell, so the swap
-                        never moves the centred stage. */}
+                    {/* Both panels stay mounted in one grid cell, so the swap never moves the
+                        centred stage. */}
                     <div className={styles.panels}>
                         <div
                             className={classNames(styles.panel, tab === 'try' && styles.panelOpen)}
@@ -203,7 +184,6 @@ const StudioLanding = ({
                                     </p>
                                 ) : (
                                     <div className={styles.suggestions}>
-                                        {/* The three most recent; the rest live on /history. */}
                                         {history.slice(0, 3).map((saved) => (
                                             <button
                                                 key={saved.id}

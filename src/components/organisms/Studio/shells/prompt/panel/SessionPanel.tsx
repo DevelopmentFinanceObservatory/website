@@ -23,15 +23,11 @@ import {
     turnPageOf,
 } from '@/lib/studio/sessionView';
 
-/** The pages that show the panel wide, over the canvas. Every other page and
- *  the overview show it at its rest width. */
 const WIDE_PAGES: ReadonlySet<PanelPage['kind']> = new Set(['plan', 'stage']);
 
 const pageKey = (page: PanelPage) =>
     'id' in page ? `${page.kind}:${page.id}` : `${page.kind}:${page.turn}`;
 
-/** The page on top of the trail as drawn, or null when its subject is gone
- *  and the overview takes its place. */
 const PageView = ({
     page,
     input,
@@ -62,8 +58,8 @@ const PageView = ({
 
             return source && <SourcePage source={source} />;
         }
-        // Unkeyed: the card page stays mounted while it follows its card to
-        // the card that replaced it.
+        // Unkeyed: the card page stays mounted while it follows its card to the card that replaced
+        // it.
         case 'card':
             return (
                 cardPageStands(page.id, input.widgets, input.canvasIds, input.replaced ?? {}) && (
@@ -73,17 +69,9 @@ const PageView = ({
     }
 };
 
-/** A panel control's `data-sp-key`, or the card on the canvas a page was
- *  opened from with the control pressed on it (a menu's trigger for a menu
- *  item). */
 type CardOpener = { card: string; control: Element | null };
 type Opener = string | CardOpener | null;
 
-/**
- * The panel control `opener` names, while it is in the panel. A card row's
- * control of a card since replaced resolves to the same control of the card
- * standing for it.
- */
 const openerIn = (box: HTMLElement, opener: string, input: SessionInput): Element | null => {
     const find = (key: string) => box.querySelector(`[data-sp-key="${CSS.escape(key)}"]`);
     const card = opener.match(/^(more|fly|text|image|data):(.+)$/);
@@ -93,7 +81,6 @@ const openerIn = (box: HTMLElement, opener: string, input: SessionInput): Elemen
     return find(opener) ?? (card && standing ? find(`${card[1]}:${standing}`) : null);
 };
 
-// Whether a page's subject still stands.
 const resolves = (page: PanelPage, input: SessionInput): boolean => {
     switch (page.kind) {
         case 'turn':
@@ -110,10 +97,8 @@ const resolves = (page: PanelPage, input: SessionInput): boolean => {
 };
 
 /**
- * The session panel: the overview of the session's questions and cards, and
- * the pages one press away, under the pinned back row. Pages open through
- * the shell's trail. A page whose subject is gone gives way to the overview,
- * and a card page follows its card to the card that replaced it. Escape goes
+ * The session panel: the overview, and the pages one press away. A page whose subject is gone gives
+ * way to the overview, and a card page follows its card to the card that replaced it. Escape goes
  * back one page.
  */
 const SessionPanel = () => {
@@ -136,12 +121,9 @@ const SessionPanel = () => {
     const scroller = useRef<HTMLDivElement | null>(null);
     const [folds, setFolds] = useState<Folds>({ earlier: false, removed: false, keep: null });
 
-    // What opened each page, by the page's place in the trail, which takes
-    // focus when the reader comes back to it: a panel control's
-    // `data-sp-key`, or the card on the canvas and its control (a menu's
-    // trigger for a menu item) the reader last pressed or focused outside
-    // the panel (`outside`). `pending` holds the opener of the page nav.show
-    // asked for until the trail takes it.
+    // What opened each page, by the page's place in the trail, which takes focus when the reader
+    // comes back to it. `outside` is the card on the canvas and its control the reader last pressed
+    // or focused. `pending` is the opener of the page nav.show asked for until the trail takes it.
     const openers = useRef<Opener[]>([]);
     const pending = useRef<{ page: PanelPage; opener: string | null } | null>(null);
     const trailBefore = useRef<readonly PanelPage[]>([]);
@@ -153,8 +135,8 @@ const SessionPanel = () => {
     const behind = trail.at(-2);
     const backLabel = behind ? (pageTitleOf(input, behind) ?? 'Back') : 'Session';
 
-    // The model rebuilds `canvas.flyTo` on every render, so nav reads it
-    // through a ref and its consumers render only when the trail changes.
+    // The model rebuilds `canvas.flyTo` on every render, so nav reads it through a ref and its
+    // consumers render only when the trail changes.
     const flyTo = useRef(canvas.flyTo);
 
     useEffect(() => {
@@ -198,8 +180,8 @@ const SessionPanel = () => {
                 ?.getAttribute('data-card-id');
             const control = pressed.closest('button, a, [tabindex]');
 
-            // Focus landing outside any card (a menu's focus guard, the
-            // dock) leaves the card in place; a press elsewhere clears it.
+            // Focus landing outside any card (a menu's focus guard, the dock) leaves the card in
+            // place, and a press elsewhere clears it.
             if (id || event.type === 'pointerdown') {
                 outside.current = id ? { card: id, control } : null;
             }
@@ -214,10 +196,9 @@ const SessionPanel = () => {
         };
     }, [scroller]);
 
-    // The openers follow the trail: a page keeps its opener while it stays
-    // at its place, a page replaced in place keeps the one it took over, and
-    // a page that joined the trail takes nav.show's opener when it is the
-    // page nav.show asked for, else the card it was opened from.
+    // A page keeps its opener while it stays at its place, a page replaced in place keeps the one
+    // it took over, and a page that joined the trail takes nav.show's opener when it is the page
+    // nav.show asked for, else the card it was opened from.
     useLayoutEffect(() => {
         const before = trailBefore.current;
         const asked = pending.current;
@@ -248,11 +229,9 @@ const SessionPanel = () => {
         panelOpen,
     );
 
-    // A page whose subject is gone (a card page follows its card through
-    // replacements first) leaves the trail with every page above the
-    // deepest one that still stands. Focus that was in the panel, or fell to
-    // the body with the page, goes to the control on that page that opened
-    // the next one, or to the Cards heading on the overview.
+    // A page whose subject is gone leaves the trail with every page above the deepest one that
+    // still stands. Focus that was in the panel, or fell to the body with the page, goes to the
+    // control on that page that opened the next one, or to the Cards heading on the overview.
     const gone = top !== null && shown === null;
 
     useEffect(() => {
@@ -281,14 +260,11 @@ const SessionPanel = () => {
         for (let at = trail.length - 1; at > stands; at -= 1) dispatch({ type: 'panel.back' });
     }, [gone, trail, input, dispatch, scroller]);
 
-    // Scroll and focus follow the trail: a page opens at its top with focus
-    // on its back button (when focus is in the panel, on the body, or on the
-    // canvas); going back restores the control that opened the page; the
-    // overview keeps its own scroll position.
+    // A page opens at its top with focus on its back button (when focus is in the panel, on the
+    // body, or on the canvas). Going back restores the control that opened the page. The overview
+    // keeps its scroll position.
     const shownKey = shown ? pageKey(shown) : null;
     const wide = shown !== null && WIDE_PAGES.has(shown.kind);
-    // A wide page that replaces a rest-width one fades in while the panel's
-    // edge opens over its left side. The flag holds until the next page.
     const [widthAt, setWidthAt] = useState({ key: shownKey, wide, opening: false });
 
     if (widthAt.key !== shownKey) {
@@ -296,7 +272,6 @@ const SessionPanel = () => {
     }
     const depth = useRef(trail.length);
     const depthNow = trail.length;
-    // The input as of this render, read when the trail moves.
     const inputNow = useRef(input);
 
     useLayoutEffect(() => {
@@ -334,8 +309,6 @@ const SessionPanel = () => {
 
             backTo.current = null;
 
-            // A page opened from a card goes back to the control pressed on
-            // it, else to the selection toggle of the card standing for it.
             if (opener !== null && typeof opener !== 'string') {
                 if (opener.control instanceof HTMLElement && opener.control.isConnected) {
                     opener.control.focus({ preventScroll: true });
@@ -352,8 +325,6 @@ const SessionPanel = () => {
                 if (standing && focusCard(standing)) return;
             }
 
-            // A control that is gone hands focus to the page's back button,
-            // or on the overview to the Cards heading.
             const target =
                 (typeof opener === 'string' ? openerIn(box, opener, now) : null) ??
                 box.querySelector<HTMLElement>(
@@ -367,12 +338,10 @@ const SessionPanel = () => {
         }
     }, [shownKey, depthNow, scroller, focusCard]);
 
-    // The overview opens scrolled so the newest question shows, and follows
-    // each new question as it arrives. Only the panel's own scroller moves:
-    // scrollIntoView would also scroll the Studio section, which clips the
-    // closed panel off-stage.
-    // Back from a page keeps the position the overview was restored to, unless
-    // a question arrived while the page was open.
+    // The overview follows each new question as it arrives. Only the panel's scroller moves:
+    // scrollIntoView would also scroll the Studio section, which clips the closed panel off-stage.
+    // Back from a page keeps the restored position, unless a question arrived while the page was
+    // open.
     const groupCount = overview.groups.length;
     const lastShown = useRef<string | null>(null);
     const followed = useRef<string | null>(null);
@@ -427,8 +396,6 @@ const SessionPanel = () => {
     );
 };
 
-// The scrollTop that brings `item` fully into `box`, moving as little as
-// possible.
 const nearestTop = (box: HTMLElement, item: HTMLElement): number => {
     const top = item.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
     const bottom = top + item.offsetHeight;
@@ -443,7 +410,6 @@ const scrollTo = (box: HTMLElement, top: number) => {
     box.scrollTop = top;
 };
 
-// The foot fade while content lies below.
 const updateFades = (box: HTMLElement) => {
     box.toggleAttribute('data-more-below', box.scrollTop + box.clientHeight < box.scrollHeight - 1);
 };

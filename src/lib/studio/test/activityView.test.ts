@@ -165,7 +165,6 @@ test('a standing failure then a skipped step: an error with its cause, then Not 
 });
 
 test('parallel steps with one label stay apart: a failure beside a success stands', () => {
-    // Two searches the harness opened together; B started before A ended.
     const tools = [
         step(1_000, 'Searching for data', 'search', 'failed', {
             summary: 'This step could not be completed.',
@@ -354,7 +353,6 @@ test('the approved plan sits before the first step after the approval', async (t
     });
 
     await t.test('by arrival order when the clock ties', () => {
-        // A buffered chunk: everything arrived in one millisecond.
         const ordered = [
             step(5, 'Searching for data', 'search', 'complete', { startOrder: 1, settleOrder: 2 }),
             step(5, 'Starting the plan', null, 'complete', { startOrder: 4, settleOrder: 5 }),
@@ -537,7 +535,6 @@ test('message turns count back from the last Activity entry', async (t) => {
         return {
             turns: numbered,
             plans: plansByTurn(messages, numbered),
-            // Each reply's cards, as the chat finds them by the reply's turn.
             ...(widgets.length && {
                 cards: messages.flatMap((message, index) =>
                     message.role === 'bot'
@@ -559,8 +556,6 @@ test('message turns count back from the last Activity entry', async (t) => {
         }),
     );
 
-    // A card share saves an empty transcript and Activity with `turnCount: 1`,
-    // so a fork's first prompt opens turn 2 and its card is numbered 2.
     await t.test('a fork of a card share numbers its first reply from the saved count', () =>
         assert.deepEqual(
             read(exchange('two', 'B'), [{ ...entry([]), turn: 2 }], [{ id: 'w', turn: 2 }]),
@@ -572,7 +567,6 @@ test('message turns count back from the last Activity entry', async (t) => {
         ),
     );
 
-    // A canvas share keeps the owner's `turnCount`, here 5.
     await t.test('a fork of a canvas share numbers its first reply from the saved count', () =>
         assert.deepEqual(
             read(exchange('six', 'F'), [{ ...entry([]), turn: 6 }], [{ id: 'w', turn: 6 }]),
@@ -618,8 +612,6 @@ test('message turns count back from the last Activity entry', async (t) => {
         assert.deepEqual(read([], turns(1)), { turns: [], plans: {} }),
     );
 
-    // A state read placed another tab's turn, page turn 4, before page
-    // turn 3: each prompt keeps the turn it was stamped with.
     await t.test('a stamped prompt keeps its turn wherever a read placed it', () =>
         assert.deepEqual(
             read(
@@ -647,8 +639,6 @@ test('message turns count back from the last Activity entry', async (t) => {
         ),
     );
 
-    // Stamping a save from before stamps numbers it as it rendered, so a
-    // fork of a canvas share keeps the turns it counted back from Activity.
     await t.test('an unstamped save renders as before once stamped', () => {
         const saved: ChatMessage[] = [
             { role: 'bot', text: 'Ask about development finance.' },

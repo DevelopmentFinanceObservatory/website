@@ -112,13 +112,10 @@ import { generatedAnswers } from './fixtureTypes.ts';
 import { type RecordedExchange, recordedExchanges } from './recordedJourney.ts';
 
 /**
- * The v2 answer fixtures (fixtures/generated), the recorded slot journey and
- * the hand-written types in ../types.ts against the pinned v2 contract
- * (fixtures/runtime-openapi.strict.json). It is the closed form, which refuses
- * a member or value the open form would let through. The member and value sets
- * below are typed as complete records of the hand types, so tsc fails when a
- * type gains or loses a member, and the tests fail when the contract's set
- * differs.
+ * The pinned contract (fixtures/runtime-openapi.strict.json) is the closed form, which refuses a
+ * member or value the open form would let through. The sets below are complete records of the hand
+ * types, so tsc fails when a type gains or loses a member, and the tests fail when the contract's
+ * set differs.
  */
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
@@ -166,7 +163,6 @@ test('v2 fixtures: every answer, and every part as a stream event, passes the co
     }
 });
 
-/** The members of an object schema and of the schemas its `allOf` names. */
 const membersOf = (schema: JsonObject): string[] => {
     const parts = ((schema.allOf ?? []) as JsonObject[]).flatMap((part) =>
         typeof part.$ref === 'string' ? membersOf(schemas[refName(part)]) : [],
@@ -179,8 +175,6 @@ const membersOf = (schema: JsonObject): string[] => {
 const schemaAt = (name: string, ...walk: (string | number)[]): JsonObject =>
     walk.reduce<JsonObject>((schema, key) => (schema as never)[key] as JsonObject, schemas[name]);
 
-/** A member of the stored definition's schema, which the edit set and the
- *  member schemas below point at. */
 const definitionMember = (name: string): JsonObject =>
     (schemas.DefinitionBase.properties as Record<string, JsonObject>)[name];
 
@@ -1160,9 +1154,10 @@ test('v2 types: every object type has the members its contract schema has', () =
 
 const refName = (schema: JsonObject): string => String(schema.$ref).split('/').at(-1) ?? '';
 
-/** The contract's values of an `enum`; of an open enumeration, `anyOf` its
- *  closed form and any string, the closed form's; or of the `const` that
- *  tells each `oneOf` alternative apart. */
+/**
+ * For an open enumeration (`anyOf` its closed form and any string), returns the closed form's
+ * values.
+ */
 const valuesOf = (schema: JsonObject): string[] => {
     if (typeof schema.$ref === 'string') {
         return valuesOf(schemas[refName(schema)]);

@@ -1,4 +1,4 @@
-/** Resolves after `ms`, or rejects with the reason of `signal` once it aborts. */
+/** Rejects with the reason of `signal` once it aborts. */
 export const pause = (ms: number, signal?: AbortSignal): Promise<void> =>
     new Promise((resolve, reject) => {
         if (signal?.aborted) {

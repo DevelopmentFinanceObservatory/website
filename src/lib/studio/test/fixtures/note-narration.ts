@@ -1,8 +1,7 @@
 /**
- * A `note_narration` `payload`, from dfo-ai's
- * `services/presentation-mcp/tests/fixtures/resolved_revision/note_narration.json`.
- * A note carries no data spec, so `provenance.inputs` is empty and
- * `component` has no `title`, only `text`.
+ * From dfo-ai's `services/presentation-mcp/tests/fixtures/resolved_revision/note_narration.json`. A
+ * note has no data spec, so `provenance.inputs` is empty, and `component` has only `text`, no
+ * `title`.
  */
 export const noteNarration = {
     schema_version: 1,

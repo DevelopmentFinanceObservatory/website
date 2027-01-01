@@ -1,12 +1,6 @@
 /**
- * `headers.ts`: which request and response headers cross the proxy. Every
- * `mcp-*` header goes either way whatever its case, the cleaned x-dfo-client
- * label goes up, and the public x-dfo-trace-id and x-dfo-commit come back;
- * credentials, the caller headers and the other `x-dfo-*` headers are never
- * copied, bar the turn index a Studio stream names (STUDIO_HEADERS). The Graph
- * Explorer's bridge carries the conditional and CORS headers both ways
- * (CONDITIONAL_CORS_HEADERS), and a strong ETag on an encoded body goes back
- * weak.
+ * Credentials, the caller headers and the other `x-dfo-*` headers are never copied, bar the turn
+ * index a Studio stream names (`STUDIO_HEADERS`). A strong ETag on an encoded body goes back weak.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';

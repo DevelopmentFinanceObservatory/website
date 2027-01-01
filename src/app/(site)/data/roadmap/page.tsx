@@ -16,10 +16,8 @@ const DESCRIPTION = 'What is available in the graph and what is currently on the
 
 type RoadmapPageProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
-// A release's permalink (`?release=<id>`) names that release in the title,
-// the description and the link preview, with the permalink as canonical.
-// Every other view of the page, a track or a filter, is canonical to the page.
-// The unavailable state answers 200, so it asks search engines not to index it.
+// A release's permalink is canonical to itself, every other view to the page. The unavailable state
+// answers 200, so it says noindex.
 export const generateMetadata = async ({ searchParams }: RoadmapPageProps): Promise<Metadata> => {
     const { release } = await searchParams;
     const types = { 'text/markdown': RELEASED_MARKDOWN_PATH };
@@ -28,7 +26,6 @@ export const generateMetadata = async ({ searchParams }: RoadmapPageProps): Prom
         description: DESCRIPTION,
         alternates: { canonical: ROADMAP_PATH, types },
     };
-    // The page itself fails, and logs why, while no corpus loads.
     const roadmap = await servedRoadmap().catch(() => undefined);
 
     if (roadmap === null) {
@@ -55,7 +52,7 @@ export const generateMetadata = async ({ searchParams }: RoadmapPageProps): Prom
     };
 };
 
-// Rendered per request from the roadmap of the live docs corpus version.
+// Rendered per request from the live docs corpus version.
 export const dynamic = 'force-dynamic';
 
 const RoadmapPage = async () => {

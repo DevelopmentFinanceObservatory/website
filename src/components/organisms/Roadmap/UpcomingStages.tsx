@@ -11,13 +11,8 @@ import Icon from '@/components/atoms/Icon/Icon';
 import EntryCard from '@/components/molecules/EntryCard/EntryCard';
 import { revealIndex } from '@/hooks/useReveal';
 
-/**
- * The upcoming items in their stages (In Development → Planned → Under
- * Consideration): the stage title left, the cards right — "Expected: Q3
- * 2026" on the dated ones, a vote button on the ones under consideration.
- * Votes are stored per account (/api/roadmap/votes); without one, a click
- * goes to sign-in and comes back here.
- */
+/** The upcoming items in their stages. Votes are stored per account (/api/roadmap/votes). Without
+ *  one, a click goes to sign-in and comes back here. */
 const UpcomingStages = ({ entries }: { entries: UpcomingEntry[] }) => {
     const router = useRouter();
     const pathname = usePathname();
@@ -90,7 +85,6 @@ const UpcomingStages = ({ entries }: { entries: UpcomingEntry[] }) => {
                             <li key={entry.id}>
                                 <EntryCard
                                     title={entry.title}
-                                    // A dated row breathes rem(40) over the text.
                                     headGap={entry.expected ? 40 : undefined}
                                     meta={
                                         entry.expected ? (

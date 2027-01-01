@@ -1,12 +1,9 @@
 import { NextResponse } from 'next/server';
 
 /**
- * Sentry tunnel (POST /api/monitoring): the browser SDK posts its envelopes
- * here and this forwards them to Sentry — same-origin, so ad blockers don't
- * eat them. Our own route rather than the plugin's rewrite because a
- * rewrite forwards the request headers too, and on the Basic-auth test
- * deployment the browser's `Authorization: Basic …` makes Sentry answer
- * 400 for every report. Only our own DSN's project is forwarded.
+ * Same-origin, so ad blockers do not block the browser's reports. The plugin's rewrite would
+ * forward the request headers too, and behind Basic auth the browser's `Authorization` header makes
+ * Sentry answer 400.
  */
 const DSN = process.env.NEXT_PUBLIC_SENTRY_DSN;
 const target = (() => {

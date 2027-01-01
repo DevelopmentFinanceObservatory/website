@@ -1,6 +1,5 @@
-// A v4 UUID. `crypto.randomUUID` only exists in secure contexts (https,
-// localhost) — a phone on the LAN dev server (http://192.168…) has
-// `crypto.getRandomValues` but not that, so build one from the bytes.
+// `crypto.randomUUID` only exists in secure contexts. A phone on the LAN dev server
+// (http://192.168…) has `crypto.getRandomValues` alone, so the v4 UUID is built from the bytes.
 export const uuid = (): string => {
     if (typeof crypto.randomUUID === 'function') {
         return crypto.randomUUID();

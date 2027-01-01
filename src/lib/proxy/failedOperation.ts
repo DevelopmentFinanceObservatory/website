@@ -1,7 +1,4 @@
-/**
- * Logs that `operation` failed, with the error's name alone. The message of
- * an error met while handling a credential can quote a key or a token.
- */
+/** The error's name alone, since its message can quote a key or a token. */
 export const failedOperation = (operation: string, error: unknown): void =>
     console.error('operation_failed', {
         operation,

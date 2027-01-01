@@ -10,23 +10,16 @@ import Button from '@/components/atoms/Button/Button';
 import Modal from '@/components/molecules/Modal/Modal';
 
 type Copy = {
-    /** the dark bar's second line */
     lead: string;
-    /** the dialog's own title */
     title: string;
-    /** what the form asks for, above the field */
     ask: string;
     /** the field's placeholder, which is also its label */
     placeholder: string;
-    /** what the message carries into Slack, the table and the mailbox */
     label: string;
 };
 
-/**
- * A request means something different on each track, so the bar and its form
- * say so (QA-17). The keys are the track ids from dfo-docs; a track this
- * does not know falls back to the data wording, which is the general case.
- */
+/** A request means something different on each track, so the bar and its form say so. The keys are
+ *  the track ids from the docs corpus, and an unknown track falls back to the data wording. */
 const COPY: Record<string, Copy> = {
     data: {
         lead: 'Tell us what data you need. Requests are reviewed by the DFO data team and inform the roadmap.',
@@ -51,18 +44,13 @@ const COPY: Record<string, Copy> = {
     },
 };
 
-/**
- * "Have a request?" — the dark bar over the upcoming items, and the form its
- * button opens. It used to be a mailto, which handed the reader an empty
- * draft and lost every request that never got sent (QA-16).
- */
 const RequestBox = ({ area }: { area: RoadmapArea }) => {
     const copy = COPY[area] ?? COPY.data!;
     const [open, setOpen] = useState(false);
     const [message, setMessage] = useState('');
     const [email, setEmail] = useState('');
-    // The honeypot: off-screen, never tabbed into. A bot that fills it gets
-    // the same answer as everyone else and learns nothing.
+    // The honeypot: off-screen, never tabbed into. A bot that fills it gets the same answer as
+    // everyone else and learns nothing.
     const [website, setWebsite] = useState('');
     const [sending, setSending] = useState(false);
     const [sent, setSent] = useState(false);
@@ -77,8 +65,8 @@ const RequestBox = ({ area }: { area: RoadmapArea }) => {
 
         setError(null);
 
-        // A sent request starts clean next time; an unsent one keeps what
-        // was typed, so closing by accident costs nothing.
+        // A sent request starts clean next time. An unsent one keeps what was typed, so closing by
+        // accident costs nothing.
         if (sent) {
             setSent(false);
             setMessage('');

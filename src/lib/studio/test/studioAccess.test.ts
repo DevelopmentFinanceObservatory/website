@@ -1,7 +1,6 @@
 /**
- * The Studio proxy's ownership check: a conversation an account owns
- * answers only to that account, and reading or resuming it needs the caller
- * to own it.
+ * A conversation an account owns answers only to that account, and reading or resuming it needs the
+ * caller to own it.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -20,8 +19,6 @@ import {
 type CallInput = Parameters<typeof readStudioCall>[0];
 type OwnerInput = Omit<Parameters<typeof checkStudioOwner>[0], 'conversationId' | 'refuse'>;
 
-// Both steps of the proxy's check, as studioProxy runs them: the call it
-// rebuilds, then the owner check on the conversation that call names.
 const studioAccess = async (input: CallInput & OwnerInput) => {
     const read = await readStudioCall(input);
 
@@ -41,7 +38,6 @@ const studioAccess = async (input: CallInput & OwnerInput) => {
 const studioAccessRefusal = async (input: CallInput & OwnerInput) =>
     (await studioAccess(input)).refusal;
 
-// A claim on a conversation no other account has claimed, so the caller owns it.
 const unclaimed = async (_id: string, userId: string) => [userId];
 
 const OWNERS: Record<string, (string | null)[]> = {
@@ -70,8 +66,6 @@ const check = (
         claimOwner: unclaimed,
     });
 
-// A guest is asked to sign in, and another account is told there is no
-// such conversation.
 test('a conversation another account owns refuses a guest and a non-owner apart', async () => {
     for (const route of ROUTES) {
         assert.equal(await check(route, 'user-ben', 'conv-ana'), 'not_found', route);
@@ -93,8 +87,6 @@ test('studioAccessRefusal gives state and resume only to the owner', async () =>
         assert.equal(await check(route, 'user-ana', 'conv-guest'), 'not_found', route);
     }
 
-    // A conversation no account owns yet (a guest's, or one an account is
-    // about to claim) can drive its turn and read a card's places.
     for (const route of ['turn', 'interrupt', 'cancel', 'composition', 'places']) {
         assert.equal(await check(route, null, 'conv-guest'), null, `guest ${route}`);
         assert.equal(await check(route, 'user-ana', 'conv-guest'), null, route);
@@ -144,7 +136,6 @@ test('canonicalStudioCall reads the query of a GET and the JSON body otherwise',
         );
     }
     assert.equal(canonicalStudioCall('POST', search, '{"message":"hi"}')?.conversationId, null);
-    // `hold_removals` passes as the boolean it must be, and nothing else does.
     assert.equal(
         canonicalStudioCall('POST', search, '{"conversation_id":"c","hold_removals":true}')?.body,
         '{"conversation_id":"c","hold_removals":true}',
@@ -263,7 +254,6 @@ test('studioAccess forwards only the conversation it checked', async () => {
         '{"session_id":"conv-ana","message":"hi"}',
     );
 
-    // The alias is dropped, so the turn names no conversation and is refused.
     assert.equal(alias.refusal, 'not_found');
 
     const duplicate = await asBen(
@@ -382,8 +372,6 @@ test('a call to a route that drives a turn or reads places must name a conversat
     }
 });
 
-// A body read the way the proxy reads one (readBoundedText): null past the
-// cap the proxy passes in.
 const boundedBody = (body: string) => async (maxBytes: number) =>
     Buffer.byteLength(body) > maxBytes ? null : body;
 
@@ -419,8 +407,6 @@ test('readStudioCall reads a turn body up to the turn cap and refuses one past i
     }
 });
 
-// An OPTIONS call is answered by the proxy and a method the route does not
-// serve is refused, both before the body is read.
 test('readStudioCall answers OPTIONS and refuses a method the route does not serve', async () => {
     const reads: string[] = [];
     const read = (route: string, method: string) =>

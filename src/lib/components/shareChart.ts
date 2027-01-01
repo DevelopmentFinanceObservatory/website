@@ -24,10 +24,8 @@ import {
 } from './client.ts';
 import { componentDrawingPath } from './paths.ts';
 
-/** The Studio card a shared component draws. */
 export type SharedWidget = Exclude<Widget, TextWidget>;
 
-// The type the drawing of each kind of data component names.
 const DRAWN_TYPES: Record<DrawnKind, string> = {
     line: 'line_chart',
     bar: 'bar_chart',
@@ -35,11 +33,7 @@ const DRAWN_TYPES: Record<DrawnKind, string> = {
     key_number: 'stat_card',
 };
 
-/**
- * The card `component` draws, as Studio draws a live card (`widgetFromLiveCard`), from `value`, its
- * body as the first-party drawing serves it. Null for a drawing of another component, revision or
- * kind, and for one that resolves none. The card states the warnings of its version.
- */
+/** Null for a drawing of another component, revision or kind, and for one that resolves none. */
 const chartOf = (
     { id, revision, kind, warnings }: Component,
     value: unknown,
@@ -60,7 +54,6 @@ const chartOf = (
         return null;
     }
 
-    // The drawing says what the card is, so the one it fills can be of any kind.
     const drawn = widgetFromLiveCard(
         { kind: 'table', id, title: '', columns: [], rows: [] },
         {
@@ -75,17 +68,14 @@ const chartOf = (
     if (!drawn || drawn.kind === 'text') return null;
     if (widgetTitle(drawn)) return drawn;
 
-    // A drawing with no title takes its first series' name, as a card Studio creates does.
     const title = text(asRecord(facts.series[0])?.label) ?? '';
 
     return drawn.kind === 'key_number' ? { ...drawn, label: title } : { ...drawn, title };
 };
 
-/** Whether `card` shows no drawing although dfo-apis makes one for it. */
 export const drawingUnread = (card: Pick<Component, 'kind' | 'selection' | 'chart'>): boolean =>
     card.chart === null && hasDrawing(card);
 
-/** `component`, read from `value`, with the card it draws and those its items draw. */
 const withCharts = (component: Component, value: unknown): Component => {
     const items = asRecord(value)?.items;
     const drawn = {
@@ -104,9 +94,8 @@ const withCharts = (component: Component, value: unknown): Component => {
 };
 
 /**
- * Component `id` with its chart and those of its items, from one read of the first-party
- * `GET /internal/presentation/components/{id}/drawing`. `backend.fetch` must carry the site's proof
- * (`apisFirstPartyFetch`). Null when it is missing or private. Any other refusal throws.
+ * `backend.fetch` must send the site's proof (`apisFirstPartyFetch`). Null when the component is
+ * missing or private.
  */
 export const readDrawnComponent = async (
     backend: ComponentBackend,
@@ -133,12 +122,10 @@ export const readDrawnComponent = async (
     return component;
 };
 
-/** The title a component draws, its own or its drawing's. */
 export const drawnTitle = ({ title, chart }: Pick<Component, 'title' | 'chart'>): string =>
     title || (chart && widgetTitle(chart)) || '';
 
-/** `page` headed by the title its one card draws, where it has none of its own. A live share of one
- *  card is stored with LIVE_CARD_TITLE, which names nothing. */
+/** A live share of one card is stored with LIVE_CARD_TITLE, which names nothing. */
 const headedByCard = (page: Component): Component => {
     const [card] = page.items;
 
@@ -150,10 +137,8 @@ const headedByCard = (page: Component): Component => {
 };
 
 /**
- * Published component `id` with its charts, `withdrawn` when dfo-apis says it or its data was
- * taken back (`isWithdrawal`), or null when it is missing, private, or past its keeping. Any other
- * failed read throws. A page of one card is headed by it (`headedByCard`). `drawings` is `backend`
- * with the site's proof (`readDrawnComponent`).
+ * `withdrawn` when dfo-apis says so, and null when the component is missing, private, or past its
+ * keeping. Any other failed read throws.
  */
 export const readSharedComponent = async (
     backend: ComponentBackend,
@@ -180,7 +165,6 @@ export const readSharedComponent = async (
     }
 };
 
-/** Whether `component` is a page and every data card it shows was withdrawn. Notes do not count. */
 export const everyCardWithdrawn = (component: Component): boolean =>
     component.items.some((item) => typeof item === 'string') &&
     component.items.every((item, place) =>

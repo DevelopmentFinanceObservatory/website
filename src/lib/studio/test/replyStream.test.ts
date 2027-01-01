@@ -1,6 +1,6 @@
 /**
- * `replyStream.ts`: the streaming reply's words held outside the transcript,
- * read against the transcript's commit they were appended after.
+ * The streaming reply's words are kept outside the transcript and read against the transcript's
+ * commit they were appended after.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -10,18 +10,13 @@ import { createReplyStore, type ReplyStream, streamedText } from '../replyStream
 test('a transcript drawn at a commit gets the pieces appended at it or later', () => {
     const store = createReplyStore();
 
-    // Commit 1 wrote the first delta. Two more arrive.
     store.append(3, 1, 'is ');
     store.append(3, 1, 'growing');
     assert.equal(store.since(3, 1), 'is growing');
 
-    // Commit 2 takes them. A delta arrives before commit 2 is drawn.
     store.append(3, 2, '.');
-    // The transcript still drawn at commit 1 lacks all three.
     assert.equal(store.since(3, 1), 'is growing.');
-    // Drawn at commit 2, it lacks only the last.
     assert.equal(store.since(3, 2), '.');
-    // Another turn's reply has none.
     assert.equal(store.since(4, 1), '');
 });
 

@@ -12,7 +12,7 @@
     cursor: pointer;
     text-decoration: none;
 
-    // Disabled: dimmed, inert — pointer-events off so no hover fill either.
+    // Pointer events are off, so there is no hover fill either.
     &:disabled {
         pointer-events: none;
         opacity: 0.45;
@@ -59,9 +59,7 @@
     }
 }
 
-// One-shot swap driven by the .swapping class from JS (not :hover) — once started
-// it always plays to the end. Lifestories-style roll: a copy sits on the opposite
-// side and ONE continuous move on ONE curve brings it into place (no mid-air jump).
+// Driven by the .swapping class from JS, not :hover, so once started it always plays to the end.
 .mover {
     @include flex(row, center, center);
 
@@ -101,9 +99,7 @@
     animation: fly-up-right var(--arrow-duration, var(--swap-duration)) $ease-custom;
 }
 
-// The label's word-roll is DETACHED (arrows keep their swap): the word
-// markup and the hidden copies stay in place, no animation rides them.
-// Both are hidden from assistive technology, which reads `.spoken`.
+// The word markup and copies are hidden from assistive technology, which reads `.spoken`.
 .spoken {
     position: absolute;
     width: 1px;
@@ -147,8 +143,7 @@
     }
 }
 
-// Card: a bordered block whose children lay themselves out, dark while
-// pressed. The label box steps aside so the children are the card's items.
+// The label box steps aside so the children are the card's items.
 .card {
     flex-direction: column;
     align-items: flex-start;
@@ -178,10 +173,7 @@
     }
 }
 
-// Hover fills only where hover exists — on touch the :hover state sticks
-// to the last tapped button, which read as a focus that never left. The
-// fill shifts to its variant's hover partner (--seg-hover); text and icon
-// colors never change.
+// On touch the :hover state sticks to the last tapped button and reads as focus.
 
 @media (hover: hover) {
     .button:hover,
@@ -222,8 +214,6 @@
     }
 }
 
-// Paper: the canvas' own off-white (#F7F7EE) — quiet buttons on white
-// surfaces (e.g. a dialog's Reset). Shares the hover ring.
 .paper {
     --seg-bg: var(--color-grid-bg-light);
     --seg-hover: var(--color-popup);
@@ -234,10 +224,7 @@
     }
 }
 
-// Bare text button — no fill, muted color (e.g. "Why these results?").
-// With an icon (chevron) the segment shrinks to ride inline with the text.
-// The colour suits dark sections; on a light surface set --plain-color
-// (e.g. to --color-charcoal) on the button.
+// The colour suits dark sections. On a light surface set --plain-color on the button.
 .plain {
     gap: rem(6);
 
@@ -262,7 +249,6 @@
     }
 }
 
-// Hover: a gentle dim only — no color fill.
 .button.plain {
     transition: opacity 0.25s ease;
 
@@ -277,15 +263,12 @@
     }
 }
 
-// Chevron flips when the toggled panel is open.
+// The chevron flips when the toggled panel is open.
 .plain[data-open="true"] .icon svg {
     rotate: 180deg;
 }
 
-// Inline: words set in running text, such as a join's phrase in the Graph
-// Explorer or a seed column heading that opens its value list. The label
-// wraps, takes the button's type, colour and decoration, and leaves the look
-// to the caller's class.
+// Words set in running text. The caller's class gives the look.
 .inline .label {
     display: block;
     height: auto;
@@ -299,8 +282,7 @@
     border-radius: 0;
 }
 
-// Chip: a small toggle tag on a light surface, such as a topic to pick. Dark
-// while aria-pressed.
+// A small toggle tag on a light surface, dark while aria-pressed.
 .chip {
     --seg-bg: var(--color-grid-bg-light);
     --seg-hover: var(--color-popup);
@@ -322,7 +304,6 @@
     }
 }
 
-// Compact size: same type, rem(20) tall segments.
 .small {
     .label,
     .icon {
@@ -334,7 +315,7 @@
     }
 }
 
-// Stretches to its container; label alignment via --button-justify token.
+// Label alignment via the --button-justify token.
 .full {
     width: 100%;
 
@@ -344,8 +325,6 @@
     }
 }
 
-// Transparent with a hairline ring — result-page actions on dark sections.
-// Hover: the ring steps warmer and a quiet fill rises under it.
 .outline {
     --seg-bg: transparent;
     --seg-hover: var(--color-gray-2650);
@@ -357,7 +336,6 @@
     }
 }
 
-// The outline's light-background sibling: charcoal text, sage hairline.
 .bordered {
     --seg-bg: transparent;
     --seg-hover: var(--color-media-bg);
@@ -368,8 +346,6 @@
         box-shadow: inset 0 0 0 1px var(--color-sage);
     }
 }
-
-// The ring variants' hover rings (the fill rides the shared --seg-hover).
 
 @media (hover: hover) {
     .outline:hover,

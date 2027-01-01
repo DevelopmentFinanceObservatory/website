@@ -1,7 +1,4 @@
-/**
- * `smtp.ts`: mail leaves only over TLS. A server that offers no STARTTLS
- * gets no message, and TLS 1.2 is the floor on both kinds of connection.
- */
+/** Mail leaves only over TLS, 1.2 or later: a server that offers no STARTTLS gets no message. */
 import assert from 'node:assert/strict';
 import { createServer, type AddressInfo, type Socket } from 'node:net';
 import test from 'node:test';

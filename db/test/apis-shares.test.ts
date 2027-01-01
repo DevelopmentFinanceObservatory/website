@@ -21,21 +21,15 @@ import { createTestDatabase } from './harness.ts';
 
 const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
 
-// A write token in dfo-apis' form.
 const MADE = `shw_${'made'.padEnd(22, '0')}`;
 
 type Call = { url: string; method: string; token: string | null };
 
-// The site's cache expiry, which these tests leave to
-// src/lib/library/test/chartData.test.ts.
+// The cache expiry is tested in src/lib/library/test/chartData.test.ts.
 const expire = (): void => {};
 
-// The account's components, whose deletion
-// component-accounts.test.ts covers.
 const deleteComponents = async (): Promise<void> => {};
 
-// A dfo-apis that answers each call with `answer`, recording the method,
-// path, and the write token it was sent.
 const backendOf = (answer: (call: Call) => Response | Promise<Response>) => {
     const calls: Call[] = [];
     const backend: SharesBackend = {
@@ -59,12 +53,6 @@ const backendOf = (answer: (call: Call) => Response | Promise<Response>) => {
 
 const created = () => Response.json({ id: 'Ab3dEf7h', write_token: MADE }, { status: 201 });
 
-/**
- * `createOwnedShare` and `ownerShareWrite` against the migrated tables as
- * the runtime role and a stubbed dfo-apis: a signed-in maker's token is kept
- * and sent back on their writes, a guest's is not kept, and a caller with no
- * token, or whose token dfo-apis refuses, gets `not_found`.
- */
 test('owner writes to shares held in dfo-apis', async (t) => {
     const database = await createTestDatabase();
     t.after(() => database.teardown());
@@ -100,7 +88,6 @@ test('owner writes to shares held in dfo-apis', async (t) => {
                     [id],
                 )
         ).rows[0]?.deleting_at ?? null;
-    // Until a statement in this database waits on a lock, for at most 5 seconds.
     const waitForLockWait = async () => {
         const watcher = database.adminPool();
         const until = Date.now() + 5_000;
@@ -165,7 +152,6 @@ test('owner writes to shares held in dfo-apis', async (t) => {
         );
     });
 
-    // dfo-apis' read of a share of `kind`, and its answer to every write.
     const holding =
         (kind: string, write: () => Response = () => Response.json({ id: 'Ab3dEf7h' })) =>
         (call: Call) =>
@@ -324,7 +310,6 @@ test('owner writes to shares held in dfo-apis', async (t) => {
     await t.test(
         'a switch refused for a reason of its own throws its code and keeps the token',
         async () => {
-            // A slot's frame is gone, so dfo-apis cannot pin it: the share stays.
             const { backend } = backendOf(
                 holding('canvas', () =>
                     Response.json({ code: 'frame_unavailable', retryable: false }, { status: 404 }),
@@ -458,9 +443,8 @@ test('owner writes to shares held in dfo-apis', async (t) => {
             assert.deepEqual(await tokens(), ['Aaaaaaa1', 'Aaaaaaa2', 'Aaaaaaa3', 'Bbbbbbb1']);
             assert.equal(await deletingAt('owner'), null);
 
-            // A repeat DELETE by the original owner succeeds with 204.
-            // The second share's token is lost,
-            // which leaves nothing to try again, and dfo-apis fails the third.
+            // The second share's token is lost, which leaves nothing to try again, and dfo-apis
+            // fails the third.
             const failing = backendOf(({ url }) =>
                 url.endsWith('Aaaaaaa1')
                     ? new Response(null, { status: 204 })
@@ -499,8 +483,6 @@ test('owner writes to shares held in dfo-apis', async (t) => {
                 },
             ]);
             assert.deepEqual(await tokens(), ['Aaaaaaa3', 'Bbbbbbb1']);
-            // The refused token is kept for an operator, and the stopped
-            // deletion lifts its fence, so the owner can share again.
             assert.deepEqual(await cleanups(), [
                 {
                     share_id: 'Aaaaaaa2',
@@ -523,7 +505,6 @@ test('owner writes to shares held in dfo-apis', async (t) => {
         },
     );
 
-    // Until `done` holds, for at most 5 seconds.
     const until = async (done: () => boolean) => {
         const deadline = Date.now() + 5_000;
 
@@ -532,8 +513,6 @@ test('owner writes to shares held in dfo-apis', async (t) => {
             await new Promise((resolve) => setTimeout(resolve, 5));
         }
     };
-    // A dfo-apis that holds each take-down until `open` is called, then
-    // answers it with `answer`.
     const gated = (answer: () => Response) => {
         let open = () => {};
         const opened = new Promise<void>((resolve) => {
@@ -703,8 +682,6 @@ test('owner writes to shares held in dfo-apis', async (t) => {
                 Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 }),
             );
 
-            // With the fence lifted, another user's row holds the id, and the
-            // take-down fails.
             await database
                 .runtimePool()
                 .query(`update "user" set deleting_at = null where id = 'owner'`);
@@ -722,7 +699,6 @@ test('owner writes to shares held in dfo-apis', async (t) => {
                 },
             ]);
 
-            // The row outlives the account.
             await database.runtimePool().query(`delete from "user" where id = 'owner'`);
             assert.equal((await cleanups()).length, 1);
         },

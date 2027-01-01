@@ -39,7 +39,6 @@ test('shareFailure asks for a retry exactly where one can succeed, whatever the 
     const retries = new Set(Object.values(known).map((sentences) => sentences.retry));
 
     for (const mode of ['live', 'snapshot'] as const) {
-        // `request_invalid` is the code apis gives a request it refuses 400.
         for (const code of [...Object.keys(known), 'backend_timeout', 'request_invalid', null]) {
             const passing = shareFailure(mode, shareRefused({ retryable: true }, code));
             const lasting = shareFailure(mode, shareRefused({ retryable: false }, code));
@@ -51,8 +50,6 @@ test('shareFailure asks for a retry exactly where one can succeed, whatever the 
             assert.notEqual(passing.text, lasting.text, `${mode} ${code}`);
         }
 
-        // No answer is worth a retry, and the route's own sentence is shown
-        // only with one.
         assert.equal(shareFailure(mode, shareRefused(null, null)).asksRetry, true);
         assert.equal(textOf(mode, 'backend_timeout', true), DETAIL);
         assert.notEqual(textOf(mode, 'backend_timeout'), DETAIL);

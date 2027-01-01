@@ -2,8 +2,7 @@
 @use "mixins" as *;
 @use "breakpoints" as *;
 
-// Colors are themeable per section: override --section-label-color /
-// --section-heading-color on any ancestor (defaults fit light backgrounds).
+// Override --section-label-color / --section-heading-color on any ancestor.
 .label {
     @include font-size(19px, 1.3);
 

@@ -1,8 +1,6 @@
 /**
- * One reader's journey over the production build: search, edited and saved links, a stored
- * share and its file, a share made and withdrawn, a legacy card's rows and
- * the Graph bridge. The stub dfo-apis serves the v2 and internal routes
- * alone, so any call to a public v1 route fails the test.
+ * The stub dfo-apis serves the v2 and internal routes alone, so any call to a public v1 route fails
+ * the test.
  */
 import assert from 'node:assert/strict';
 import { once } from 'node:events';

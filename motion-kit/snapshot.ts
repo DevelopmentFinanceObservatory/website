@@ -1,34 +1,25 @@
 /**
- * The functions a page capture runs inside the browser, through Playwright's
- * `page.evaluate`. Playwright sends each one as source text, so each is
- * self-contained: no imports, no helpers from this module, only its
- * argument and the page's globals.
+ * Playwright sends each function as source text, so each must be self-contained: no imports, no
+ * helpers from this module, only its argument and the page's globals.
  */
 
 import type { PageHook } from './spec.ts';
 
-/** A box in viewport px. */
 export type Box = { x: number; y: number; width: number; height: number };
 
-/** A stylesheet's text and the URL its relative `url()`s resolve against.
- *  `media` is the owner's `media` attribute, when it has one. */
+/** `base` is what relative `url()`s resolve against, `media` the owner's `media` attribute. */
 export type SheetSource = { key: string; base: string; text: string; media: string };
 
 export type Snapshot = {
-    // The state as one `<div class="dfo-ui">` fragment.
     html: string;
-    // The computed font size of the page's root element, in px.
     rootFontSize: number;
-    // What the sanitiser removed and could not inline, one line each.
     dropped: string[];
     sheets: SheetSource[];
 };
 
 /**
- * Stamps each hook's `data-v` on the one element its selector finds, after
- * clearing the stamps of an earlier state, and returns each hook's box, or
- * null when the selector finds nothing in this state. Throws when a
- * selector finds more than one element.
+ * Clears an earlier state's stamps first. A box is null when its selector finds nothing in this
+ * state. Throws when a selector finds more than one element.
  */
 export function stampHooks(hooks: PageHook[]): Record<string, Box | null> {
     for (const element of document.querySelectorAll('[data-v]')) {
@@ -67,8 +58,6 @@ export function stampHooks(hooks: PageHook[]): Record<string, Box | null> {
     return boxes;
 }
 
-/** For each selector, whether it finds an element in the page now. A
- *  selector the browser cannot parse finds nothing. */
 export function matchSelectors(selectors: string[]): boolean[] {
     return selectors.map((selector) => {
         try {
@@ -80,28 +69,11 @@ export function matchSelectors(selectors: string[]): boolean[] {
 }
 
 /**
- * The page as it stands, made static for a film:
- *
- * - `document.body` is copied into an inert document (no scripts run, no
- *   custom element upgrades, no loads) inside `<div class="dfo-ui">`, with
- *   `<div data-mk-html>` and `<div data-mk-body>` standing for the root and
- *   the body and carrying their attributes;
- * - scripts, styles, links, frames, media, templates, comments, event
- *   attributes and elements with a shadow root are removed;
- * - a canvas becomes an `<img>` of its pixels, and images, `<image>`s and
- *   inline `url()`s become `data:` URLs; what cannot be fetched is dropped
- *   and reported, as is any other URL that leaves the page;
- * - form controls carry their current value, checked and selected states
- *   as attributes;
- * - hovered, focused and active elements carry `data-mk-hover`,
- *   `data-mk-focus`, `data-mk-focus-visible`, `data-mk-focus-within` and
- *   `data-mk-active`, which the stylesheet's dynamic pseudo-classes become;
- * - a scrolled element's children (the body's, for the window) are
- *   translated by the scroll offset, past any element that holds a fixed
- *   one, so fixed elements stay where they show, and a stuck element is
- *   moved back to where it shows.
- *
- * Also returns the text of every stylesheet in the page.
+ * The page made static for a film, in an inert document, so no scripts run and nothing loads. What
+ * cannot be inlined as a `data:` URL is dropped and reported. Hovered, focused and active elements
+ * get the `data-mk-*` marks that the stylesheet's pseudo-classes become. A scrolled element's
+ * children are translated by the scroll offset, past any element that contains a fixed one, so
+ * fixed and stuck elements stay where they show.
  */
 export async function snapshotPage({
     viewport,
@@ -173,7 +145,7 @@ export async function snapshotPage({
         return out;
     };
 
-    // --- measurements on the live page, before anything changes -------------
+    // Measured on the live page, before anything changes.
 
     const scroller = document.scrollingElement ?? document.documentElement;
     const live = [document.body, ...document.body.querySelectorAll('*')];
@@ -181,8 +153,7 @@ export async function snapshotPage({
     const sticky = live.filter((_, index) => computed[index]!.position === 'sticky');
     const stuckAt = sticky.map((element) => element.getBoundingClientRect());
 
-    // Where each sticky element would sit unstuck: static takes the same
-    // room in the flow, so switching them all at once moves nothing else.
+    // Static takes the same room in the flow, so switching them all at once moves nothing else.
     const inlinePosition = sticky.map((element) => (element as HTMLElement).style.position);
 
     for (const element of sticky) {
@@ -194,8 +165,6 @@ export async function snapshotPage({
     sticky.forEach((element, index) => {
         (element as HTMLElement).style.position = inlinePosition[index]!;
     });
-
-    // --- the copy -------------------------------------------------------------
 
     const inert = document.implementation.createHTMLDocument('');
     const copies = (() => {
@@ -213,9 +182,8 @@ export async function snapshotPage({
         element === document.body
             ? { x: scroller.scrollLeft, y: scroller.scrollTop }
             : { x: element.scrollLeft, y: element.scrollTop };
-    // A translated ancestor would become a fixed element's containing block
-    // and carry it away from where it shows, so the scroll moves an element
-    // that holds a fixed one by moving its other children instead.
+    // A translated ancestor would become a fixed element's containing block and move it, so there
+    // the other children are moved instead.
     const fixed = live.filter((_, index) => computed[index]!.position === 'fixed');
     const scrollWith = (element: Element, x: number, y: number) => {
         const index = live.indexOf(element);
@@ -302,7 +270,6 @@ export async function snapshotPage({
         }
 
         if (MEDIA.has(name)) {
-            // A box of the same size keeps the layout.
             const box = inert.createElement('div');
             const rect = element.getBoundingClientRect();
 
@@ -326,7 +293,6 @@ export async function snapshotPage({
             return;
         }
 
-        // Attributes: event handlers go; URLs that leave the page go.
         for (const attribute of [...copy.attributes]) {
             const key = attribute.name.toLowerCase();
             const value = attribute.value;
@@ -348,8 +314,7 @@ export async function snapshotPage({
             } else if (key === 'style' && /url\(/.test(value)) {
                 pending.push(
                     inlineCssUrls(value, `<${name}> style`).then((text) => {
-                        // The scroll shift below may have set a translate
-                        // already; it outlives the rewrite.
+                        // The scroll shift below may have set a translate already.
                         const { translate } = (copy as HTMLElement).style;
 
                         copy.setAttribute('style', text);
@@ -416,8 +381,7 @@ export async function snapshotPage({
             image.setAttribute('width', String(canvas.width));
             image.setAttribute('height', String(canvas.height));
 
-            // The canvas's laid-out size, so the pixel buffer (device px)
-            // does not set it.
+            // The canvas's laid-out size, so the pixel buffer (device px) does not set it.
             const rect = element.getBoundingClientRect();
 
             image.style.width = `${rect.width}px`;
@@ -438,7 +402,6 @@ export async function snapshotPage({
             copy.toggleAttribute('selected', (element as HTMLOptionElement).selected);
         }
 
-        // The interaction states the film cannot have, as attributes.
         for (const [pseudo, mark] of [
             [':hover', 'data-mk-hover'],
             [':active', 'data-mk-active'],
@@ -454,8 +417,7 @@ export async function snapshotPage({
         const moved = shift.get(element);
 
         if (moved) {
-            // The individual `translate` property composes with any
-            // `transform` the element has; an existing one is added to.
+            // `translate` composes with any `transform` the element has.
             const [tx = '0px', ty = '0px', tz] =
                 style.translate === 'none' ? [] : style.translate.split(' ');
             const add = (length: string, px: number) =>
@@ -488,8 +450,6 @@ export async function snapshotPage({
         comment.parentNode?.removeChild(comment);
     }
 
-    // --- the fragment ---------------------------------------------------------
-
     const stand = (tag: 'html' | 'body', source: Element): HTMLElement => {
         const element = inert.createElement('div');
 
@@ -514,8 +474,7 @@ export async function snapshotPage({
     wrapper.setAttribute('data-viewport', `${viewport.width}x${viewport.height}`);
     wrapper.setAttribute('data-state', state);
 
-    // The root's background (or the body's, when the root has none) paints
-    // the whole viewport in a browser; the wrapper stands for the viewport.
+    // The root's background, or else the body's, paints the whole viewport in a browser.
     const rootStyle = getComputedStyle(document.documentElement);
     const canvasStyle =
         rootStyle.backgroundColor === 'rgba(0, 0, 0, 0)' && rootStyle.backgroundImage === 'none'
@@ -525,8 +484,6 @@ export async function snapshotPage({
     if (canvasStyle.backgroundColor !== 'rgba(0, 0, 0, 0)') {
         wrapper.style.backgroundColor = canvasStyle.backgroundColor;
     }
-
-    // --- the stylesheets ------------------------------------------------------
 
     const sheets: SheetSource[] = [];
 
@@ -545,8 +502,7 @@ export async function snapshotPage({
                 continue;
             }
 
-            // A sheet the server no longer has (a rebuild since the page
-            // loaded) would leave its rules out of the film unnoticed.
+            // A sheet gone since a rebuild would leave its rules out of the film unnoticed.
             if (!response.ok) {
                 throw new Error(
                     `motion-kit: stylesheet ${sheet.href} answered ${response.status} when re-read`,

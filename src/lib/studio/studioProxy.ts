@@ -29,14 +29,11 @@ import {
     type Prompter,
 } from '@/lib/studio/spendPrompt';
 
-// The harness wants `Authorization: Bearer` on every call; the proxy attaches
-// the token, so it never reaches a client. Any non-empty token satisfies the
-// local server.
+// The proxy attaches the token the harness wants on every call, so it never reaches a client. Any
+// non-empty token satisfies the local server.
 const STUDIO_TOKEN = process.env.STUDIO_TOKEN ?? 'dev';
 
-// The session's user, read once per request on first use. The ownership
-// check, a turn's prompt spend and its x-dfo-account share one read, and a
-// call refused before them reads none.
+// Read once per request on first use, so a call refused before its first use reads no session.
 const sessionOnce = <U>(getUser: () => Promise<U>) => {
     let user: Promise<U> | undefined;
 
@@ -70,8 +67,6 @@ const ownerProblem = (refusal: StudioOwnerRefusal, rate: Record<string, string>)
         case 'not_found':
             return notFoundWith('There is no such conversation.', rate);
         case 'gone':
-            // The harness's own words for a conversation it does not hold
-            // (isSessionGone), on which the page goes on as a fork.
             return problem({
                 status: 404,
                 code: 'not_found',
@@ -91,8 +86,6 @@ const ownerProblem = (refusal: StudioOwnerRefusal, rate: Record<string, string>)
     }
 };
 
-// The proxy's own answer to a call it does not forward (readStudioCall), with
-// the rate-limit headers of the call's count.
 const callProblem = (
     route: string,
     refusal: StudioCallRefusal,
@@ -134,20 +127,9 @@ const callProblem = (
 type StudioUser = { id: string; email: string };
 
 /**
- * The handler of the studio-v1 harness proxy (`/api/studio/*` on dfo-ai,
- * mirrored under the site's domain; see src/lib/proxy/forward). Only the
- * routes the browser calls go through (studioRoute), each about a
- * conversation the caller may reach (src/lib/studio/studioAccess). The
- * harness gets the query and body the check read its conversation id from,
- * so both name one conversation. The proxy answers an OPTIONS call and a
- * method the route does not serve itself, and forwards neither. The
- * ownership check runs in forward()'s `admit` hook, after the rate limit, and on a turn around the prompt spend (checkStudioOwner). A
- * turn spends one prompt of the caller's daily allowance, and meterTurn
- * (src/lib/studio/spendPrompt) gives it back when the turn does not start.
- * Reading the state, reading a card's places and resuming a turn spend none.
- *
- * `getUser` reads the signed-in user, `ownersOf` and `claimOwner` the
- * account a harness conversation belongs to (src/lib/chat/conversationStore).
+ * The harness gets the query and body the check read its conversation id from, so both name one
+ * conversation. The ownership check runs in forward()'s `admit` hook, after the rate limit, and a
+ * turn's prompt spend runs inside it.
  */
 export const studioProxy =
     ({
@@ -169,10 +151,9 @@ export const studioProxy =
         const session = sessionOnce(getUser);
         const readUserId = async () => (await session())?.id ?? null;
 
-        // Counted before the body is read, so a call the proxy answers itself
-        // counts too: per visitor with a valid visitor token, else per
-        // address, as an anonymous API call is, but off the daily
-        // allowances. forward() takes this decision and counts nothing more.
+        // Counted before the body is read, so a call the proxy answers itself counts too: as an
+        // anonymous API call is, but off the daily allowances. forward() takes this decision and
+        // counts nothing more.
         const counted = await countAnonymous(req, 'api', { daily: false });
         const limitHeaders = limitHeadersOf(counted);
 
@@ -190,9 +171,8 @@ export const studioProxy =
                 readBody: (maxBytes) => readBoundedText(req.body, maxBytes),
             });
         } catch (error) {
-            // A client that dropped the connection mid-upload cannot be
-            // retried by the proxy; any other read failure is the server's
-            // and a retry may succeed.
+            // A client that dropped the connection mid-upload cannot be retried by the proxy; any
+            // other read failure is the server's and a retry may succeed.
             if (req.signal.aborted) {
                 return requestInvalidProblem(
                     'The request body could not be read.',

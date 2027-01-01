@@ -1,9 +1,4 @@
-/**
- * The docs home's text comes from the corpus home's `home` block, and a corpus
- * home without one gives no home. Each link takes its title and note from its
- * page, and a path the corpus holds no page for is dropped and listed. The lede is the
- * opening of the corpus home.
- */
+/** A path the corpus has no page for is dropped and listed. */
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
@@ -19,8 +14,6 @@ const FIXTURE = path.join(import.meta.dirname, 'fixtures/corpus');
 
 const corpus = await openDocsCorpus(FIXTURE);
 
-// A corpus whose home carries `home` (or none, when it is undefined) and
-// whose every other path is a page except `dropped`.
 const fakeCorpus = (home: DocsHomeBlock | undefined, dropped?: string) => ({
     source: {
         getPage: (slugs: string[]) =>

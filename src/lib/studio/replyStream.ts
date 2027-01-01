@@ -1,31 +1,23 @@
 /**
- * The text a streaming reply has received since the transcript last took it.
+ * The text a streaming reply has received since the transcript last took it. The components that
+ * draw the reply read it through useSyncExternalStore, so a delta re-renders those alone. The text
+ * moves into the transcript only at a commit: `message.complete`, a pause, a Stop, or the turn's
+ * end.
  *
- * useChat appends each answer `message.delta` here, keyed by the page turn
- * whose reply it belongs to, and moves the text into the transcript only at
- * a commit: `message.complete`, a pause, a Stop, or the turn's end. The
- * components that draw the reply, or that change when it begins, read the
- * pieces through useSyncExternalStore, so a delta re-renders those alone.
- *
- * Each commit takes the next number, and a piece is appended under the
- * number of the latest commit. A transcript drawn at commit `at` therefore
- * holds every piece numbered below `at` and none numbered `at` or later,
- * whichever of the store and the transcript a render reads first.
+ * A piece is appended under the number of the latest commit. A transcript drawn at commit `at`
+ * therefore has every piece numbered below `at` and none numbered `at` or later, whichever of the
+ * store and the transcript a render reads first.
  */
 export type ReplyStore = {
     subscribe: (listener: () => void) => () => void;
-    /** The text appended to page turn `turn`'s reply at commit `at` or later. */
     since: (turn: number, at: number) => string;
-    /** The page turns that have pieces, oldest first. */
     turns: () => number[];
     append: (turn: number, at: number, text: string) => void;
-    /** Drops the pieces numbered below `at`, which every transcript drawn at
-     *  `at` holds. No reader's text changes, so no listener hears of it. */
+    /** Drops the pieces numbered below `at`. No reader's text changes, so no listener hears of
+     *  it. */
     prune: (at: number) => void;
 };
 
-/** A store with the number of the transcript's latest commit, which the
- *  transcript drawn beside it holds. */
 export type ReplyStream = {
     store: ReplyStore;
     at: number;
@@ -70,8 +62,6 @@ export const createReplyStore = (): ReplyStore => {
     };
 };
 
-/** Page turn `turn`'s reply as drawn: `committed`, the text the transcript
- *  holds at `stream.at`, followed by what has streamed in since. */
 export const streamedText = (
     stream: ReplyStream | undefined,
     turn: number,

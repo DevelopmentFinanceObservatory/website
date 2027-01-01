@@ -5,18 +5,13 @@ import { type AdminCandidate, adminFrom } from '../apiKeys/settings.ts';
 import { problem } from '../proxy/problem.ts';
 
 /**
- * Who may call the handlers behind /api/library (./admin.ts). A route
- * handler is a request anyone can send, so each call runs `gate` itself. A
- * mutating one (publish, edit, remove, replace, a new topic) must come from a
- * page of this site (lib/apiKeys/sameOrigin), and every one must be an
- * admin's (lib/apiKeys/settings.isAdmin, a verified email on ADMIN_EMAILS).
- * Everyone else, signed out included, gets the same 404, so the routes do not
- * say who may publish.
+ * Who may call the handlers behind /api/library. A route handler is a request anyone can send, so
+ * each call runs `gate` itself. Everyone but an admin gets the same 404, signed out included, so
+ * the routes do not say who may publish.
  */
 
 export const NO_STORE = { 'Cache-Control': 'no-store' };
 
-/** The signed-in user, or null (`getUser`). */
 export type UserLookup = () => Promise<AdminCandidate | null>;
 
 export type LibraryAdmin = { id: string; email: string };
@@ -30,14 +25,10 @@ export const notFound = (): Response =>
         headers: NO_STORE,
     });
 
-/** The Library's publisher among `user`, or null. One list covers
- *  publishing, editing, deleting and adding topics. */
 export const libraryAdminOf = async (user: UserLookup): Promise<LibraryAdmin | null> =>
     adminFrom(await user(), process.env.ADMIN_EMAILS);
 
-/** The admin behind `request`, or the refusal to send: 403 `cross_origin`
- *  for a mutating request from another site, else 404 for anyone who is not
- *  an admin. */
+/** 403 `cross_origin` for a mutating request from another site, else 404 for a non-admin. */
 export const gate = async (
     request: Request,
     mutating: boolean,

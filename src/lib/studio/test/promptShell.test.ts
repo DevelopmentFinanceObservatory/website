@@ -1,8 +1,3 @@
-/**
- * `promptShell.ts`: the Prompt layout's shell reducer, when the session
- * panel shows, where the prompt box lands from the landing, and where the
- * canvas's view flies to.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -26,15 +21,11 @@ test('the panel shows once a card lands, unless the reader chose or focus mode i
     for (const [actions, cards, overlay, shows] of [
         [[], 0, false, false],
         [[], 1, false, true],
-        // A narrow window: the panel opens only when asked.
         [[], 1, true, false],
         [[{ type: 'panel.show', page: { kind: 'card', id: 'a' } }], 1, true, true],
-        // The reader's own choice wins over the card rule, both ways.
         [[{ type: 'panel.toggle', shown: true }], 3, false, false],
         [[{ type: 'panel.toggle', shown: false }], 0, false, true],
         [[{ type: 'focus.set', on: true }], 3, false, false],
-        // Dismissing an overlay records no choice: a wider window opens it
-        // by the card rule again.
         [
             [{ type: 'panel.show', page: { kind: 'card', id: 'a' } }, { type: 'panel.dismiss' }],
             1,
@@ -47,7 +38,6 @@ test('the panel shows once a card lands, unless the reader chose or focus mode i
             false,
             true,
         ],
-        // Leaving focus restores the choice made before it.
         [
             [
                 { type: 'panel.toggle', shown: true },
@@ -101,7 +91,6 @@ test('a page pushes once, opens the panel, leaves focus, and back and home walk 
     assert.equal(heldCard(back), null);
     assert.deepEqual(run([{ type: 'panel.home' }], replaced).trail, []);
     assert.deepEqual(run([{ type: 'panel.back' }, { type: 'panel.back' }], back).trail, []);
-    // Nothing to replace on the overview.
     assert.deepEqual(run([{ type: 'panel.replace', page: card }]).trail, []);
 });
 
@@ -122,7 +111,6 @@ test('a card selected on the canvas shows its page in a panel that shows', () =>
         ['another card takes the page', [select('a', null), select('b', 'a')], [b]],
         ['over another page', [{ type: 'panel.show', page: plan }, select('a', null)], [plan, a]],
         ['cleared', [select('a', null), select(null, 'a')], []],
-        // The reader moved on to another card's page; clearing leaves it.
         [
             'cleared under another card',
             [select('a', null), select('b', 'a'), select(null, 'a')],
@@ -137,7 +125,6 @@ test('a card selected on the canvas shows its page in a panel that shows', () =>
         assert.deepEqual(run(actions).trail, trail, name);
     }
 
-    // Selecting leaves the reader's choice of panel and focus mode alone.
     assert.equal(run([select('a', null)]).panelChoice, initialShell.panelChoice);
 });
 
@@ -145,7 +132,6 @@ test('a sheet choice keeps the turn it was made for until another turn replaces 
     const chosen = run([{ type: 'sheet.set', sheet: 'open', turn: 3 }]);
 
     assert.deepEqual([chosen.sheet, chosen.sheetTurn], ['open', 3]);
-    // A choice without a turn keeps the turn already held.
     const folded = run([{ type: 'sheet.set', sheet: 'folded' }], chosen);
 
     assert.deepEqual([folded.sheet, folded.sheetTurn], ['folded', 3]);
@@ -182,21 +168,18 @@ test('a session reset returns the initial shell', () => {
 });
 
 test('the prompt box lands centred on the canvas frame, 30 above the foot, at most 600 wide', () => {
-    // 1440 wide, panel closed: canvas 10..1430.
     assert.deepEqual(dockArrival({ width: 1440, height: 900, panelSpace: 10, unit: 1 }), {
         left: 420,
         top: 818,
         width: 600,
         height: 52,
     });
-    // A narrow canvas takes its width less 40.
     assert.deepEqual(dockArrival({ width: 390, height: 844, panelSpace: 10, unit: 1 }), {
         left: 30,
         top: 762,
         width: 330,
         height: 52,
     });
-    // Design px scale with the root font.
     assert.deepEqual(dockArrival({ width: 1440, height: 900, panelSpace: 20, unit: 2 }), {
         left: 120,
         top: 736,
@@ -216,11 +199,9 @@ test("lit cards: the pointed card's siblings, and the panel's plan while the pan
 
     assert.deepEqual(lit([]), []);
     assert.deepEqual(lit([{ type: 'point', card: 'b' }]), ['a', 'c']);
-    // A card outside any plan lights nothing.
     assert.deepEqual(lit([{ type: 'point', card: 'z' }]), []);
     assert.deepEqual(lit([{ type: 'panel.show', page: { kind: 'plan', turn: 3 } }]), ['x', 'y']);
     assert.deepEqual(lit([{ type: 'plan.light', turn: 1 }]), ['a', 'b', 'c']);
-    // The plan page wins over a plan line lit underneath it.
     assert.deepEqual(
         lit([
             { type: 'plan.light', turn: 1 },
@@ -228,7 +209,6 @@ test("lit cards: the pointed card's siblings, and the panel's plan while the pan
         ]),
         ['x', 'y'],
     );
-    // A closed panel lights nothing of its own.
     assert.deepEqual(lit([{ type: 'plan.light', turn: 1 }], false), []);
     assert.deepEqual(
         lit(
@@ -253,7 +233,6 @@ test('a fly to a point near an edge of the sheet stops at that edge', () => {
 
 test('a sheet change tweens the dock by its size, within the bounds of its direction', () => {
     for (const [from, to, ms] of [
-        // 24 px or less: no tween.
         [110, 134, 0],
         [134, 110, 0],
         [110, 136, 150],

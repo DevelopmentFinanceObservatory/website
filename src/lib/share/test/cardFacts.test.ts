@@ -31,7 +31,6 @@ test('a key number saved with its change as text gives its stored row, and a fil
     );
 });
 
-// A key number holding `description` and the stored `sources` beside it.
 const described = (description: unknown, sources: CardSource[]) =>
     cardFactsOf({
         kind: 'key_number',

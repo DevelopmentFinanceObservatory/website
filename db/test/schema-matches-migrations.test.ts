@@ -12,9 +12,8 @@ const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
 type Columns = Record<string, Record<string, 'nullable' | 'not null'>>;
 
 /**
- * The migrations and db/schema.ts describe the same tables: every column's
- * name and nullability, in both directions. A column in one and absent from
- * the other makes `drizzle-kit generate` propose a change nobody asked for.
+ * A column in one and absent from the other makes `drizzle-kit generate` propose a change nobody
+ * asked for.
  */
 test('the migrated database has the columns db/schema.ts declares', async (t) => {
     const database = await createTestDatabase();

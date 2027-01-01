@@ -1,6 +1,3 @@
-/**
- * `rateHeaders.ts`: a counted call advertises its limit.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

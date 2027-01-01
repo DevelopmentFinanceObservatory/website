@@ -51,7 +51,6 @@ const saved = {
     theme: { font: 'other' },
 } as unknown as SavedConversation;
 
-// A share of v2 components reads no legacy slot.
 const deps = {
     shares: {
         base: 'https://apis.example',
@@ -209,16 +208,13 @@ test('a snapshot is made of components only when its cards stand in the default 
         return share.cards.length;
     };
 
-    // By the save's rows, and by its rects when it has none.
     assert.equal(await cardsOf({ order: [[['c1'], ['c2']]] }), 0);
     assert.equal(await cardsOf({ order: [[['c1']], [['c2']]] }), 2);
     assert.equal(await cardsOf({ layout: { c1: rect, c2: { ...rect, col: 23 } } }), 0);
     assert.equal(await cardsOf({ layout: { c1: rect, c2: { ...rect, row: 11 } } }), 2);
-    // One card dragged wider.
     assert.equal(await cardsOf({ layout: { c1: rect, c2: { ...rect, row: 11, w: 30 } } }), 0);
 });
 
-// The board's hook, bundled with React's test runtime (hookRuntime.ts).
 const openBoard = async () => {
     const out = await mkdtemp(join(tmpdir(), 'share-board-'));
     const outfile = join(out, 'board.mjs');
@@ -264,7 +260,6 @@ test('a live share keeps the size of a card, and a snapshot of a size its owner 
         columns: ['Year', 'Aid'],
         rows: Array.from({ length: 40 }, (_, at) => [String(1980 + at), '1']),
     };
-    // A card at the width it starts with, which names no size of its owner's.
     const startOf = (kind: 'chart' | 'table') => ({
         c1: { col: 0, row: 0, w: SPAN_DEFAULT[kind].w, h: 14 },
     });
@@ -274,9 +269,7 @@ test('a live share keeps the size of a card, and a snapshot of a size its owner 
     const cases: {
         name: string;
         widget?: object;
-        // The sizes the canvas holds beside the board.
         shapes?: object;
-        // A saved board that is opened again.
         opened?: {
             initialLayout: ReturnType<typeof startOf>;
             initialPads?: Record<string, number>;
@@ -402,7 +395,6 @@ test('a live share keeps the size of a card, and a snapshot of a size its owner 
             );
 
             if (!kept) {
-                // A snapshot's page is a plain column.
                 const plain = componentPageDraft(snapshot);
 
                 assert.ok(!(plain && 'layout' in plain), label);
@@ -410,7 +402,6 @@ test('a live share keeps the size of a card, and a snapshot of a size its owner 
                 continue;
             }
 
-            // The snapshot holds the card and its size whole.
             assert.deepEqual(snapshot.cards, [], label);
 
             for (const [key, value] of Object.entries({ ...shapes, pads: board.pads })) {

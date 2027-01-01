@@ -18,7 +18,6 @@ type CookieOptions = {
     maxAge: number;
 };
 
-/** The parts of a Better Auth hook context the moves use. */
 type HookContext = {
     headers?: Headers;
     request?: Request;
@@ -31,13 +30,9 @@ const hasGuestCookie = (headers: Headers): boolean =>
         .some((part) => part.trim().startsWith(`${GUEST_COOKIE}=`));
 
 /**
- * Records that `guest`'s components are to move to `userId`. A guest already
- * paired stays with the account it was paired with. False when the account is
- * being deleted or its components are deleted, so it can take no guest.
- *
- * The insert reads the user row `FOR SHARE`, as `putShareToken` does, so a
- * move either commits before a deletion's fence, and the deletion settles it,
- * or is refused.
+ * A guest already paired stays with its first account. False when the account or its components are
+ * being or have been deleted. The insert reads the user row `FOR SHARE`, so a move either commits
+ * before a deletion's fence, and the deletion settles it, or is refused.
  */
 const recordGuestMove = async (db: ServedDb, guest: string, userId: string): Promise<boolean> => {
     const recorded = await db
@@ -49,7 +44,7 @@ const recordGuestMove = async (db: ServedDb, guest: string, userId: string): Pro
                 .where(and(unfenced(userId), isNull(userTable.componentsDeletedAt)))
                 .for('share'),
         )
-        // Changes nothing, and answers the row a `do nothing` would leave out.
+        // Changes nothing, and returns the row that `do nothing` would leave out.
         .onConflictDoUpdate({ target: guestMove.guest, set: { guest } })
         .returning({ guest: guestMove.guest });
 
@@ -57,14 +52,9 @@ const recordGuestMove = async (db: ServedDb, guest: string, userId: string): Pro
 };
 
 /**
- * Moves a guest's pages to the account that signs in on their browser. A
- * sign-in records the pair in `guest_move`, then clears the guest cookie, so
- * the next person to sign in there cannot take that guest. A record that
- * cannot be written fails the sign-in with the cookie in place. An account
- * being deleted takes no guest, and the cookie stays.
- *
- * Every move recorded for `user` is then tried, here and at each of their
- * session reads in any browser, until dfo-apis ends it.
+ * The sign-in clears the guest cookie, so the next person to sign in there cannot take that guest.
+ * A record that cannot be written fails the sign-in with the cookie in place. Every recorded move
+ * is tried again at each session read until dfo-apis ends it.
  */
 export const settleGuestMoves = async (
     ctx: HookContext,

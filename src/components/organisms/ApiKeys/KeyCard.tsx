@@ -11,12 +11,10 @@ import UsageMeter from '@/components/atoms/UsageMeter/UsageMeter';
 
 type KeyCardProps = {
     item: KeyView;
-    // A delete of this key is in flight.
     busy: boolean;
     onDelete: () => void;
 };
 
-/** One key: name, prefix, dates, today's use of its own cap if it has one, and Delete (confirmed in place). */
 const KeyCard = ({ item, busy, onDelete }: KeyCardProps) => {
     const [confirming, setConfirming] = useState(false);
 

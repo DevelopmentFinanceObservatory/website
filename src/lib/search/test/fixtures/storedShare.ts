@@ -5,7 +5,6 @@ export const CV = 'cv_0123456789abcdef0123456789abcdef';
 export const DIGEST = `sha256:${'c5'.repeat(32)}`;
 export const SHARE_ID = 'Ab12Cd34';
 
-/** The payload dfo-apis stores for a share of one part on `SPEC` at `CV`. */
 const storedPayload = (mode: 'live' | 'snapshot') => {
     const snapshot = mode === 'snapshot';
     const part = {

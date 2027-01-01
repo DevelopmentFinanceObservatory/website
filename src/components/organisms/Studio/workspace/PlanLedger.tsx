@@ -25,7 +25,6 @@ import {
 
 type Switch = (choiceId: string, optionId: string) => void;
 
-/** "Research plan v2 / 5 steps", with the Approved tag on an approved plan. */
 export const PlanMeta = ({ view, approved }: { view: PlanView; approved?: boolean }) => (
     <p className={styles.meta}>
         <span>Research plan{view.version > 1 ? ` v${view.version}` : ''}</span>
@@ -35,12 +34,6 @@ export const PlanMeta = ({ view, approved }: { view: PlanView; approved?: boolea
     </p>
 );
 
-/**
- * "Keep in mind": what qualifies the answer, one sentence a line, on the card
- * and in the full plan, and nothing without caveats. `className` places it in
- * its host, and `headClassName` draws its head as the host's other section
- * heads.
- */
 export const PlanCaveats = ({
     caveats,
     className,
@@ -62,7 +55,6 @@ export const PlanCaveats = ({
         </div>
     );
 
-/** Whether `notice`'s `retryAt` has passed, true at once without one. */
 const useWaited = (notice: PlanNotice | null): boolean => {
     const retryAt = notice?.retryAt ?? null;
     const [waited, setWaited] = useState<PlanNotice | null>(null);
@@ -81,9 +73,7 @@ const useWaited = (notice: PlanNotice | null): boolean => {
 };
 
 /**
- * Why the last switch did not apply, with "Try again" when picking the
- * option again could apply. The live region stays mounted, empty until a
- * notice arrives, so a screen reader announces the notice when it does.
+ * The live region stays mounted while empty, so a screen reader announces a notice when it arrives.
  */
 const NoticeRegion = ({ notice, onRetry }: { notice: PlanNotice | null; onRetry?: () => void }) => (
     <div className={styles.live} role="status">
@@ -104,19 +94,8 @@ const NoticeRegion = ({ notice, onRetry }: { notice: PlanNotice | null; onRetry?
 );
 
 /**
- * One scope choice, unit row or planner decision: its name, the value the
- * plan holds, "Changed" and the value it held when a switch moved it, and
- * "Change", which opens the options in place, drawn as a radio list: buttons in a
- * group, the active one pressed, each picking its option at once. A partial
- * option names the years it covers and an unavailable one says why. While a
- * switch is in flight every option ignores clicks but keeps focus
- * (`aria-disabled`), and the picked one says the plan is updating, or
- * replanning on a planner decision, until the harness answers. A unit row
- * opens the unit chips instead, starting on the row's unit, with Send
- * dimmed until the unit differs and while a switch is in flight, and the
- * sent unit's pending words beside Send. When the plan this row's switch
- * produced arrives and the option that held focus is gone, focus moves to
- * "Change".
+ * While a switch is in flight the options ignore clicks but keep focus (`aria-disabled`). When the
+ * switch's plan arrives and the focused option is gone, focus moves to "Change".
  */
 const ChoiceRow = ({
     choice,
@@ -131,7 +110,6 @@ const ChoiceRow = ({
     plan: PlanState | null;
     open: boolean;
     reasons: boolean;
-    // Focus was inside the ledger when it last moved (see PlanLedger).
     refocus: RefObject<boolean>;
     onToggle: () => void;
     onSwitch?: Switch;
@@ -144,7 +122,6 @@ const ChoiceRow = ({
     const pending = plan?.switching?.choiceId === choiceId ? plan?.switching?.optionId : null;
     const notice = plan?.notice?.choiceId && plan.notice.choiceId === choiceId ? plan.notice : null;
     const failedOption = notice?.optionId;
-    // "Try again" waits out the delay the harness asked for.
     const waited = useWaited(notice);
     const retry =
         notice?.retryable &&
@@ -200,12 +177,10 @@ const ChoiceRow = ({
             {switchable && open && choiceId && decision?.unit && (
                 <div className={styles.unit}>
                     <UnitChoice
-                        // A plan that moves the row's unit starts the chips
-                        // over on it.
                         key={unitOptionId(decision.unit.start)}
                         offer={decision.unit}
-                        // Reopened while a switch runs or after it failed,
-                        // the chips show the unit that switch names.
+                        // Reopened while a switch runs or after it failed, the chips show that
+                        // switch's unit.
                         initial={unitFromOptionId(decision.unit, pending ?? failedOption ?? '')}
                         sendDisabledUntilChanged
                         busy={busy}
@@ -265,15 +240,8 @@ const ChoiceRow = ({
 };
 
 /**
- * The plan's choices as a ruled ledger, one row each, in groups
- * with their own heads (ledgerSections): "Counted as", the scope choices and
- * a line for each choice the switch moved that has no row, then "Choices the
- * plan made", the planner decisions. `plan` and `onSwitch` make the rows
- * switchable. An approved plan passes neither.
- * `reasons` adds why the plan holds each choice. One row opens at a time:
- * the one being switched, else the one whose switch failed, until the user
- * opens or closes another. `columns` sets each row's name, value and
- * "Change" side by side on one baseline.
+ * An approved plan passes neither `plan` nor `onSwitch`. One row opens at a time: the one being
+ * switched, else the one whose switch failed, until the user opens or closes another.
  */
 export const PlanLedger = ({
     view,
@@ -290,13 +258,10 @@ export const PlanLedger = ({
     columns?: boolean;
     className?: string;
 }) => {
-    // The row the user opened or closed (null) for this plan. Undefined
-    // follows the plan.
     const [picked, setPicked] = useState<{ plan: PlanState | null; open?: string | null }>({
         plan,
     });
-    // Focus was inside this ledger when it last moved. An option that held
-    // it unmounts without a blur, so it stays set across a re-offer.
+    // An option that held focus unmounts without a blur, so this stays set across a re-offer.
     const hadFocusRef = useRef(false);
 
     if (picked.plan !== plan) {
@@ -308,8 +273,6 @@ export const PlanLedger = ({
             ? picked.open
             : (plan?.switching?.choiceId ?? plan?.notice?.choiceId ?? null);
     const rowIds = new Set(view.choices.map((choice) => choice.decision?.choice_id));
-    // A notice about the whole plan, or about a choice the plan does not
-    // show, goes under the rows.
     const general =
         plan?.notice && !(plan.notice.choiceId && rowIds.has(plan.notice.choiceId))
             ? plan.notice
@@ -318,8 +281,6 @@ export const PlanLedger = ({
     const sections = ledgerSections(view);
     const ruled = sections.length > 0;
 
-    // An approved plan without choices has nothing to show. A live plan keeps
-    // its notice region mounted.
     if (!ruled && !plan) {
         return null;
     }

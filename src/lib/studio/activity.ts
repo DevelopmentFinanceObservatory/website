@@ -1,72 +1,51 @@
 /**
- * The Activity record: one entry per turn, holding the turn's steps as their
- * `activity.step` frames left them. These are the pure rules `useChat`
- * applies as frames arrive, when a turn ends and when a saved conversation
- * is restored.
- *
- * Each entry numbers the events it records in arrival order (a step
- * starting, a step settling, the plan's approval), so the Activity view can
- * tell what came after what without comparing clock times, which a
- * buffered stream delivers all at once.
+ * The Activity record: one entry per turn with the steps its `activity.step` frames left.
+ * Each entry numbers its events in arrival order, so the Activity view can tell what came after
+ * what without comparing clock times, which a buffered stream delivers all at once.
  */
 
 import type { ActivityStepFrame } from './wire';
 
 export type StepState = ActivityStepFrame['status'];
 
-// One step of a turn (a tool call or a status line), the Activity view's
-// log line.
 export type ActivityTool = {
     id: string;
     name: string;
-    // The step's `tool` as sent.
     args: unknown;
-    // The step's latest `detail`.
     summary?: string;
     startedAt: number;
     durationMs?: number;
-    // Set when the tool put a card on the canvas.
     widgetId?: string;
-    // The approved plan's step the line runs, and that plan's version, when
-    // the frame named them.
     planStepId?: string;
     planVersionId?: string;
-    // The step's latest status.
     state: StepState;
-    // Its place in the turn's arrival order when it started and when it
-    // first settled. Saves made before the order was kept lack them.
+    // Places in the turn's arrival order of its start and first settle. Older saves lack them.
     startOrder?: number;
     settleOrder?: number;
 };
 
-// One turn's trace: the user's prompt and its steps, in order.
 export type ActivityEntry = {
     turn: number;
     prompt: string;
     startedAt: number;
     endedAt?: number;
-    // When the user approved the turn's plan. Saves made before it was kept
-    // lack it.
+    // When the user approved the turn's plan. Older saves lack it.
     approvedAt?: number;
-    // The approval's place in the turn's arrival order.
     approvedOrder?: number;
-    // Set when the turn ended in an error, a broken stream or a refusal
-    // before its reply had any text or it made a card. Saves made before it
-    // was kept lack it.
+    // Set when the turn ended in an error, a broken stream or a refusal before its reply had any
+    // text or it made a card. Older saves lack it.
     failed?: true;
     tools: ActivityTool[];
 };
 
-// Activity as a saved conversation holds it. Older saves have no `state` on a
-// step and may carry a `thoughts` string or a `statusLine` flag, which
-// restoring drops.
+// Older saves have no `state` on a step and may have a `thoughts` string or a `statusLine` flag,
+// which restoring drops.
 export type SavedActivityEntry = Omit<ActivityEntry, 'tools'> & {
     tools: (Omit<ActivityTool, 'state'> & { state?: StepState })[];
 };
 
 const isOpen = (state: StepState) => state === 'pending' || state === 'running';
 
-// The next number in the entry's arrival order.
 const nextOrder = (entry: ActivityEntry): number =>
     1 +
     Math.max(
@@ -74,12 +53,6 @@ const nextOrder = (entry: ActivityEntry): number =>
         ...entry.tools.map((tool) => Math.max(tool.startOrder ?? 0, tool.settleOrder ?? 0)),
     );
 
-/**
- * The entry with one `activity.step` frame recorded: one line per
- * `step_id`, opened by its first frame and updated by later ones, each
- * start and first settle numbered in arrival order. `now` is the arrival
- * time.
- */
 export const recordStep = (
     entry: ActivityEntry,
     frame: Omit<ActivityStepFrame, 'event' | 'seq'>,
@@ -129,18 +102,14 @@ export const recordStep = (
     };
 };
 
-/** The entry with the plan's approval recorded at `now`, in arrival order. */
 export const recordApproval = (entry: ActivityEntry, now: number): ActivityEntry => ({
     ...entry,
     approvedAt: now,
     approvedOrder: nextOrder(entry),
 });
 
-/**
- * Activity rebuilt from a save. No restored step can still be live, so a
- * step saved pending or running becomes skipped, and a step saved without a
- * state becomes complete.
- */
+/** No restored step can still be live, so one saved pending or running becomes skipped, and one
+ *  saved without a state becomes complete. */
 export const restoreActivity = (saved: SavedActivityEntry[] | undefined): ActivityEntry[] =>
     (saved ?? []).map(
         ({ turn, prompt, startedAt, endedAt, approvedAt, approvedOrder, failed, tools }) => ({
@@ -183,14 +152,9 @@ export const restoreActivity = (saved: SavedActivityEntry[] | undefined): Activi
         }),
     );
 
-/**
- * Marks `turn` ended. With `open` set, its steps still pending or running
- * take that state: `skipped` when the user stopped the turn, `failed` when
- * the stream failed, since no further frame will settle them. A turn that
- * failed with no answer, neither reply text (`answered` false) nor a card,
- * is marked failed; one the user stopped, or that failed after some answer,
- * is not.
- */
+/** `open` is the state the steps still pending or running take, since no further frame will settle
+ *  them: `skipped` when the user stopped the turn, `failed` when the stream failed. The turn is
+ *  marked failed only when it failed with neither reply text (`answered`) nor a card. */
 export const endTurnActivity = (
     activity: ActivityEntry[],
     turn: number,

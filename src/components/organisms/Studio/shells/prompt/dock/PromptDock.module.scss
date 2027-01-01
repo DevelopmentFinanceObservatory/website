@@ -3,42 +3,28 @@
 @use "../textFloor" as *;
 @use "../touchTarget" as *;
 
-// The dock fills its frame's width and grows upwards from the frame's foot:
-// pills, then the box, whose rows and sheets stack above the input row. The
-// frame caps its height at the canvas frame's; past that an open sheet's
-// body gives way and scrolls, so the caps below hold on tall windows only.
+// The dock grows upwards from its frame's foot: pills, then the box, whose rows and sheets stack
+// above the input row. The frame caps its height at the canvas frame's. Past that an open sheet's
+// body shrinks and scrolls, so the caps below apply on tall windows only.
 .dock {
-    // The shared parts drawn in the dock (the plan's ledger, the clarifying
-    // picker, the card chips) floor their text at this size.
-
     --text-floor: #{$text-floor};
     --dock-cap-normal: #{rem(280)};
     --dock-cap-words: #{rem(440)};
     --dock-plan-cap: #{rem(440)};
 
-    // A press area (../_touchTarget.scss) reaches at most half the gap the
-    // shell leaves between the dock and the panel above it, the least room
-    // between two of the dock's rows.
+    // A press area (../_touchTarget.scss) reaches at most half the least gap between two of the
+    // dock's rows.
 
     --hit-room-y: calc(var(--dock-gap, #{rem(10)}) / 2);
     --dock-ease: var(--ws-ease, cubic-bezier(0.22, 1, 0.36, 1));
 
-    // Focus mode folds the box onto the pill in this time. The box scales
-    // about its foot to the pill's size (--dock-fold-x and --dock-fold-y,
-    // which PromptDock.tsx measures), so one surface changes size and the two
-    // contents swap inside it.
+    // The time focus mode takes to fold the box onto the pill. The box scales about its foot to the
+    // pill's size (--dock-fold-x and --dock-fold-y, which PromptDock.tsx measures), so one surface
+    // changes size and the two contents swap inside it.
 
     --dock-fold: 220ms;
-
-    // The box and the pill are one material: the canvas shows through it,
-    // blurred.
-
     --dock-surface: var(--color-white);
     --dock-material: none;
-
-    // Two layers in the text colour, each falling below the box more than
-    // around it.
-
     --dock-shadow-rest: 0 2px 6px -1px rgb(72 72 66 / 10%), 0 14px 32px -10px rgb(72 72 66 / 20%);
     --dock-shadow-open: 0 -2px 12px rgb(72 72 66 / 10%), 0 1px 2px rgb(72 72 66 / 6%);
 
@@ -62,16 +48,14 @@
     }
 }
 
-// --- Pills -----------------------------------------------------------------
-
 .pills {
     display: flex;
     flex: none;
     gap: rem(6);
     max-width: 100%;
 
-    // The padding keeps the pills' shadow inside the scroller; the margins
-    // give the room back, so the row sits 8 above the box.
+    // The padding keeps the pills' shadow inside the scroller, and the margins give the room back,
+    // so the row sits 8 above the box.
     margin: rem(-4) rem(-2) rem(4);
     padding: rem(4) rem(2);
     overflow-x: auto;
@@ -125,7 +109,6 @@
     box-shadow: 0 2px 8px rgb(47 47 43 / 12%);
     transition: background-color 0.2s ease;
 
-    // Pills stand rem(6) apart (.pills).
     @include touch-target($room-x: rem(3), $room-y: rem(3));
 
     @media (hover: hover) {
@@ -141,11 +124,8 @@
     }
 }
 
-// --- Focus pill ------------------------------------------------------------
-
-// Out of the flow until focus mode, then the box leaves the flow and the
-// pill takes its place. The pill stands where the folded box ends, and only
-// fades: in once the box has reached its size, out before the box opens.
+// Out of the flow until focus mode, when the box leaves the flow and the pill takes its place. The
+// pill only fades: in once the box has reached its size, out before the box opens.
 .focusPill {
     @include font-size-floor(14px, 1);
 
@@ -211,8 +191,6 @@
     white-space: nowrap;
 }
 
-// --- Box ---------------------------------------------------------------------
-
 .box {
     position: relative;
     display: flex;
@@ -228,16 +206,11 @@
     box-shadow: var(--dock-shadow-rest);
     backdrop-filter: var(--dock-material);
     transform-origin: 50% 100%;
-
-    // Leaving focus mode: the surface shows at once at the pill's size and
-    // opens, and its content follows (::after).
     transition:
         border-color 0.2s ease,
         opacity 60ms linear,
         scale var(--dock-fold) var(--dock-ease);
 
-    // The surface's colour over the box's content, which hides the content
-    // while the box is near the pill's size.
     &::after {
         position: absolute;
         inset: 0;
@@ -250,12 +223,10 @@
         transition: opacity 130ms ease 70ms;
     }
 
-    // The caret marks the field's focus; the border deepens one step with it.
     &:has(.field:focus-visible) {
         border-color: var(--color-sage-dark);
     }
 
-    // Focus lands on the box itself when the control that held it leaves.
     &:focus-visible {
         outline: 1px solid var(--color-charcoal);
         outline-offset: 2px;
@@ -265,8 +236,6 @@
         box-shadow: var(--dock-shadow-open);
     }
 
-    // Entering focus mode: the content goes first, the surface closes on the
-    // pill's place, and it fades there as the pill arrives.
     .dock[data-focus] & {
         position: absolute;
         bottom: 0;
@@ -285,9 +254,8 @@
     }
 }
 
-// Everything above the input row. Rows keep their height and stand over the
-// field with no rule between them; a sheet gives way and its body scrolls,
-// and one rule marks where it meets the field.
+// Everything above the input row. Rows keep their height, and a sheet shrinks and its body scrolls.
+// One rule marks where a sheet meets the field.
 .upper {
     display: flex;
     flex: 0 1 auto;
@@ -298,8 +266,8 @@
     border-radius: rem(10) rem(10) 0 0;
 
     @media (pointer: coarse) {
-        // The press areas of the controls at its edges reach past it. Nothing
-        // else overflows: the open sheet gives way to fit.
+        // The press areas of the controls at its edges reach past it. Nothing else overflows, since
+        // the open sheet shrinks to fit.
         overflow: visible;
     }
 
@@ -311,10 +279,9 @@
         border-bottom: 1px solid var(--color-net-light);
     }
 
-    // While its height tweens to a new sheet's (useSheetTween.ts), the
-    // region's children keep their final heights against its foot, and the
-    // region clips them. Clip makes no scroll container, so focus moving in
-    // scrolls nothing.
+    // While its height tweens to a new sheet's (useSheetTween.ts), the children keep their final
+    // heights and the region clips them. Clip makes no scroll container, so focus moving in scrolls
+    // nothing.
     &[data-tween] {
         position: relative;
         justify-content: flex-end;
@@ -327,16 +294,12 @@
     flex: none;
     padding: rem(10);
 
-    // The dock's box is the frame; the wall draws none of its own. The
-    // attribute outranks the component's own one-class rule.
     > [class] {
         max-width: none;
         border: 0;
         border-radius: 0;
     }
 
-    // The wall's buttons (the Button atom's label, rem(11)) keep the text
-    // floor.
     :is(button, a[href]) > span {
         font-size: rem-floor(11);
     }
@@ -351,8 +314,6 @@
     }
 }
 
-// --- Input row ---------------------------------------------------------------
-
 .input {
     display: flex;
     flex: none;
@@ -362,10 +323,8 @@
     padding: rem(9) rem(10);
 }
 
-// The chip and the typing area. The chip stands on the field's first line,
-// whatever the field's height; under 768 px it takes its own line above.
-// The field's touch padding is 0 here, and .field sets it for a coarse
-// pointer.
+// The chip stands on the field's first line, whatever the field's height. Under 768 px it takes a
+// line above. The field's touch padding is 0 here, and .field sets it for a coarse pointer.
 .compose {
     --dock-field-touch: 0px;
 
@@ -376,7 +335,6 @@
     min-width: 0;
     margin-block: auto;
 
-    // The chip takes a line of its own above the typing area.
     &[data-chip] {
         flex-wrap: wrap;
         row-gap: rem(6);
@@ -414,8 +372,6 @@
     }
 
     @media (pointer: coarse) {
-        // A 40 px press area: the padding grows and the margin gives it back.
-
         --dock-field-touch: 10px;
 
         align-self: center;
@@ -433,8 +389,7 @@
         font-size: max(16px, #{rem(14)});
     }
 
-    // Under the chip the field takes the whole line, and its touch padding
-    // reaches up into the row gap below the chip (.compose), short of the
+    // The field's touch padding reaches up into the row gap below the chip (.compose), short of the
     // chip itself.
     .compose[data-chip] & {
         --dock-field-top: calc(-1 * min(var(--dock-field-touch), #{rem(6)}));
@@ -459,7 +414,6 @@
     border-radius: rem(6);
     transition: background-color 0.25s ease;
 
-    // The field stands rem(10) from Send (.input).
     @include touch-target($room-x: rem(5));
 
     @media (hover: hover) {
@@ -474,8 +428,7 @@
     }
 }
 
-// While a plan waits and the field is empty, Approve is the box's only dark
-// button.
+// While a plan waits and the field is empty, Approve is the box's only dark button.
 .sendQuiet {
     color: var(--color-stone);
     cursor: default;
@@ -492,8 +445,6 @@
 .sendIcon {
     rotate: -90deg;
 }
-
-// --- Rows --------------------------------------------------------------------
 
 .row {
     @include font-size-floor(13px, 1.2);
@@ -560,8 +511,6 @@
     border-radius: rem(6);
     transition: background-color 0.2s ease;
 
-    // Row actions stand rem(6) apart (.rowActions), and above the field's
-    // own press area.
     @include touch-target($room-x: rem(3), $room-y: rem(3));
 
     @media (hover: hover) {
@@ -607,7 +556,6 @@
     border: 0;
     border-radius: rem(4);
 
-    // A head row's controls stand rem(4) apart (.headRow).
     @include touch-target($room-x: rem(2));
 
     @media (hover: hover) {
@@ -645,7 +593,6 @@
         height: rem(16);
     }
 
-    // A head row's controls stand rem(4) apart (.headRow).
     @include touch-target($room-x: rem(2));
 
     @media (hover: hover) {
@@ -667,11 +614,9 @@
     rotate: 180deg;
 }
 
-// The folded reply: up to two lines of its opening, with the control placed
-// over the end of the last line. The text runs the row's full width, and a
-// spacer after it keeps the control's room free on its last line, so the
-// text never runs under the control and the control's own width never
-// changes where the text wraps.
+// The folded reply: up to two lines, with the control placed over the end of the last one. A spacer
+// after the text keeps the control's room free, so the text never runs under the control and the
+// control's width never changes where the text wraps.
 .rowFold {
     --fold-room: #{rem(34)};
 
@@ -679,7 +624,6 @@
     align-items: flex-start;
     padding-block: rem(7) rem(6);
 
-    // `Read answer` is 11 characters of DM Mono, then the chevron.
     &[data-cue] {
         --fold-room: calc(11ch + #{rem(28)});
     }
@@ -714,9 +658,8 @@
         font-family: var(--font-dm-mono);
     }
 
-    // Line one stays whole; line two fades out before the control, and the
-    // text under the control is cleared, since the dock's surface shows
-    // through it.
+    // Line two fades out before the control, and the text under the control is cleared, since the
+    // dock's surface shows through it.
     .rowFold[data-fade] & {
         mask-image:
             linear-gradient(#000, #000),
@@ -749,9 +692,8 @@
     }
 }
 
-// The selected card on a line of its own above the typing area: the word
-// `About`, then the card's chip. The word tells the chip from the row an open
-// answer draws for the same card just above it.
+// The word `About` tells the chip from the row an open answer draws for the same card just above
+// it.
 .about {
     display: flex;
     flex: 0 1 auto;
@@ -761,10 +703,6 @@
     max-width: 100%;
 }
 
-// The chip is short: the card's whole title is in its tooltip. Its hairline
-// box sets it apart from the answer's text above it; it has no fill and
-// takes the field's typeface, so the follow-up pills are the dock's only
-// filled shapes.
 .chip {
     display: flex;
     flex: 0 1 auto;
@@ -809,7 +747,6 @@
         }
     }
 
-    // The clear button's margin leaves rem(2) between it and the title.
     @include touch-target($room-x: rem(1));
 
     &:focus-visible {
@@ -818,7 +755,6 @@
     }
 }
 
-// The glyph is 16 px; the press area is 24 px, reaching past the chip.
 .chipClear {
     display: flex;
     align-items: center;
@@ -839,7 +775,6 @@
         height: rem(12);
     }
 
-    // The clear button's margin leaves rem(2) between it and the title.
     @include touch-target($room-x: rem(1));
 
     @media (hover: hover) {
@@ -871,12 +806,9 @@
     }
 }
 
-// --- Heads -------------------------------------------------------------------
-
 .headPlain {
     padding: 0 rem(10);
 
-    // One 32 px line each; a block box keeps the ellipsis.
     .aboutLine,
     .questionText {
         line-height: rem(32);
@@ -912,8 +844,6 @@
 .aboutTitle {
     color: var(--color-charcoal);
 }
-
-// --- Sheets ------------------------------------------------------------------
 
 .sheet {
     display: flex;
@@ -976,7 +906,6 @@
     border: 0;
     border-radius: rem(6);
 
-    // A head row's controls stand rem(4) apart (.headRow).
     @include touch-target($room-x: rem(2));
 
     @media (hover: hover) {
@@ -1009,11 +938,9 @@
     }
 }
 
-// A reply, a conversation or a short window's plan with more below its foot
-// fades out there, so a line the foot cuts reads as more to scroll. The fade
-// runs out as the body reaches its end; a body that does not scroll has no
-// timeline and no fade. On a short window the whole plan sheet scrolls
-// (.planSheet below).
+// A sheet with more below its foot fades out there, so a line the foot cuts reads as more to
+// scroll. A body that does not scroll has no timeline and no fade. On a short window the whole plan
+// sheet scrolls (.planSheet below).
 
 $dock-fade-mask: linear-gradient(to bottom, #000 calc(100% - var(--dock-fade)), transparent);
 
@@ -1040,8 +967,8 @@ $dock-fade-mask: linear-gradient(to bottom, #000 calc(100% - var(--dock-fade)), 
         animation-timeline: scroll(self);
         animation-range: calc(100% - #{rem(24)}) 100%;
 
-        // The focus ring (.scroll, 2 px inside the edge) stays whole because two
-        // more layers keep the sides and the foot opaque under the fade.
+        // Two more layers keep the sides and the foot opaque under the fade, so the focus ring
+        // (.scroll, 2 px inside the edge) stays whole.
         &:focus-visible {
             mask-image:
                 $dock-fade-mask,
@@ -1131,8 +1058,6 @@ $dock-fade-mask: linear-gradient(to bottom, #000 calc(100% - var(--dock-fade)), 
     }
 }
 
-// What the reply's cards show since a card change redrew them: a note about
-// the reply in the dock's secondary voice, as the `About` line reads.
 .changeNote {
     @include font-size-floor(11px, 1.45);
 
@@ -1141,7 +1066,6 @@ $dock-fade-mask: linear-gradient(to bottom, #000 calc(100% - var(--dock-fade)), 
     color: var(--color-stone);
 }
 
-// A wide table scrolls sideways inside the reply.
 .wide {
     max-width: 100%;
     overflow-x: auto;
@@ -1174,8 +1098,6 @@ $dock-fade-mask: linear-gradient(to bottom, #000 calc(100% - var(--dock-fade)), 
     white-space: normal;
 }
 
-// --- Clarifying question -----------------------------------------------------
-
 .clarifyHead {
     flex: 0 0 auto;
     padding: rem(10) rem(16);
@@ -1193,8 +1115,6 @@ $dock-fade-mask: linear-gradient(to bottom, #000 calc(100% - var(--dock-fade)), 
     white-space: nowrap;
 }
 
-// The clarifications already answered: the question at left, the answer
-// at right.
 .clarified {
     margin: rem(6) 0 0;
 }
@@ -1228,31 +1148,23 @@ $dock-fade-mask: linear-gradient(to bottom, #000 calc(100% - var(--dock-fade)), 
 .clarify {
     padding: rem(16) rem(16) rem(14);
 
-    // The dock's box is the frame; the picker draws none of its own. The
-    // attribute outranks the component's own one-class rule.
     > [class] {
         padding: 0;
         border: 0;
         border-radius: 0;
     }
 
-    // The question takes the box's width; the picker caps it for a narrow
-    // chat column.
     [class] > p[class]:first-child {
         max-width: none;
     }
 
-    // The picker spaces its parts with bottom margins; the box's padding
-    // ends it here.
     > [class] > :last-child {
         margin-bottom: 0;
     }
 }
 
-// --- Plan --------------------------------------------------------------------
-
-// A short window leaves the plan's body too little room of its own, so the
-// whole sheet scrolls, its head and `View full plan` with it.
+// A short window leaves the plan's body too little room, so the whole sheet scrolls, its head and
+// `View full plan` with it.
 .planSheet {
     @media (max-height: 520px) {
         overflow-y: auto;
@@ -1295,15 +1207,14 @@ $dock-fade-mask: linear-gradient(to bottom, #000 calc(100% - var(--dock-fade)), 
 .planLedger {
     --ledger-inset: 0;
 
-    // Nothing in the ledger reaches past its own box unless it opts in
-    // below, so a control the ledger adds inherits the zero.
+    // Nothing in the ledger reaches past its box unless it opts in below, so a control the ledger
+    // adds inherits the zero.
 
     --hit-room-x: 0px;
     --hit-room-y: 0px;
 
     margin-top: rem(10);
 
-    // The ledger's `Change` and `Done` links and an open choice's options.
     button {
         @include touch-target;
 
@@ -1313,14 +1224,11 @@ $dock-fade-mask: linear-gradient(to bottom, #000 calc(100% - var(--dock-fade)), 
         }
     }
 
-    // A row's link stands rem(10) from the row's value (.row column-gap),
-    // and the rows below it at least the dock's gap away.
     button[aria-expanded] {
         --hit-room-x: #{rem(5)};
         --hit-room-y: calc(var(--dock-gap, #{rem(10)}) / 2);
     }
 
-    // An open choice's options stand rem(2) apart (PlanLedger .options).
     [role="group"] > button {
         --hit-room-y: #{rem(1)};
     }
@@ -1330,8 +1238,6 @@ $dock-fade-mask: linear-gradient(to bottom, #000 calc(100% - var(--dock-fade)), 
     margin-top: rem(12);
 }
 
-// `View full plan`, under the scrolling body so it shows whatever the
-// body's length.
 .planFoot {
     flex: none;
     padding: rem(4) rem(16) rem(12);
@@ -1409,11 +1315,7 @@ $dock-fade-mask: linear-gradient(to bottom, #000 calc(100% - var(--dock-fade)), 
     white-space: nowrap;
 }
 
-// --- Reduced motion ----------------------------------------------------------
-
 @media (prefers-reduced-motion: reduce) {
-    // Focus mode swaps the box and the pill by a short fade alone, at rest
-    // size in both states.
     .box,
     .focusPill,
     .dock[data-focus] .box,

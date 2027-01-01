@@ -11,8 +11,6 @@ import { type PlanState, planView, stepCount, switchOutcome } from '@/lib/studio
 const eyebrowOf = (version: number, steps: number) =>
     `Research plan${version > 1 ? ` v${version}` : ''} / ${stepCount(steps)}`;
 
-/** Whether more of the element's content lies below its foot, kept on
- *  scroll and on resize. */
 const useMoreBelow = (ref: RefObject<HTMLElement | null>, shown: boolean) => {
     const [more, setMore] = useState(false);
 
@@ -38,12 +36,6 @@ const useMoreBelow = (ref: RefObject<HTMLElement | null>, shown: boolean) => {
     return shown && more;
 };
 
-/**
- * The waiting plan above the prompt: open, its eyebrow and fold chevron,
- * then the title, the summary, the ledger with its `Change` links and what
- * to keep in mind, which scroll, and `View full plan` below them; folded,
- * one row that opens it.
- */
 const PlanSheet = ({
     plan,
     open,
@@ -58,11 +50,9 @@ const PlanSheet = ({
     open: boolean;
     onFold: () => void;
     onOpen: () => void;
-    /** Left out for a guest behind the wall, who cannot amend. */
     onSwitch?: (choiceId: string, optionId: string) => void;
     onApprove: () => void;
     onCancel: () => void;
-    /** Speaks through the shell's live region. */
     announce: (text: string) => void;
 }) => {
     const [full, setFull] = useState(false);
@@ -70,7 +60,6 @@ const PlanSheet = ({
     const more = useMoreBelow(body, open);
     const view = planView(plan);
     const eyebrow = eyebrowOf(view.version, view.steps.length);
-    // What a switch changed, said once when the fresh plan arrives.
     const outcome = switchOutcome(view, plan).join(' ');
 
     useEffect(() => {
@@ -80,8 +69,8 @@ const PlanSheet = ({
     }, [outcome, announce]);
 
     return (
-        // The open body is the `Research plan` region; a second landmark of
-        // that name around it would repeat it.
+        // The open body is the `Research plan` region, and a second landmark of that name around it
+        // would repeat it.
         <section className={classNames(styles.sheet, styles.planSheet)}>
             {open ? (
                 <>

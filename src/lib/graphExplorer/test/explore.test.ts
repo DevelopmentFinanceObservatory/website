@@ -1,6 +1,3 @@
-/**
- * `explore.ts`: the Explore state read from a query string and written back.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

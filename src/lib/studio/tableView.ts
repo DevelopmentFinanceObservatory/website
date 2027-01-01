@@ -1,28 +1,20 @@
 /**
- * What a table card shows of its widget's cells, and in what order.
+ * What a table card shows of its widget's cells, and in what order. Display only: the download and
+ * the widget keep the cells as they came.
  *
- * A column holding one value in every row says that value once, in a
- * caption above the table ("Recipient: Zimbabwe"), unless every column but
- * the value holds one value, when they all stay. The column of variable
- * names, which the widget marks, drops the parts its names share to the
- * caption too, keeping what tells the rows apart, as the chart legend does.
- * Other columns hold names of places, donors and periods, and stay whole. The unit, when the caller gives one, heads the value column or
- * leads the caption. Each numeric column's plain numbers show one count of
- * decimals. Display only: the download and the widget keep the cells as they
- * came.
+ * A column with one value in every row moves that value to a caption ("Recipient: Zimbabwe"),
+ * unless every column but the value has one value, when they all stay. The column of variable names
+ * moves the parts its names share to the caption too. Other columns name places, donors and
+ * periods, and stay whole.
  */
 import { splitLabels } from './seriesLabels.ts';
 import type { Figure } from './statFace.ts';
 
-/** A cell's display text, its full text when the table shortened it, and the
- *  number of a figure. */
 export type TableCell = { text: string; full?: string; value?: number };
 
 export type TableCaption = {
-    /** The parts every name shares. */
     lead?: string;
-    /** The unit when the caption says it, then one "Column: value" per column
-     *  dropped for holding one value. */
+    /** The unit when the caption says it, then one "Column: value" per column moved out. */
     details: string[];
 };
 
@@ -30,10 +22,8 @@ export type TableView = {
     caption: TableCaption | null;
     columns: string[];
     rows: TableCell[][];
-    /** Whether a column sorts by number: the value column (the last), and
-     *  any other whose cells are all numbers or blank. */
+    /** The value column (the last), and any other whose cells are all numbers or blank. */
     numeric: boolean[];
-    /** Where the names column sits among `columns`, when it stays. */
     namesColumn?: number;
 };
 
@@ -45,16 +35,12 @@ const isBlank = (text: string): boolean => text === '' || text === BLANK;
 
 const LETTER_SIZES: Record<string, number> = { K: 1e3, M: 1e6, B: 1e9, T: 1e12 };
 
-// The numbers of a table saved before its cells were figures: "441.9",
-// "-0.25", "37.0 K", "23.4 M".
+// The numbers of a table saved before its cells were figures: "441.9", "-0.25", "37.0 K", "23.4 M".
 const CELL_NUMBER = /^(-?\d+(?:\.\d+)?)(?: ([KMBT]))?$/;
 
-/** The text of a table card's cell. */
 export const cellText = (cell: string | Figure): string =>
     typeof cell === 'string' ? cell : cell.text;
 
-/** The number of a table card's cell: a figure's own, or the one a saved
- *  text reads as, and null for any other text. */
 export const cellValue = (cell: string | Figure): number | null => {
     if (typeof cell !== 'string') {
         return cell.value;
@@ -71,8 +57,6 @@ export const cellValue = (cell: string | Figure): number | null => {
 
 type SplitNames = { names: Map<string, string>; dropped: string[] };
 
-// Each distinct name's short form and what was taken out of them, or null
-// when nothing was.
 const splitNames = (cells: string[]): SplitNames | null => {
     const distinct = [...new Set(cells)];
     const { names, dropped } = splitLabels(distinct);
@@ -82,21 +66,16 @@ const splitNames = (cells: string[]): SplitNames | null => {
         : null;
 };
 
-/** Where `tableView` says the card's unit: in place of the value column's
- *  header, or as the caption's first detail. */
 export type TableUnit = { text: string; place: 'header' | 'caption' };
 
 export type TableViewOptions = { unit?: TableUnit | null };
 
-// A number with no letter, its decimals, and the sign of a percentage.
 const PLAIN_NUMBER = /^-?[\d,]+(?:\.(\d+))?(%?)$/;
 
-/** The most decimals a column's plain numbers are padded to. */
 export const MAX_DECIMALS = 2;
 
-// The column's cells with every plain number padded to the most decimals any
-// of them shows, up to MAX_DECIMALS: "5" beside "4.25" reads "5.00". A number
-// with a K, M, B or T keeps its one decimal, and any other text stays.
+// "5" beside "4.25" reads "5.00". A number with a K, M, B or T keeps its one decimal, and any other
+// text stays.
 const alignDecimals = (cells: string[]): string[] => {
     const places = Math.min(
         MAX_DECIMALS,
@@ -118,12 +97,8 @@ const alignDecimals = (cells: string[]): string[] => {
     });
 };
 
-/** `columns` and `rows` with shared text moved to a caption. `namesColumn`
- *  is the column of variable names, the one whose shared text may go.
- *  `options.unit` puts the card's one unit in the value (last) column's
- *  header or first in the caption's details; the caller decides which. Every
- *  numeric column's plain numbers are padded to the same decimals, at most
- *  two. */
+/** `namesColumn` is the column of variable names, the one whose shared text may go. The caller
+ *  decides where the unit goes. */
 export const tableView = (
     columns: string[],
     rows: (string | Figure)[][],
@@ -134,8 +109,6 @@ export const tableView = (
     const text = (row: (string | Figure)[], index: number) => cellText(row[index] ?? BLANK);
     const column = (index: number) => rows.map((row) => text(row, index));
 
-    // One value in every row, and more than one row to say it in. The value
-    // column always stays.
     const single = columns.map(
         (_, index) =>
             index !== last &&
@@ -154,7 +127,6 @@ export const tableView = (
     );
     const kept = columns.flatMap((_, index) => (constant[index] ? [] : [index]));
 
-    // The names column, when it stays and its names share a part.
     const shortened =
         namesColumn !== undefined && kept.includes(namesColumn) && !numeric[namesColumn]
             ? splitNames(column(namesColumn))
@@ -197,11 +169,8 @@ export const tableView = (
     };
 };
 
-/** For each row of `order` (the displayed order, from `sortOrder`), whether
- *  its first cell repeats the one shown above it, so the card may hide it and
- *  name each run once. The first displayed row, a blank cell and a table of
- *  one column (its first column is its values) never repeat. Hidden text is
- *  for the eye only, and the caller keeps it for screen readers. */
+/** A table of one column never repeats, since its first column is its values. Hidden text is for
+ *  the eye only, and the caller keeps it for screen readers. */
 export const repeatedNames = (
     view: Pick<TableView, 'rows' | 'columns'>,
     order: number[],
@@ -213,8 +182,6 @@ export const repeatedNames = (
         return view.columns.length > 1 && text !== undefined && !isBlank(text) && text === above;
     });
 
-// A cell's sort key: its number in a numeric column, its shown text in another,
-// null when blank (blanks sort last whichever way the column runs).
 const sortKey = ({ text, value }: TableCell, numeric: boolean): number | string | null => {
     if (numeric) {
         return value ?? cellValue(text);
@@ -223,7 +190,6 @@ const sortKey = ({ text, value }: TableCell, numeric: boolean): number | string 
     return isBlank(text) ? null : text;
 };
 
-/** The row indexes of `rows` in `sort` order; rows that tie keep their order. */
 export const sortOrder = (
     rows: TableCell[][],
     numeric: boolean[],

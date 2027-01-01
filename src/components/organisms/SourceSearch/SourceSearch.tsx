@@ -14,31 +14,15 @@ import type { PublisherOption } from '@/lib/sources/search';
 type SourceSearchProps = {
     value: string;
     onChange: (value: string) => void;
-    // The publishers the list offers for the value, with their source counts.
     options: readonly PublisherOption[];
-    // The publishers picked so far, by name, in the order they were picked.
     selected: readonly string[];
-    // Picks the named publisher, or unpicks it when it is picked.
     onToggle: (name: string) => void;
-    // Unpicks every publisher.
     onClearSelected: () => void;
 };
 
-/**
- * The Sources page's search box: a field on the dark ground with a list of
- * publishers under it while the field has focus. Typing narrows the list to
- * the publishers whose name holds the text. Picking a row ticks the
- * publisher, and picking it again unticks it. The list stays open for the
- * next pick, and the field's placeholder counts the picks. A cross at the
- * field's right clears the text and the picks. Every row is reachable by
- * keyboard (arrows move, Enter picks, Escape closes the list, then clears
- * the field).
- *
- * The list renders into the document body, placed under the field, because
- * the hero clips its overflow to keep the map inside and would cut the list
- * at its bottom edge. A page scroll closes the list, since a fixed list over
- * a moving page would slide across the header.
- */
+/** The list renders into the document body, because the hero clips its overflow and would cut the
+ *  list at its bottom edge. A page scroll closes it, since a fixed list over a moving page would
+ *  slide across the header. */
 const SourceSearch = ({
     value,
     onChange,
@@ -57,11 +41,10 @@ const SourceSearch = ({
     const fieldRef = useRef<HTMLLabelElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
     const listRef = useRef<HTMLUListElement>(null);
-    // Where the list sits, under the field and as wide as it.
     const [place, setPlace] = useState<{ top: number; left: number; width: number } | null>(null);
 
-    // Keeps the current place when the field has not moved, so a measure
-    // without movement does not re-render.
+    // Keeps the current place when the field has not moved, so that a measure without movement does
+    // not re-render.
     const measure = useCallback(() => {
         const rect = fieldRef.current?.getBoundingClientRect();
 
@@ -90,8 +73,7 @@ const SourceSearch = ({
 
         const field = fieldRef.current;
 
-        // A scroll anywhere but in the list itself moves the field, so it
-        // closes the list.
+        // A scroll anywhere but in the list moves the field, so it closes the list.
         const onScroll = (event: Event) => {
             if (!(event.target instanceof Node && listRef.current?.contains(event.target))) {
                 setOpen(false);
@@ -99,8 +81,8 @@ const SourceSearch = ({
             }
         };
 
-        // The controls rise into place with a CSS reveal animation (data-reveal),
-        // and a field focused during it moves until the animation ends.
+        // The controls rise into place with a CSS reveal animation (data-reveal), and a field
+        // focused during it moves until the animation ends.
         const onAnimationEnd = (event: AnimationEvent) => {
             if (event.target instanceof Node && field && event.target.contains(field)) {
                 measure();
@@ -133,8 +115,8 @@ const SourceSearch = ({
     };
 
     const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-        // Keys pressed while an input method composes text (Enter commits
-        // it, arrows pick a candidate) are the composition's own.
+        // Keys pressed while an input method composes text (Enter commits it, arrows pick a
+        // candidate) belong to the composition.
         if (event.nativeEvent.isComposing) {
             return;
         }
@@ -155,8 +137,7 @@ const SourceSearch = ({
             return;
         }
 
-        // Enter picks only a highlighted row. A pick toggles a filter, so
-        // Enter leaves the first row alone when no row is highlighted.
+        // A pick toggles a filter, so Enter leaves the first row alone when no row is highlighted.
         if (event.key === 'Enter') {
             const option = shown && active >= 0 ? options[active] : undefined;
 
@@ -181,7 +162,6 @@ const SourceSearch = ({
         }
     };
 
-    // The list scrolls, so a row reached by the arrow keys is scrolled into it.
     useEffect(() => {
         if (!stepped.current) {
             return;
@@ -237,9 +217,9 @@ const SourceSearch = ({
                         // Keeps focus in the field, so the list stays open after.
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => {
-                            // The picks clear first. Their write pushes a history
-                            // entry, and the text's write then replaces it, so Back
-                            // restores the text together with the picks.
+                            // The picks clear first. Their write pushes a history entry, and the
+                            // text's write then replaces it, so Back restores the text together
+                            // with the picks.
                             onClearSelected();
                             onChange('');
                             setActive(-1);
@@ -259,9 +239,8 @@ const SourceSearch = ({
                         aria-multiselectable="true"
                         className={styles.list}
                         style={place}
-                        // Keeps focus in the field when a row or the list's own
-                        // scrollbar is pressed, which some browsers would focus,
-                        // so the blur does not close the list first.
+                        // Some browsers would focus a pressed row or the list's scrollbar, and the
+                        // blur would close the list first.
                         onMouseDown={(event) => event.preventDefault()}
                     >
                         {options.map((option, index) => {

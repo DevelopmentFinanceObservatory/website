@@ -8,12 +8,8 @@ import type { Rect } from './layout';
 import type { ThemeDerived } from '@/lib/studio/theme';
 
 /**
- * The arrival shockwave: cell flashes radiating from a fresh card through
- * the canvas — a wavefront travelling WAVE_STEP_MS per cell of distance, up
- * to WAVE_RADIUS cells out, with organic sampling (WAVE_SKIP of cells stay
- * dark) and a light jitter. Deliberately subtle. Shockwaves live entirely
- * on the effects canvas: no DOM nodes, no state churn — a single rAF loop
- * draws the active waves and stops when the last one dies out.
+ * The arrival shockwave: cell flashes radiating from a fresh card. It is drawn on the effects
+ * canvas by one rAF loop, with no DOM nodes and no state.
  */
 const WAVE_STEP_MS = 34;
 const WAVE_RADIUS = 22;
@@ -21,7 +17,6 @@ const WAVE_JITTER_MS = 120;
 const WAVE_SKIP = 0.5;
 const GLOW_ANIM_MS = 1000;
 
-// One flashing cell of a shockwave.
 type WaveCell = { col: number; row: number; delay: number; shade: string; peak: number };
 type Wave = { start: number | null; maxDelay: number; cells: WaveCell[] };
 
@@ -32,7 +27,6 @@ type UseShockwaveArgs = {
     origin: { x: number; y: number };
     view: BoardView;
     theme: ThemeDerived;
-    // A one-card share is a still: no arrival wave, no click ripple.
     enabled: boolean;
 };
 
@@ -48,8 +42,7 @@ export const useShockwave = ({
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const wavesRef = useRef<Wave[]>([]);
     const rafRef = useRef(0);
-    // The draw loop reads geometry through refs — it must never close over a
-    // stale origin/cell after a resize.
+    // The draw loop reads geometry through refs, so it has no stale origin or cell after a resize.
     const geometryRef = useRef({ CELL, f, origin });
 
     useEffect(() => {
@@ -58,7 +51,6 @@ export const useShockwave = ({
 
     useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
 
-    // Keep the effects canvas matched to the view (device-pixel sharp).
     useEffect(() => {
         const canvas = canvasRef.current;
 
@@ -109,7 +101,6 @@ export const useShockwave = ({
                     continue;
                 }
 
-                // Quick rise to the peak at 25%, then a long decay.
                 const progress = t / GLOW_ANIM_MS;
                 const envelope = progress < 0.25 ? progress / 0.25 : 1 - (progress - 0.25) / 0.75;
 
@@ -128,9 +119,6 @@ export const useShockwave = ({
         rafRef.current = wavesRef.current.length ? requestAnimationFrame(draw) : 0;
     };
 
-    // The shockwave: every sampled cell inside the radius (an optional rect —
-    // the card's own footprint — excluded) flashes when the wavefront reaches
-    // it; delay is pure distance from the epicentre.
     const spawnWave = (centerCol: number, centerRow: number, exclude?: Rect) => {
         if (!enabled) {
             return;
@@ -138,10 +126,8 @@ export const useShockwave = ({
 
         const cells: WaveCell[] = [];
 
-        // No lower clamp: the partial cells at the sheet's top/left edges
-        // (the pattern-alignment offset strip) flash too, so the wave runs
-        // all the way to the canvas border — the per-frame culling drops
-        // anything truly off-screen.
+        // No lower clamp: the partial cells at the sheet's top and left edges flash too, and the
+        // per-frame culling drops anything off-screen.
         for (let col = Math.floor(centerCol - WAVE_RADIUS); col <= centerCol + WAVE_RADIUS; col++) {
             for (
                 let row = Math.floor(centerRow - WAVE_RADIUS);
@@ -165,7 +151,6 @@ export const useShockwave = ({
                     row,
                     delay: dist * WAVE_STEP_MS + Math.random() * WAVE_JITTER_MS,
                     shade: theme.glow[Math.floor(Math.random() * theme.glow.length)]!,
-                    // The wave dies down with distance.
                     peak: dist > WAVE_RADIUS * 0.55 ? 0.18 : 0.4,
                 });
             }

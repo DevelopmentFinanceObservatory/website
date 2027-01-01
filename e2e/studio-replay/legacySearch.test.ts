@@ -15,7 +15,6 @@ import { versionFacts } from '../../src/lib/test/contractBodies.ts';
 import { replay, createSearchReplay, type Handler } from './legacySearchReplay.ts';
 
 const spec = 'spec_169304e0963fceebb643825ae25a745c';
-// What a stored share_ref holds of the part, which the reader passes over for a version.
 const identity = {
     identity_version: 'spec1',
     shape: {

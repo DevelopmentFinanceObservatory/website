@@ -1,10 +1,7 @@
 /**
- * The addresses the browser and shared links use, asked of the production
- * build over a stub dfo-apis: which handler answers each once next.config's
- * rewrites and src/proxy.ts have run, and what a share read sends back. The
- * conversations in studioReplay.test.ts answer `/api/studio/*` themselves, so
- * they cannot show a path that reaches the wrong handler. With
- * STUDIO_REPLAY_SHARD set, the first shard runs it.
+ * The conversations in studioReplay.test.ts answer `/api/studio/*` themselves, so they cannot show
+ * a path that reaches the wrong handler. With STUDIO_REPLAY_SHARD set, the first shard runs this
+ * file.
  */
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -32,13 +29,10 @@ const V2_CARD = 'comp_00000000000000000000000001';
 // The site caches a share's cards by id across runs of one build.
 const SHARE = randomBytes(4).toString('hex');
 const WITHDRAWN = randomBytes(4).toString('hex');
-// A legacy share whose component page shows the same drawing.
 const MOVED = randomBytes(4).toString('hex');
 const MOVED_PAGE = 'comp_00000000000000000000000002';
-// A legacy share whose component page shows a card with no drawing.
 const KEPT = randomBytes(4).toString('hex');
 const KEPT_PAGE = 'comp_00000000000000000000000005';
-// A component page its owner edits while its links are out.
 const PAGE = 'comp_00000000000000000000000003';
 const HOST = 'site.test';
 const ORIGIN = `https://${HOST}`;
@@ -48,8 +42,6 @@ const FIRST_SHARD = /^(?:1\/\d+)?$/.test(process.env.STUDIO_REPLAY_SHARD ?? '');
 
 const card = { component_id: V1_CARD, revision: 3, frame: DATASET_FRAME };
 
-// The first-party drawing omits the public card's composition, storage,
-// and selection metadata.
 const savedDrawing = () => {
     const drawing = componentRead(V1_CARD, 3, DATASET_FRAME);
     delete drawing.composition_id;
@@ -65,7 +57,6 @@ const savedDrawing = () => {
 
 const SLOT_SPEC = `spec_${'a'.repeat(32)}`;
 const SLOT_CV = `cv_${'a'.repeat(32)}`;
-/** A page slot showing `value`, live or saved by a freeze. */
 const slotItem = (id: string, value: number, live: boolean) => ({
     ...COMPONENT_BASE,
     id,
@@ -74,7 +65,6 @@ const slotItem = (id: string, value: number, live: boolean) => ({
     drawn_on: { version: SLOT_CV, ...(live ? { since: COMPONENT_BASE.created_at } : {}) },
     payload: { rows: [{ stat_var: 'sv', stat_var_label: 'Aid', time_period: '2020', value }] },
 });
-// The card MOVED_PAGE shows. Its intent gives it a drawing.
 const movedItem = {
     ...slotItem(V2_CARD, 1, false),
     kind: 'line',
@@ -84,20 +74,16 @@ const movedItem = {
         chart: lineDrawing(V2_CARD, { revision: 1, version: SLOT_CV }),
     },
 };
-// What PAGE shows, or null once its owner withdrew it.
 let pageItems: object[] | null = [];
 let pageLive = false;
 const createKeys: (string | undefined)[] = [];
 const guestTokens: (string | null)[] = [];
 
 const seen: string[] = [];
-// The first-party proof each /internal/* read carried.
 const proofs: (string | undefined)[] = [];
 const apis = createServer(
     checkedServer((req, res) => {
         const url = new URL(req.url ?? '/', 'http://apis.test');
-        // dfo-apis's no-store on every /v2 component and first-party read here, with a validator
-        // on a component.
         const cache = url.pathname.startsWith('/internal/')
             ? { 'cache-control': CACHE.noStore }
             : url.pathname.startsWith('/v2/')
@@ -305,7 +291,6 @@ const codeOf = ({ body }: Answer): unknown => JSON.parse(body).code;
 const routes = { skip: !FIRST_SHARD && 'the first shard runs it' };
 
 let site: Awaited<ReturnType<typeof startSite>>;
-// The reader whose migrated database the server runs on.
 let reader: Reader;
 
 before(async () => {
@@ -325,7 +310,6 @@ before(async () => {
         TRUSTED_PROXY_HOPS: '0',
         TURNSTILE_SECRET_KEY: TURNSTILE_KEY,
         DFO_TOKEN_ISSUER: ORIGIN,
-        // Turnstile's own check is answered by the stub.
         ...serviceSettings({ [String(SITEVERIFY)]: `${base}${SITEVERIFY.pathname}` }),
     });
 });
@@ -391,14 +375,12 @@ test(
 test('every other Studio path keeps the harness proxy', routes, async () => {
     const turn = await ask(site.url, '/api/studio/turn', { method: 'OPTIONS' });
 
-    // The proxy names the methods a harness route takes, and reads nothing.
     assert.equal(turn.status, 204);
     assert.match(turn.headers.allow ?? '', /POST/);
     assert.equal((await ask(site.url, '/api/studio/unknown')).status, 404);
 });
 
 test('a share read outside the pages keeps its caching and gets no cookie', routes, async () => {
-    // What each answers, as it does with no proxy in front of it.
     for (const [path, cacheControl] of [
         [`/embed/${SHARE}`, 'private, no-cache, no-store, max-age=0, must-revalidate'],
         [`/s/${SHARE}/data.csv?slot=1`, 'no-store'],
@@ -443,14 +425,11 @@ test(
                 const moved = await ask(site.url, path, { headers });
 
                 assert.equal(moved.status, 308, path);
-                // A path alone, so the browser stays on the host it asked.
                 assert.equal(moved.headers.location, `/${surface}/${MOVED_PAGE}`);
                 assert.equal(moved.headers['cache-control'], 'private, no-store');
                 assert.equal(moved.headers['set-cookie'], undefined);
             }
 
-            // A query can pin a drawing the page does not show, so the legacy
-            // share answers it.
             const kept = await ask(site.url, `${path}?foot=host`);
 
             assert.equal(kept.status, 200, path);
@@ -557,15 +536,12 @@ test(
             assert.match(cookie!, attribute);
         }
 
-        // The cookie names the guest, who is not registered twice.
         const again = await register(ORIGIN, 'solved', cookie!.split(';', 1)[0]);
 
         assert.equal(again.status, 204);
         assert.equal(again.headers['set-cookie'], undefined);
         assert.deepEqual(guestTokens, ['unsolved', 'solved']);
 
-        // A guest's create reaches the API with the key it was sent with, and
-        // one with no key gets the API's refusal.
         const create = (key?: string) =>
             ask(site.url, '/v2/components', {
                 method: 'POST',

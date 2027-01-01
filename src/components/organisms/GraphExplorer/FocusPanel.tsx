@@ -56,10 +56,8 @@ import type { SchemaFacets } from '@/lib/graphExplorer/wire';
 
 const DATA_COMMONS_BROWSER = 'https://datacommons.org/browser/';
 
-/** The dataset filter as the panel reads it: one chosen dataset, or none. */
 export type PanelLens = { readonly dataset: string | null; readonly label: string | null };
 
-/** The origin tag of a dataset the model holds, from the usage document that lists it. */
 const DatasetTag = ({ id, origins }: { id: string; origins: ListOrigins }) => {
     const dataset = useModel().dataset(id);
     return (
@@ -67,7 +65,6 @@ const DatasetTag = ({ id, origins }: { id: string; origins: ListOrigins }) => {
     );
 };
 
-/** A dataset by its label, linking to its view, with the tag of the origin whose usage lists it. */
 const DatasetName = ({ id, origins }: { id: string; origins: ListOrigins }) => (
     <span>
         <TermLink id={id} />
@@ -79,7 +76,6 @@ const Label = ({ children }: { children: React.ReactNode }) => (
     <p className={styles.label}>{children}</p>
 );
 
-/** The dcid in mono with a Copy control, and the code where the term has one. */
 const IdLine = ({ id, codes = [] }: { id: string; codes?: readonly string[] }) => {
     const [copied, setCopied] = useState<'done' | 'blocked' | null>(null);
 
@@ -114,14 +110,13 @@ const IdLine = ({ id, codes = [] }: { id: string; codes?: readonly string[] }) =
     );
 };
 
-/** A link to the Seed a dataset page, styled as an action. Prefetch is off for the dynamic page. */
+/** Prefetch is off for the dynamic page. */
 const SheetLink = ({ href, children }: { href: string; children: React.ReactNode }) => (
     <Link href={href} prefetch={false} className={styles.action}>
         {children}
     </Link>
 );
 
-/** A link to the term's page in the base Data Commons browser. */
 const BrowserLink = ({ id }: { id: string }) => (
     <p className={styles.line}>
         <a
@@ -135,10 +130,6 @@ const BrowserLink = ({ id }: { id: string }) => (
     </p>
 );
 
-/**
- * One bar per dataset: how many of its StatVars use the term, against its
- * total. The filtered dataset's bar stays on show past the first few.
- */
 const UsageBars = ({ id, lens }: { id: string; lens: PanelLens }) => {
     const model = useModel();
     const origins = useListOrigins(model);
@@ -192,12 +183,6 @@ const UsageBars = ({ id, lens }: { id: string; lens: PanelLens }) => {
     );
 };
 
-/**
- * One bar per dataset that uses a value list's members: how many of them,
- * against the list's size. A StatVar names the members, so the list's use is
- * read from them, as the dataset filter reads it. The filtered dataset's bar
- * stays on show past the first few.
- */
 const MemberBars = ({ id, lens }: { id: string; lens: PanelLens }) => {
     const model = useModel();
     const origins = useListOrigins(model);
@@ -248,10 +233,6 @@ const MemberBars = ({ id, lens }: { id: string; lens: PanelLens }) => {
     );
 };
 
-/**
- * `lead`, then `items` separated by commas, then `end`: the first LIST_HEAD,
- * then all of them up to the ceiling once "All N values" is pressed.
- */
 const ValueLine = <TItem,>({
     lead,
     items,
@@ -264,10 +245,8 @@ const ValueLine = <TItem,>({
     lead: React.ReactNode;
     items: readonly TItem[];
     itemKey: (item: TItem, index: number) => string;
-    /** The texts the filter box matches an item on. */
     itemTexts: (item: TItem) => readonly string[];
     renderItem: (item: TItem) => React.ReactNode;
-    /** The items' name in the toggle: "All N <noun>". */
     noun: string;
     end?: string;
 }) => {
@@ -311,11 +290,6 @@ const ValueLine = <TItem,>({
     );
 };
 
-/**
- * A node's open properties, each a line beside the named fields: links to
- * nodes the model holds, the rest as text. A line whose listing stopped at
- * its cap (openLineCut) says so beneath it.
- */
 const OpenLines = ({ id, completeness }: { id: string; completeness: Completeness }) => {
     const model = useModel();
 
@@ -348,11 +322,6 @@ const OpenLines = ({ id, completeness }: { id: string; completeness: Completenes
     ));
 };
 
-/**
- * A term the model holds: what it is, its names, its definition, its source
- * and its use. A term the base Data Commons declares links to its browser
- * page. The UN System Data Commons serves no browser page.
- */
 export const NodePanel = ({
     id,
     lens,
@@ -360,10 +329,6 @@ export const NodePanel = ({
 }: {
     id: string;
     lens: PanelLens;
-    /**
-     * How completely the model holds the term's links, for its open lines
-     * (openLineCut) and the properties its view left out (leftOutProperties).
-     */
     completeness: Completeness;
 }) => {
     const model = useModel();
@@ -462,7 +427,6 @@ const FACETS: { key: keyof SchemaFacets; label: string; text?: (code: string) =>
     { key: 'scaling_factors', label: 'Scaling factors' },
 ];
 
-/** A dataset: its description, its StatVar count, its patterns by split combination and its facet facts. */
 export const DatasetPanel = ({ view }: { view: DatasetView }) => {
     const model = useModel();
     const carried = useCarried();
@@ -509,15 +473,10 @@ export const DatasetPanel = ({ view }: { view: DatasetView }) => {
     );
 };
 
-/**
- * A term the model knows only from the usage documents or a loaded terms
- * list, whose node view did not load: what its types say it is, its name
- * (else its dcid), and every dataset that uses it, with a link to the base
- * Data Commons browser. A term whose origin reads as the UN System Data
- * Commons (`termOrigin`, as its heading's tag reads it) gets none, since the
- * base browser does not hold it and the UN System Data Commons serves no
- * browser page (its /browser/ path answers 404).
- */
+/** A term known only from the usage documents or a loaded terms list. It links to the base Data
+ *  Commons browser unless its origin reads as the UN System Data Commons (`termOrigin`), whose
+ *  terms the base browser does not hold and which serves no browser page (its /browser/ path
+ *  answers 404). */
 export const TermPanel = ({ id, lens }: { id: string; lens: PanelLens }) => {
     const model = useModel();
     const sources = useTermSources();
@@ -540,16 +499,10 @@ export const TermPanel = ({ id, lens }: { id: string; lens: PanelLens }) => {
 type FullListProps = {
     box: FocusBox;
     lens: PanelLens;
-    /** What the box's listings leave out, as boxGaps reads them. */
     gaps: readonly ListGap[];
     onClose: () => void;
 };
 
-/**
- * The entries of one box of the picture that the filter keeps, up to the
- * ceiling, with what the box may leave out and a way back to the
- * definition.
- */
 export const FullList = ({ box, lens, gaps, onClose }: FullListProps) => {
     const model = useModel();
     const [filter, setFilter] = useState('');

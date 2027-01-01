@@ -1,17 +1,12 @@
 /**
- * A reader for the markup `renderToStaticMarkup` writes, enough to find
- * elements and add attributes to them. React writes every attribute value
- * double-quoted with `<`, `>` and `"` escaped, and no comments or raw text
- * elements in this tree, so a tag is always `<name …>`, `<name …/>` or
- * `</name>`. Also the leak check every film fragment, rendered or
- * captured, must pass.
+ * React writes every attribute value double-quoted with `<`, `>` and `"` escaped, and no comments
+ * or raw text elements in this tree, so a tag is always `<name …>`, `<name …/>` or `</name>`.
  */
 
 export type Element = {
     name: string;
     classes: string[];
     attrs: Record<string, string>;
-    // Where the opening tag starts and where its `>` (or `/>`) begins.
     start: number;
     insertAt: number;
     parent: Element | null;
@@ -86,14 +81,12 @@ export const parseMarkup = (html: string): Element[] => {
     return roots;
 };
 
-/** Every element under `roots`, depth first, in document order. */
 export const walk = (roots: Element[]): Element[] =>
     roots.flatMap((element) => [element, ...walk(element.children)]);
 
 export const hasClass = (element: Element, className: string): boolean =>
     element.classes.includes(className);
 
-/** Writes `name="value"` into each element's opening tag. */
 export const addAttributes = (
     html: string,
     additions: { element: Element; name: string; value: string }[],
@@ -110,8 +103,6 @@ export const addAttributes = (
     return out;
 };
 
-/** Markup a film cannot hold: what the sanitiser exists to remove. One line
- *  per kind found; empty when the fragment is clean. */
 export const htmlLeaks = (html: string): string[] => {
     const leaks = new Set<string>();
 

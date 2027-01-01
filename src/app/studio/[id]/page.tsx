@@ -13,8 +13,7 @@ export const metadata: Metadata = {
     robots: { index: false, follow: false },
 };
 
-// A conversation's own URL — the Studio opens straight on it (a refresh, a
-// link, a fresh fork). A guest has nothing saved, so lands on the landing.
+// A guest has nothing saved, so lands on the landing.
 const StudioConversationPage = async ({ params }: { params: Promise<{ id: string }> }) => {
     const { id } = await params;
     const session = await getSession();

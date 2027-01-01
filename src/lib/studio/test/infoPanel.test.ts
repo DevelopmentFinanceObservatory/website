@@ -58,7 +58,6 @@ test('a described card lists the warnings of its version, less those its caveats
 
         const face = faceCaveatsOf(info);
 
-        // In the face's order, so an overlap is not the note a long list folds.
         assert.deepEqual(
             view.keepInMind.filter((text) => face.includes(text)),
             face,
@@ -72,7 +71,6 @@ test('a described card lists the warnings of its version, less those its caveats
     assert.equal(listed([]).length, 2);
     assert.notEqual(listed([])[0], caveat.text);
 
-    // A caveat worded as one of two warnings that share its code repeats that one alone.
     const others = [
         { code: 'members_left_out', severity: 'warn', detail: 'Kenya is left out of the share.' },
         { code: 'members_left_out', severity: 'warn', detail: 'Chad is left out of the growth.' },
@@ -159,7 +157,6 @@ test('the legacy panel words a stored unit', () => {
 test('the legacy period row reads the period fields alone', () => {
     const rowsOf = (patch: Partial<CardInfo>) => periodRowsOf(legacyPanel(cardInfo(patch)));
 
-    // A table has no axis window, so its years come from the period fields.
     assert.deepEqual(
         rowsOf({
             years: null,
@@ -170,7 +167,6 @@ test('the legacy period row reads the period fields alone', () => {
         }),
         [{ label: 'Years', value: 'Latest 5 years (2020–2024)' }],
     );
-    // A bar chart or stat card at the latest period alone.
     assert.deepEqual(
         rowsOf({
             years: { start: '2024', end: '2024' },
@@ -181,7 +177,6 @@ test('the legacy period row reads the period fields alone', () => {
         }),
         [{ label: 'Years', value: 'Latest 1 year (2024)' }],
     );
-    // A monthly fixed window is labelled by its grain.
     assert.deepEqual(
         rowsOf({
             years: null,
@@ -198,8 +193,6 @@ test('the legacy period row reads the period fields alone', () => {
 });
 
 test('both panels show the window a line chart draws when its first year holds no value', () => {
-    // The description's drawn span starts at the first value, 2010; the window starts a
-    // year before it.
     const info = cardInfo({
         years: { start: '2010', end: '2024' },
         periodStart: '2009',
@@ -222,8 +215,6 @@ test('both panels show the window a line chart draws when its first year holds n
 });
 
 test('a reloaded described card without period fields shows one span in Download Data and the panel', () => {
-    // Saved before the platform stated period fields: its fact summary window (2012–2024)
-    // and its description's drawn span (2010–2024) differ.
     const info = cardInfo({
         years: { start: '2012', end: '2024' },
         description: structuredClone(revision.input),
@@ -233,8 +224,6 @@ test('a reloaded described card without period fields shows one span in Download
     assert.deepEqual(periodRowsOf(panelViewOf(info, { retrievedOn: '2026-10-12' })), [
         cardPeriodRow(info),
     ]);
-    // A card whose description the reader refuses shows its saved window, as the legacy
-    // panel does.
     const refused = cardInfo({ description: { ...structuredClone(revision.input), caveats: 'x' } });
 
     assert.deepEqual(cardPeriodRow(refused), { label: 'Years', value: '2021–2025' });

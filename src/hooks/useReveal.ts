@@ -4,9 +4,6 @@ import { useEffect, useRef } from 'react';
 
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 
-// `deps`: optional extra values that force a full effect restart. Newly mounted
-// reveal elements are picked up automatically via MutationObserver, so most
-// callers don't need it.
 export function useReveal<T extends HTMLElement>(margin = 12, deps: unknown[] = []) {
     const ref = useRef<T>(null);
     const reducedMotion = usePrefersReducedMotion();
@@ -18,9 +15,6 @@ export function useReveal<T extends HTMLElement>(margin = 12, deps: unknown[] = 
             return;
         }
 
-        // Under reduced motion the CSS shows everything at once; nothing to observe.
-        // Elements parked before the preference changed are released so no stale
-        // flag outlives the observers.
         if (reducedMotion) {
             el.querySelectorAll('[data-reveal-parked]').forEach((target) =>
                 target.removeAttribute('data-reveal-parked'),
@@ -30,8 +24,6 @@ export function useReveal<T extends HTMLElement>(margin = 12, deps: unknown[] = 
             return;
         }
 
-        // Groups ([data-reveal-group]) are observed as a single element: their inner
-        // [data-reveal] children ride on the group's parking, with no observer of their own.
         const collect = () =>
             [
                 ...(el.matches('[data-reveal], [data-reveal-group]') ? [el] : []),
@@ -42,19 +34,12 @@ export function useReveal<T extends HTMLElement>(margin = 12, deps: unknown[] = 
                     target.closest('[data-reveal-group]') === null,
             );
 
-        // The entrance itself is a CSS animation that plays as soon as an element
-        // is styled (styles/_reveal.scss); this hook only parks elements so they
-        // replay on scroll. An element is parked (hidden, animation none) once it
-        // has left the viewport entirely, and unparked when it enters the middle
-        // band: two observers, with hysteresis between them. A single band
-        // would loop: the parked pose moves the element rem(16) down, so an element
-        // on the band's edge would park and unpark forever.
-        // The bands are rootMargins, which elements resting exactly on a viewport
-        // edge cannot fool the way ratio thresholds can. The flag is an attribute, not a
-        // class: React rewrites className wholesale on re-render (e.g. Button's
-        // .swapping toggle), which would wipe an observer-added class. An element
-        // off screen when first observed played its entrance unseen and is parked
-        // by the leave observer's first report; one on screen keeps its entrance.
+        // The entrance is a CSS animation that plays once an element is styled, and this hook parks
+        // elements so they replay on scroll. They park on leaving the viewport and unpark in the
+        // middle band. A single band would loop, because the parked pose moves the element across
+        // the band's edge.
+        // The bands are rootMargins, since an element resting exactly on a viewport edge fools
+        // ratio thresholds. The flag is an attribute because React rewrites className on re-render.
         const enter = new IntersectionObserver(
             (entries) => {
                 entries.forEach((entry) => {
@@ -90,8 +75,6 @@ export function useReveal<T extends HTMLElement>(margin = 12, deps: unknown[] = 
 
         scan();
 
-        // Content swapped in later (view switches, remounts) must be observed
-        // too — the initial scan can't see nodes that don't exist yet.
         const mutations = new MutationObserver(scan);
 
         mutations.observe(el, { childList: true, subtree: true });

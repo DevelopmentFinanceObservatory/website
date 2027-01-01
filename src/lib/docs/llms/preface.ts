@@ -1,10 +1,4 @@
-/**
- * The words at the top of /llms.txt: what the Development Finance Observatory
- * is and is not, and which docs page answers which task. Edit this file to
- * change them; the page index below them is built from the docs corpus.
- *
- * Links are site paths and resolve against the site origin.
- */
+/** The hand-written top of /llms.txt. Links are site paths and resolve against the site origin. */
 
 export const LLMS_TITLE = 'Development Finance Observatory docs';
 

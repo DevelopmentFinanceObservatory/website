@@ -1,8 +1,6 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// The house textarea's face (TextCardModal's .textarea), on an editable
-// block that can hold links.
 .editor {
     @include font-size(14px, 1.2);
 
@@ -39,8 +37,6 @@
     }
 }
 
-// The Link control over a selection (the Button atom), and the URL panel it
-// turns into, dark and mono, lifted off the words over the dialog.
 .linkControl,
 .linkPanel {
     z-index: $z-header + 11;

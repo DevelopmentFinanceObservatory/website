@@ -1,7 +1,3 @@
-/**
- * `googleImpersonation.ts` through `createApisFetch`: a laptop that may act as
- * a service account proves the site to dfo-apis as Cloud Run does.
- */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -22,7 +18,6 @@ const DEVELOPER = {
     refresh_token: 'refresh-token',
 };
 
-// A laptop whose gcloud keeps `credentials`, and what it sends to Google and to dfo-apis.
 const laptop = async (
     t: TestContext,
     credentials: unknown,

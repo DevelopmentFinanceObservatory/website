@@ -5,11 +5,6 @@ import styles from './SourcesError.module.scss';
 import Button from '@/components/atoms/Button/Button';
 import PageHero from '@/components/molecules/PageHero/PageHero';
 
-/**
- * Shown in place of the Sources pages when the graph could not be read.
- * `retry` re-fetches the segment on the server and re-renders it, so the
- * page comes back once the API does.
- */
 const SourcesError = ({ retry }: { retry: () => void }) => (
     <main>
         <PageHero tone="light" boxMinHeight={260}>

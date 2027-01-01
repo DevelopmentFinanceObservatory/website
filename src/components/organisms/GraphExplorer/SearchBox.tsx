@@ -23,11 +23,6 @@ import {
 } from '@/lib/graphExplorer/search';
 import type { GraphSearchHit, SchemaTerm } from '@/lib/graphExplorer/wire';
 
-/**
- * What a hit is, in a few words: its kind, the list a value sits in, the
- * types of a value no list holds, or the Data Commons outside the model
- * that holds it.
- */
 const describe = (model: Model, hit: SearchHit): string => {
     if (!hit.inModel) {
         return `${KIND_WORDS[hit.kind]} ${declarerPlace(hit.declaredBy)}, outside the DFO model`;
@@ -40,25 +35,16 @@ const describe = (model: Model, hit: SearchHit): string => {
 };
 
 type SearchBoxProps = {
-    /** Null while the model loads or after it failed, when the box is disabled. */
     model: Model | null;
-    /** Whether the model is loading or failed to load, for the disabled box's placeholder. */
     modelStatus: 'loading' | 'ready' | 'failed';
-    /** The terms lists whose switches are on and that have loaded. */
     outside?: readonly SchemaTerm[];
-    /** The origin switches, which the graph search follows. */
     switches: Readonly<Record<OriginSwitch, boolean>>;
 };
 
-/** A row of the results: one of the model's hits, or a node only the graph search found. */
 type Option =
     | { readonly from: 'model'; readonly hit: SearchHit }
     | { readonly from: 'graph'; readonly hit: GraphSearchHit };
 
-/**
- * The note under the results, or null when none is needed: what the model's
- * results leave out, then where the graph search stands.
- */
 const resultNote = (
     total: number,
     shown: number,
@@ -87,13 +73,9 @@ const resultNote = (
     return lines.length > 0 ? lines.join(' ') : null;
 };
 
-/**
- * The top bar's search: the model's results as the reader types, DFO terms
- * first, then, once typing pauses, the nodes the graph search finds that the
- * model's results do not list. Every row is reachable by keyboard (arrows
- * move, Enter opens, Escape closes, then clears). Choosing a dataset opens
- * `?dataset=`, anything else `?node=`.
- */
+/** The top bar's search: the model's results as the reader types, DFO terms first, then, once
+ *  typing pauses, the nodes the graph search finds that the model's results do not list. Choosing a
+ *  dataset opens `?dataset=`, anything else `?node=`. */
 const SearchBox = ({ model, modelStatus, outside, switches }: SearchBoxProps) => {
     const navigation = useOptionalExplore();
     const carried = useCarried();
@@ -200,7 +182,6 @@ const SearchBox = ({ model, modelStatus, outside, switches }: SearchBoxProps) =>
         );
     };
 
-    // The results box scrolls, so a result reached by the arrow keys is scrolled into it.
     useEffect(() => {
         if (!stepped.current) return;
         stepped.current = false;

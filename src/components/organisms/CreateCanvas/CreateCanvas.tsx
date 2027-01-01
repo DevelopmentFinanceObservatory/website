@@ -15,8 +15,8 @@ import { useGridCell } from '@/hooks/useGridCell';
 import { revealIndex, useReveal } from '@/hooks/useReveal';
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 
-// The showcase renders real Studio cards (Chart.js and all) — loaded after
-// the page, browser-only, so the homepage's own bundle stays light.
+// The showcase renders real Studio cards with Chart.js, so it loads after the page to keep the
+// homepage's bundle light.
 const ShowcaseCards = dynamic(() => import('./ShowcaseCards'), { ssr: false });
 
 type GridFill = {
@@ -62,10 +62,7 @@ const CreateCanvas = () => {
     const sectionRef = useReveal<HTMLElement>();
     const [fills, setFills] = useState<GridFill[]>([]);
     const reducedMotion = usePrefersReducedMotion();
-    // The whiteboard's fluid cell, at the section's scale (see grid.ts).
     const cell = useGridCell() * SCALE;
-    // The box, measured: below desktop it is as wide as the page allows, so
-    // the sheet (cells, the copy's slot, where cards may land) follows it.
     const boxRef = useRef<HTMLDivElement>(null);
     const [size, setSize] = useState({ width: 0, height: 0 });
 
@@ -81,8 +78,8 @@ const CreateCanvas = () => {
                 prev.width === width && prev.height === height ? prev : { width, height },
             );
 
-        // Once now (the observer's first call can wait a frame — or longer
-        // in a background tab), then on every change of size.
+        // Measured at once too, since the observer's first call can wait a frame, or longer in a
+        // background tab.
         measure(box.clientWidth, box.clientHeight);
 
         const observer = new ResizeObserver(([entry]) => {
@@ -194,8 +191,6 @@ const CreateCanvas = () => {
                         ))}
                     </div>
                 </div>
-                {/* The copy holds a slot of its own on the grid, so the cards
-                    are laid out around it like around any other widget. */}
                 <div
                     className={styles.content}
                     data-reveal-group="trigger"

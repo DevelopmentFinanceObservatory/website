@@ -1,11 +1,7 @@
 /**
- * The search page's permalink: `?q=` is the query text; when the user has
- * edited one or more parts (a slot, the dates, an added criterion, a picked
- * candidate), every part's latest edit travels along as `?s=`, deflated and
- * base64url'd, so a refresh (or a pasted link) replays the same edits instead
- * of falling back to the raw text.
- *
- * The site's dedicated route restores the decoded state.
+ * The search page's permalink: `?q=` is the query text. Once the user has edited a part, every
+ * part's latest edit goes along as `?s=`, deflated and base64url'd, so a refresh or a pasted link
+ * replays the edits.
  */
 
 import { asRecord } from '../asRecord.ts';
@@ -51,20 +47,12 @@ const decodeState = async (text: string): Promise<unknown> => {
     }
 };
 
-// ---------------------------------------------------------------------------
-// `?s=` payload: the raw query plus every part's latest edit.
-// ---------------------------------------------------------------------------
-
-/** One part's latest edit. An identity entry's identity and a parsed entry's
- *  part carry every input the restore needs. */
 export interface PermalinkEdit {
     part: number;
     variableText: string | null;
     entry: DatasetIdentityEntry | DatasetParsedEntry;
 }
 
-/** `?s=` payload: the raw query plus every part's latest edit, in part
- *  order. */
 export interface PermalinkState {
     query: string;
     edits: PermalinkEdit[];
@@ -73,11 +61,11 @@ export interface PermalinkState {
 const isReplayableEditEntryKind = (kind: unknown): kind is PermalinkEdit['entry']['entry_kind'] =>
     kind === 'identity' || kind === 'parsed';
 
-/** An identity entry as the restore takes it: the edit's identity, groups,
- *  operations and assumptions. Older links also carry the base the edit was
- *  made from and the StatVars it served, which Search refuses. The entry's
- *  `assumptions` survive as stored, [] included, when Search would take them,
- *  and a list it would refuse is dropped. */
+/**
+ * Older links also have the base the edit was made from and the StatVars it served, which Search
+ * refuses. The entry's `assumptions` survive as stored, [] included, when Search would take them,
+ * and a list it would refuse is dropped.
+ */
 const replayableEntry = (entry: PermalinkEdit['entry']): PermalinkEdit['entry'] => {
     if (entry.entry_kind !== 'identity') return entry;
 
@@ -93,7 +81,7 @@ const replayableEntry = (entry: PermalinkEdit['entry']): PermalinkEdit['entry'] 
     };
 };
 
-/** Reads the whole edited link. Any unusable edit invalidates the restore. */
+/** Any unusable edit invalidates the whole restore. */
 export const decodeRestorablePermalink = async (text: string): Promise<PermalinkState | null> => {
     const state = asRecord(await decodeState(text));
 

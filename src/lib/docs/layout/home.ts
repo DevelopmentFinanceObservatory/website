@@ -5,19 +5,8 @@ import { docsHref } from '../href.ts';
 import { corpusHref } from '../source/href.ts';
 import type { DocsHomeBlock } from '../source/source.ts';
 
-/**
- * The docs home, organised by what a reader came to do: jobs for people, one
- * group for machines, and the pages that set up the MCP server. The heading,
- * the jobs, the Connect panel's text and every page list come from the `home`
- * block in the corpus home's front matter (DocsHomeBlock); the machine
- * entries stay here, since their addresses are site routes. Each link takes
- * its title and note from its page, so a renamed page shows its new title and
- * a missing page drops out of the home (resolveDocsHome) with a
- * `docs_home_pages_missing` warning.
- */
+/** The text and page lists come from the `home` block in the corpus home's front matter. */
 
-/** An entry for machines: the address a client calls, and either the corpus
- *  page that documents it (`path`) or the site URL that serves it (`href`). */
 export type DocsHomeMachine = { title: string; address: string } & (
     { path: string } | { href: string; note: string }
 );
@@ -52,12 +41,9 @@ export type DocsHome = {
     jobs: { name: string; title: string; lede: string; links: DocsHomeLink[] }[];
     machines: (DocsHomeLink & { address: string })[];
     connect: { title: string; text: string; links: DocsHomeLink[] };
-    /** The home's paths the corpus holds no page for, in the home's order. */
     missing: string[];
 };
 
-/** What resolveDocsHome reads of a corpus (DocsCorpus has it): each page's
- *  title and description, and the corpus home's `home` block, by slugs. */
 export type DocsHomeSource = {
     source: {
         getPage: (slugs: string[]) =>
@@ -72,9 +58,8 @@ export type DocsHomeSource = {
     };
 };
 
-/** The home's links in `corpus`, each titled and described by its page. A
- *  path the corpus lacks drops out and is listed in `missing`. Null when the
- *  corpus home has no `home` block. */
+/** A path the corpus lacks is listed in `missing`. Null when the corpus home has no `home`
+ *  block. */
 export const resolveDocsHome = (corpus: DocsHomeSource): DocsHome | null => {
     const block = corpus.source.getPage([])?.data.frontmatter.home;
 
@@ -118,12 +103,9 @@ export const resolveDocsHome = (corpus: DocsHomeSource): DocsHome | null => {
     return { heading: block.heading, jobs, machines, connect, missing: [...missing] };
 };
 
-// The corpus versions whose missing home pages are logged: the home renders
-// per request, and each version logs once.
+// The home renders per request, so each version's missing pages are logged once.
 const loggedVersions = new Set<string>();
 
-/** Logs one `docs_home_pages_missing` line for `version` when `missing` is
- *  not empty, the first time only. */
 export const logDocsHomeMissing = (version: string, missing: string[]): void => {
     if (missing.length === 0 || loggedVersions.has(version)) {
         return;
@@ -140,7 +122,6 @@ export const logDocsHomeMissing = (version: string, missing: string[]): void => 
     );
 };
 
-/** One run of the home's lede: plain text, or the text of a link. */
 export type DocsLedePart = { text: string; href?: string };
 
 const textOf = (node: RootContent | PhrasingContent): string => {
@@ -151,18 +132,10 @@ const textOf = (node: RootContent | PhrasingContent): string => {
     return 'children' in node ? node.children.map(textOf).join('') : '';
 };
 
-// A full stop, question or exclamation mark followed by a space and a capital
-// letter ends a sentence. An abbreviation before a capital ("the U.S.
-// Treasury") also ends one, and an end just before a link or emphasis is
-// not counted; the corpus home's opening has neither.
+// An abbreviation before a capital ("the U.S. Treasury") also ends a sentence.
 const SENTENCE_END = /[.!?](?=\s+[A-Z])/g;
 
-/**
- * The opening of the corpus home's first paragraph, cut after `sentences`
- * sentences, as text and links. `file` is the page's corpus path, against
- * which relative links resolve (corpusHref). Formatting inside the paragraph
- * reads as plain text. A page with no paragraph gives an empty lede.
- */
+/** `file` is the page's corpus path, against which relative links resolve. */
 export const docsHomeLede = (file: string, markdown: string, sentences = 2): DocsLedePart[] => {
     const first = remark()
         .parse(markdown)

@@ -79,7 +79,6 @@ test('publishRefusalText shows the route detail for any other refusal', () => {
     for (const problem of [
         refusal('request_invalid', { pointer: '/title' }),
         refusal('transient_unavailable', { retryable: true }),
-        // A live refusal missing its figures reads as an unknown one.
         refusal('live_too_many_cards'),
         null,
     ]) {

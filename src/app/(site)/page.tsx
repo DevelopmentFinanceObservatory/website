@@ -4,9 +4,7 @@ import DownloadDataset from '@/components/organisms/DownloadDataset/DownloadData
 import Hero from '@/components/organisms/Hero/Hero';
 import { loadSearchCatalogue } from '@/lib/search/catalogueLoader';
 
-// Static between reads, rebuilt at most every five minutes. A build the API
-// cannot answer renders without counts (loadSearchCatalogue returns null), and
-// the next revalidation fills them in.
+// A build the API cannot answer renders without counts, and the next revalidation fills them in.
 export const revalidate = 300;
 
 const Home = async () => {
@@ -28,9 +26,7 @@ const Home = async () => {
             <CreateCanvas />
             <DownloadDataset catalogue={catalogue} />
             <BuildTools />
-            {/* "Get inspired by what others are building" is out until there
-                is real work to show: the component stays in
-                components/organisms/BuiltWith, ready to mount again. */}
+            {/* BuiltWith is left out until there is real work to show. */}
         </main>
     );
 };

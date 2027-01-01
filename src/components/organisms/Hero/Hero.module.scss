@@ -8,15 +8,11 @@
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-
-    // The only in-flow child is the signature — this parks it at the
-    // bottom corner, where its sticky offset takes over.
     justify-content: flex-end;
     height: 100svh;
 
-    // `clip`, not `hidden`: hidden would make the hero its own scroll
-    // container and the signature would stick to the hero's box instead
-    // of the viewport.
+    // `clip`, since `hidden` would make the hero a scroll container and the signature would stick
+    // to the hero's box instead of the viewport.
     overflow: clip;
     background-color: var(--color-bg);
 
@@ -29,12 +25,9 @@
     pointer-events: none;
 }
 
-// Hero-only entrances: the same parse-time animations and parking as
-// everywhere (styles/_reveal.scss), so replays and the stagger indices stay
-// systemic, with bespoke motion. These rules come later in the cascade than
-// _reveal, so they override the stock rise at equal specificity. Each
-// `.hero[data-reveal-parked]` rule is the pose a replay starts from; the
-// keyframes below run from that pose to the element's own styles.
+// Hero-only entrances over the parking of `styles/_reveal.scss`. These rules come later in the
+// cascade, so they override the stock rise at equal specificity. Each `.hero[data-reveal-parked]`
+// rule is the pose a replay starts from.
 
 @keyframes hero-fade {
     from {
@@ -74,8 +67,6 @@
     }
 }
 
-// The map settles from closer in — a satellite pulling back — instead of
-// rising. No translate at all; just the slow zoom-out and the fade.
 .decor[data-reveal] {
     transform-origin: 50% 35%;
     animation:
@@ -93,11 +84,9 @@
 .map {
     position: absolute;
 
-    // Glued to the hero's top edge, the window's full width: the drawing is
-    // the hero's ground and has to reach both edges, or it reads as a map
-    // someone cut off. The viewBox runs to 826 (South America's tip
-    // included), so on ordinary viewport heights the whole drawing fits;
-    // only a short window crops the bottom.
+    // The drawing is the hero's ground and has to reach both edges, or it reads as a map someone
+    // cut off. The viewBox runs to 826, South America's tip included, so only a short window crops
+    // the bottom.
     top: rem(-50);
     left: 0;
     width: 100%;
@@ -105,27 +94,18 @@
     color: var(--color-beige);
 }
 
-// The hero enters like the live site: the map first, then the boxes in
-// strict 1-2-3 order — the wrapper panel, then the canvas squares (they ARE
-// the middle box: .inner has no ground of its own, so hero-net's
-// INTRO_HOLD_MS sits between the wrapper's beat and $hero-core-delay), then
-// the text box, with the words riding that third panel's scale.
-// The map takes the stage alone first — everything else waits this long
-// before its own beat starts.
+// The order is the map, the wrapper panel, the canvas squares and the text box. `.inner` has no
+// ground, so the squares are the middle box, and the `INTRO_HOLD_MS` of `hero-net.ts` must sit
+// between the wrapper's beat and `$hero-core-delay`.
 $hero-wait: 0.3s;
 $hero-core-delay: $hero-wait + 0.55s;
 
-// The text rides the core's own entrance (the reference site starts the
-// words 0.65s into the core's scale), tighter than the stock stagger
-// (indices start at 5 — the formula rebases them).
+// Tighter than the stock stagger. Indices start at 5, and the formula rebases them.
 $hero-text-delay: $hero-core-delay + 0.45s;
 $hero-text-stagger: 0.09s;
 
-// The three panels telescope out of the bottom-left corner, mirroring the
-// live developmentfinance.org hero: scale 0 → 1 with the origin pinned to
-// that corner, 1.5s on the custom ease, each starting 0.15s behind the one
-// before (the nested scales compound — that IS the look). No fades: the
-// panels are solid the whole way.
+// The three panels grow out of the bottom-left corner, each starting 0.15s behind the one before.
+// The nested scales compound, which is the intended look, and the panels are solid the whole way.
 .wrapper[data-reveal] {
     transform-origin: 0 100%;
     animation: hero-telescope 1.1s $ease-custom calc(#{$hero-wait} + 0.05s) backwards;
@@ -161,16 +141,11 @@ $hero-text-stagger: 0.09s;
     align-items: flex-end;
     justify-content: flex-start;
 
-    // The telescope is smaller than the design's first pass: it sat over the
-    // middle of the map, leaving only the empty north on screen. Trimmed on
-    // both axes so the band the site is about stays visible past it (QA-32).
-    // Each layer peeks out by the same amount on both open sides: this one by
-    // 34 past .inner, .inner by 36 past .core. Change a height and the width
-    // follows, or the telescope reads lopsided.
-    // Absolutely positioned, so the percentage inside band-offset() reads
-    // the hero's own width. The layers below cannot use it — their
-    // percentages would read their parent — so each takes the offset from
-    // the parent that already carries it.
+    // Each layer extends past the next by the same amount on both open sides: this one by 34 past
+    // `.inner`, `.inner` by 36 past `.core`. A changed height needs the same change to the width, or
+    // the panels look lopsided. Absolutely positioned, so the percentage inside `band-offset()`
+    // reads the hero's width. In the layers below it would read their parent's, so each takes the
+    // offset from the parent that already has it.
     width: calc(#{rem(780)} + #{band-offset()});
     height: rem(430);
     background-color: var(--color-hero-wrapper);
@@ -197,7 +172,6 @@ $hero-text-stagger: 0.09s;
     pointer-events: none;
 }
 
-// The third panel of the telescope (see the block above the wrapper).
 .core[data-reveal] {
     transform-origin: 0 100%;
     animation: hero-telescope 1.1s $ease-custom $hero-core-delay backwards;
@@ -221,9 +195,9 @@ $hero-text-stagger: 0.09s;
     width: calc(100% - #{rem(36)});
     height: rem(360);
 
-    // 100% is .inner, which is rem(746) plus the band offset, so this is
-    // that offset plus the design's own rem(10) — the text keeps the band's
-    // baseline while the box runs to the screen's edge.
+    // 100% is `.inner`, which is `rem(746)` plus the band offset, so this is that offset plus the
+    // design's `rem(10)`. The text keeps the band's baseline while the box runs to the screen's
+    // edge.
     padding: 0 rem(15) rem(10) calc(100% - #{rem(736)});
     background-color: var(--color-hero-core);
 }
@@ -242,23 +216,17 @@ $hero-text-stagger: 0.09s;
     display: block;
 }
 
-// The phone's three-line split hides until its breakpoint. Both splits stay
-// rendered and the idle one is taken out of flow and made invisible: a
-// display toggle would restart its entrance animation, replaying the tagline
-// whenever a resize or rotation crosses the breakpoint.
+// Both splits stay rendered, and the idle one is taken out of flow and made invisible: a display
+// toggle would restart its entrance animation, replaying the tagline whenever a resize or rotation
+// crosses the breakpoint.
 .linePhone {
     position: absolute;
     visibility: hidden;
 }
 
-// Header & body enter from behind a mask instead of the stock fade-rise:
-// each element starts a full height below its own box with a matching clip,
-// and both retreat on the same clock, so in screen space the mask line
-// (the element's final bottom edge) holds still while the words slide up
-// from under it. No opacity, no scale. The negative outsets keep ascenders
-// and descenders of the tight line-height out of the final clip.
-// The closing beat: the text rides its indices, on a clock that starts
-// after the core. The Get Started cue keeps the stock fade-rise on this clock.
+// Each element starts a full height below its box with a matching clip, and both retreat on the
+// same clock, so the mask line stays still. The negative outsets keep ascenders and descenders of
+// the tight line-height out of the final clip.
 $hero-text-at: calc(#{$hero-text-delay} + (var(--i, 5) - 5) * #{$hero-text-stagger});
 
 .line[data-reveal],
@@ -289,21 +257,16 @@ $hero-text-at: calc(#{$hero-text-delay} + (var(--i, 5) - 5) * #{$hero-text-stagg
     gap: rem(24);
 }
 
-// The intro paragraph and, right beneath it, the platform credit. Google
-// asked for it here: under the scroll cue it read as "get started with
-// Data Commons".
+// The platform credit sits beneath the intro paragraph at Google's request: under the scroll cue it
+// read as "get started with Data Commons".
 .intro {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     max-width: rem(413);
-
-    // Sits a touch above the row's baseline (the Get Started link keeps it).
     margin: 0 rem(60) rem(17) auto;
 }
 
-// The platform credit ("Built on Data Commons by Google"): a quiet mono
-// line — present above the fold, never competing with the tagline.
 .credit {
     @include font-size(11px, 1.2);
 
@@ -320,8 +283,8 @@ $hero-text-at: calc(#{$hero-text-delay} + (var(--i, 5) - 5) * #{$hero-text-stagg
     }
 }
 
-// Hover dims the CHILDREN, not the link — the link is a [data-reveal] element
-// whose own opacity belongs to its entrance.
+// Hover dims the children, since the link is a [data-reveal] element whose opacity belongs to its
+// entrance.
 .scroll {
     display: inline-flex;
     gap: rem(11);
@@ -351,10 +314,8 @@ $hero-text-at: calc(#{$hero-text-delay} + (var(--i, 5) - 5) * #{$hero-text-stagg
     height: rem(16);
 }
 
-// The arrow swaps on hover exactly like a Button's: the mover flies out
-// the bottom while the copy from above rides into its place; the one-shot
-// class comes off on a pixel-identical frame, so the reset is invisible.
-// Timings mirror Button.tsx's ARROW_MS via Hero.tsx's ARROW_SWAP_MS.
+// The one-shot class comes off on a pixel-identical frame, so the reset is invisible. Timings
+// mirror `ARROW_MS` in `Button.tsx` through `ARROW_SWAP_MS` in `Hero.tsx`.
 .arrow {
     @include flex(row, center, center);
 
@@ -397,9 +358,8 @@ $hero-text-at: calc(#{$hero-text-delay} + (var(--i, 5) - 5) * #{$hero-text-stagg
     letter-spacing: -0.01em;
 }
 
-// Sticks rem(48) above the screen's bottom edge (clear of the feedback
-// badge) while the hero is on screen, then rides up with the hero's own
-// bottom edge — never under the next section.
+// Sticks `rem(48)` above the screen's bottom edge, clear of the feedback badge, while the hero is
+// on screen.
 .signature {
     position: sticky;
     bottom: rem(48);
@@ -410,7 +370,6 @@ $hero-text-at: calc(#{$hero-text-delay} + (var(--i, 5) - 5) * #{$hero-text-stagg
     color: var(--color-charcoal);
 }
 
-// The signature rises in from below its resting spot.
 $hero-signature-at: calc(#{$hero-wait} + var(--i, 0) * $reveal-stagger);
 
 .signature[data-reveal] {
@@ -431,8 +390,7 @@ $hero-signature-at: calc(#{$hero-wait} + var(--i, 0) * $reveal-stagger);
         animation: none;
     }
 
-    // The bespoke entrances bow out with the rest of the reveal system;
-    // declared after every entrance rule so it wins at equal specificity.
+    // Declared after every entrance rule, so that it wins at equal specificity.
     .decor[data-reveal],
     .wrapper[data-reveal],
     .wrapper[data-reveal] .inner,
@@ -471,7 +429,6 @@ $hero-signature-at: calc(#{$hero-wait} + var(--i, 0) * $reveal-stagger);
         padding-inline: var(--page-gutter);
     }
 
-    // Description drops under the heading; the signature logo gets its own room.
     .bottom {
         flex-direction: column-reverse;
         gap: rem(24);
@@ -484,14 +441,12 @@ $hero-signature-at: calc(#{$hero-wait} + var(--i, 0) * $reveal-stagger);
 }
 
 @include breakpoint(tablet) {
-    // Logo (132) gets the same gap to the wrapper and to the screen edge.
     .wrapper {
         width: calc(100% - #{rem(132)} - var(--page-gutter) * 2);
         height: auto;
         min-height: rem(650);
     }
 
-    // Tall canvas strip above the core so the drifting squares get room to play.
     .inner {
         height: auto;
         min-height: rem(610);
@@ -507,7 +462,6 @@ $hero-signature-at: calc(#{$hero-wait} + var(--i, 0) * $reveal-stagger);
         margin-bottom: rem(32);
     }
 
-    // Sits on the global page baseline.
     .signature {
         margin-right: var(--page-gutter);
     }
@@ -540,8 +494,6 @@ $hero-signature-at: calc(#{$hero-wait} + var(--i, 0) * $reveal-stagger);
         margin-bottom: rem(28);
     }
 
-    // Swap to the split that reads right at this width ("Development" /
-    // "Finance Data" / "Simplified."): same spans, same reveal.
     .lineWide {
         position: absolute;
         visibility: hidden;
@@ -556,7 +508,6 @@ $hero-signature-at: calc(#{$hero-wait} + var(--i, 0) * $reveal-stagger);
         @include font-size(18, 1.35);
     }
 
-    // Above the feedback badge (rem(30) on the bottom edge), not under it.
     .signature {
         bottom: rem(46);
         width: rem(100);

@@ -1,10 +1,3 @@
-/**
- * Account deletion through the site's own startup hook (src/instrumentation.ts)
- * and Better Auth settings (src/lib/auth/auth.ts), and by plain SQL, as the runtime role on a
- * migrated database, against a stubbed dfo-apis: when a deletion asks it to
- * delete the account's components, and what an unconfirmed deletion leaves in
- * place.
- */
 import '../../src/lib/test/serverModules.ts';
 
 import path from 'node:path';
@@ -80,8 +73,6 @@ test('account deletion and the components in dfo-apis', async (t) => {
     const db = drizzle(database.runtimePool());
     const admin = database.adminPool();
 
-    // What dfo-apis answers a component deletion and a share take-down, and
-    // every call it was sent.
     let components = () => Response.json({ withdrawn: 1, cancelled: 0 });
     let share = () => new Response(null, { status: 204 });
     let calls: string[] = [];
@@ -101,7 +92,6 @@ test('account deletion and the components in dfo-apis', async (t) => {
     const records = async () =>
         (await admin.query('select id, first_served_at::text as at from component_accounts_served'))
             .rows;
-    // An account signed in a moment ago, with one share.
     const account = async (id: string) => {
         await db.insert(user).values({ id, name: id, email: `${id}@one.test` });
         await db.insert(session).values({
@@ -187,7 +177,6 @@ test('account deletion and the components in dfo-apis', async (t) => {
             await admin.query('alter table hidden rename to component_accounts_served');
         }
 
-        // dfo-apis knows a visitor by the token this server signs.
         delete process.env.DFO_TOKEN_SIGNING_KEY;
         await assert.rejects(register(), /DFO_TOKEN_SIGNING_KEY/);
         assert.deepEqual(await records(), []);
@@ -294,7 +283,6 @@ test('account deletion and the components in dfo-apis', async (t) => {
                 });
             }
 
-            // A failed query names no account in the log.
             await admin.query('alter table guest_move rename to hidden');
 
             try {
@@ -335,7 +323,6 @@ test('account deletion and the components in dfo-apis', async (t) => {
 
             await account('older001');
             assert.equal((await remove('older001', older)).status, 500);
-            // Better Auth deletes these before the user row, each on its own.
             assert.deepEqual(await kept('older001'), {
                 accounts: 1,
                 shares: 1,

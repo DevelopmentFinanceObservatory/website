@@ -1,24 +1,11 @@
 /**
- * The search page's links on the `/v2` version path:
- *
- * - `/data?share=<id>` opens a search share (`GET /api/share/<id>`). A
- *   snapshot part opens the version it stored (route 10), a live part the
- *   latest version of its dataset (route 8).
- * - `/data?spec=<id>&v=<cv>` opens one version (route 10), and
- *   `/data?spec=<id>[&spec=<id>...]` the latest version of each dataset
- *   (route 8). This is also the permalink of an edited answer.
- *
- * An edited search's permalink from the v1 page (`/data?s=<state>`) is
- * restored through the first-party Search restore route.
- *
- * A share or link stored on the v1 path names identity version 1 ids. The
- * API's id map answers them: route 6 and route 8 answer 308 to the dataset's
- * identity version 2 id, route 10 answers 308 to a pinned version's kept
- * `cv_`, and any other old version 404 with `next` naming the new dataset,
- * which opens at its latest version. `fetch` follows each 308, and the facts
- * name the dataset and version they belong to.
- *
- * No DOM or Node dependency, so `node --test` imports it directly.
+ * The search page's links on the `/v2` version path: `/data?share=<id>` opens a search share,
+ * `/data?spec=<id>&v=<cv>` one version, and `/data?spec=<id>[&spec=<id>...]` the latest version of
+ * each dataset.
+ * Old links and shares name identity version 1 ids. The API answers 308 to the new dataset or to a
+ * pinned version's kept `cv_`, which `fetch` follows. Any other old version answers 404 with `next`
+ * naming the new dataset, which opens at its latest version.
+ * No DOM or Node dependency, so `node --test` imports this module directly.
  */
 
 import { apisCall, globalFetch } from '../../apis/call.ts';
@@ -53,17 +40,14 @@ import type { PreviewRows, ShownPart } from './run.ts';
 import type { Coverage, DatasetRef, FileDigest, NextRequest, Problem, Warning } from './types.ts';
 import { isOverlap, warningSentences, warningsOf } from './warnings.ts';
 
-/** A dataset id the version routes take: an identity version 2 `spec_`, or
- *  an old `spec_` or `ops_` id the id map answers. */
+/** An identity version 2 `spec_`, or an old `spec_` or `ops_` id. */
 export const DATASET_ID = /^(spec|ops)_[a-z0-9]+$/;
 
-/** A version id: a `cv_`, or an old `ocv_` the id map answers. */
+/** A `cv_`, or an old `ocv_`. */
 export const VERSION_ID = /^o?cv_[a-z0-9]+$/;
 
-/** The most datasets one link opens: the most parts an answer has. */
 export const MAX_LINK_DATASETS = 6;
 
-/** One dataset a link opens, at `version` or, with none, at its latest. */
 export type VersionTarget = {
     partIndex: number;
     dataset: string;
@@ -71,17 +55,15 @@ export type VersionTarget = {
     question: string | null;
     liveFallback?: boolean;
     savedFileHref?: string;
-    /** A standalone spec/cv link can offer a saved file if its v2 version is unknown. */
+    /** A standalone spec and version link can offer a saved file if its v2 version is unknown. */
     standalone?: true;
 };
 
-/** What a search page URL asks the v2 page to open, or null for none. */
 export type OpenLink =
     { kind: 'share'; id: string } | { kind: 'datasets'; targets: VersionTarget[] };
 
 type Params = { get(name: string): string | null; getAll(name: string): string[] };
 
-/** The link `params` carry, first match of share and `spec`, or null. */
 export const openLinkOf = (params: Params): OpenLink | null => {
     const share = params.get('share');
 
@@ -124,14 +106,11 @@ export const openLinkOf = (params: Params): OpenLink | null => {
     return null;
 };
 
-// The format of a dataset link, `2` for one with identity version 2 ids. A
-// link without it was written on the v1 path, by the v1 page or in a
-// downloaded bundle.
+// The format of a dataset link, `2` for one with identity version 2 ids. A link without it was
+// written on the v1 path, by the v1 page or in a downloaded bundle.
 const LINK_FORMAT_PARAM = 'iv';
 
-/** The permalink of the datasets an answer shows, each at its latest
- *  version, or of one version when `version` is given, marked with its
- *  format (LINK_FORMAT_PARAM). */
+/** Each dataset at its latest version, or one version when `version` is given. */
 export const datasetLinkHref = (datasets: readonly string[], version?: string): string => {
     const query = new URLSearchParams(datasets.map((dataset) => ['spec', dataset]));
 
@@ -144,7 +123,6 @@ export const datasetLinkHref = (datasets: readonly string[], version?: string): 
     return `/data?${query}`;
 };
 
-/** The members of a search share (`GET /api/share/<id>`) this module reads. */
 export type OpenedShare = {
     withdrawnParts?: number[];
     identityVersion?: 2;
@@ -197,7 +175,6 @@ export const openedShareOf = (value: unknown, id: string): OpenedShare | null =>
 
 const CAPTURED_DIGEST = /^(?:sha256:)?[a-f0-9]{64}$/;
 
-/** A historical capture names a saved file by its version and digest. */
 const capturedFileHref = (share: OpenedShare, ref: OpenedShare['refs'][number]): string | null =>
     share.mode === 'snapshot' &&
     share.identityVersion === undefined &&
@@ -213,8 +190,6 @@ const capturedFileHref = (share: OpenedShare, ref: OpenedShare['refs'][number]):
         ? `/s/${share.id}/download?part=${ref.partIndex}`
         : null;
 
-/** The datasets a share opens: a snapshot part at its recorded version,
- * or a live part at its latest. */
 export const shareTargets = (share: OpenedShare): VersionTarget[] =>
     share.refs.flatMap((ref) => {
         if (share.withdrawnParts?.includes(ref.partIndex)) return [];
@@ -234,7 +209,6 @@ export const shareTargets = (share: OpenedShare): VersionTarget[] =>
         ];
     });
 
-/** A version's facts, the members the page reads (routes 8 and 10). */
 export type SeriesPoint = { period: string; value: number };
 
 export type Series = {
@@ -252,7 +226,6 @@ export type FactsFile = Pick<FileDigest, 'href' | 'state' | 'bytes'>;
 export type OpenedFacts = {
     id: string;
     dataset: DatasetRef;
-    /** The short name, and the complete text that no other dataset has. */
     title?: string;
     sentence?: string;
     built_at?: string;
@@ -268,9 +241,8 @@ export type OpenedFacts = {
     next?: NextRequest[];
 };
 
-/** A dataset a link opened: the facts of the version read, and, when that is
- *  not the link's own, which it is: the `latest` where the link's is not kept,
- *  or the `successor` that replaced it. */
+/** `instead` is `latest` where the link's own version is not kept, and `successor` where another
+ *  replaced it. */
 export type OpenedVersion = {
     target: VersionTarget;
     dataset: string;
@@ -284,14 +256,12 @@ export type OpenVersionOptions = {
     base?: string;
     signal?: AbortSignal;
     fetchImpl?: Fetch;
-    /** Whether the reader is signed out, for the limit a refusal names. */
     guest?: boolean;
 } & Pick<RequestVersionOptions, 'sleep' | 'now' | 'deadlineMs'>;
 
 const DATASET_HREF = /^\/v2\/datasets\/([^/?#]+)(?:[/?#]|$)/;
 
-/** The dataset a 404's `next` names, the identity version 2 dataset of an
- *  old version the id map holds no kept version for. */
+/** The identity version 2 dataset of an old version the id map has no kept version for. */
 export const nextDataset = (problem: Pick<Problem, 'next'> | null): string | null => {
     for (const request of problem?.next ?? []) {
         const match = DATASET_HREF.exec(request.href);
@@ -304,7 +274,6 @@ export const nextDataset = (problem: Pick<Problem, 'next'> | null): string | nul
     return null;
 };
 
-/** Route 10's address of `version` of `dataset`. */
 export const versionHref = (dataset: string, version: string): string =>
     `/v2/datasets/${encodeURIComponent(dataset)}/versions/${encodeURIComponent(version)}`;
 
@@ -316,12 +285,8 @@ const readProblem = async (response: Response): Promise<Problem | null> => {
 
 class UnmappedStandaloneVersion extends DatasetsRequestError {}
 
-/**
- * Opens `target`: the facts of its version (route 10), or of its dataset's
- * latest version (route 8, following a build's job). An old version the id
- * map keeps no copy of opens at the latest version of the dataset its 404
- * names. A refusal rejects with a DatasetsRequestError carrying the problem.
- */
+/** Opens one version or a dataset's latest. An old version the id map keeps no copy of opens at the
+ *  latest version of the dataset its 404 names. A refusal rejects with a `DatasetsRequestError`. */
 export const openVersion = async (
     target: VersionTarget,
     { base = SEARCH_BASE, signal, fetchImpl = globalFetch, ...wait }: OpenVersionOptions = {},
@@ -396,8 +361,6 @@ export const openVersion = async (
     );
 };
 
-/** A dataset of a link that did not open: `failure` says why, null for
- *  withdrawn data. */
 export type UnopenedVersion = {
     target: VersionTarget;
     facts: null;
@@ -469,19 +432,15 @@ const openTarget = async (
     }
 };
 
-/** Opens each of a link's targets (openVersion), in order. One that does not
- *  open keeps its place with no facts, so the others still show. One whose
- *  version was replaced opens at the successor its `410 version_replaced`
- *  names, and reads as withdrawn when it names none, as it does once the
- *  successor was itself replaced, or when the successor answers 410. */
+/** A target that does not open keeps its place with no facts, so the others still show. A replaced
+ *  version opens at the successor its 410 names, and reads as withdrawn when it names none or when
+ *  the successor answers 410 too. */
 export const openVersions = (
     targets: readonly VersionTarget[],
     options: OpenVersionOptions = {},
 ): Promise<(OpenedVersion | UnopenedVersion)[]> =>
     Promise.all(targets.map((target) => openTarget(target, options)));
 
-/** The files a version offers for download, in the sheet's order, each
- *  under its key in the facts' `files`. */
 export const DOWNLOAD_FORMATS = [
     { format: 'csv', label: 'CSV' },
     { format: 'xlsx', label: 'Excel' },
@@ -496,15 +455,9 @@ export type VersionDownloadLink = {
     pending: boolean;
 };
 
-/**
- * The download links of a version: each file the facts list, at the route
- * 11 address they give, which answers 302 to a signed storage URL. A file
- * is ready by fileReady, the rule fileFor reads by. A file still being
- * written keeps its link, marked pending, so the sheet lists it. A link that
- * is no path or http(s) URL (openableFile) is left out.
- * Every CSV and Excel file holds every enrichment column, so a link names a
- * format and nothing else.
- */
+/** A file still being written keeps its link, marked pending, so the sheet lists it. A link that is
+ *  no path or http(s) URL is left out. Every CSV and Excel file has every enrichment column, so a
+ *  link names only a format. */
 export const versionDownloads = (facts: Pick<OpenedFacts, 'files'>): VersionDownloadLink[] =>
     DOWNLOAD_FORMATS.flatMap(({ format, label }) => {
         const file = facts.files?.[format];
@@ -514,9 +467,8 @@ export const versionDownloads = (facts: Pick<OpenedFacts, 'files'>): VersionDown
         return file && href ? [{ format, label, href, pending: !fileReady(file) }] : [];
     });
 
-/** The address of the CSV at `href` with the `kept` ones of its `optional`
- *  columns: `href` itself, the whole file, where all are kept. The API adds the
- *  columns every CSV has, so `value` alone asks for no optional one. */
+/** `href` itself where all columns are kept. The API adds the columns every CSV has, so `value`
+ *  alone asks for no optional one. */
 export const csvColumnsHref = (
     href: string,
     optional: readonly string[],
@@ -531,8 +483,6 @@ export type SeriesRow = { label: string; unit: string | null; points: string; la
 const pointText = (point: SeriesPoint | undefined, unit: Series['unit']): string =>
     point ? `${figureText(point.value, unit, 'grouped')} (${point.period})` : '—';
 
-/** What heads an opened version, and its full description where that says more. A version
- *  without a title is headed by its sentence. */
 export const versionHeading = ({
     title,
     sentence,
@@ -541,7 +491,6 @@ export const versionHeading = ({
         ? { title, description: sentence }
         : { title: title || sentence };
 
-/** The sentences of a version's warnings, those about amounts counted twice first. */
 export const versionCautions = (facts: Pick<OpenedFacts, 'warnings'>): string[] => {
     const warnings = warningsOf(facts.warnings);
 
@@ -551,8 +500,6 @@ export const versionCautions = (facts: Pick<OpenedFacts, 'warnings'>): string[] 
     ]);
 };
 
-/** A row per series of the facts: its label, unit in words, span and latest
- *  value. */
 export const seriesRows = (facts: Pick<OpenedFacts, 'series'>): SeriesRow[] =>
     (facts.series ?? []).map((series) => ({
         label: series.label ?? '—',
@@ -562,19 +509,14 @@ export const seriesRows = (facts: Pick<OpenedFacts, 'series'>): SeriesRow[] =>
         latest: pointText(series.latest, series.unit),
     }));
 
-/** The file a download format names among a version's files. */
 const fileChoice = (format: VersionDownloadLink['format']) => ({
     format,
     bundle: format === 'bundle',
 });
 
-/**
- * The file of `format` in the latest version of `dataset`. The browser
- * downloads its `open`, the route 11 link the facts list (fileFor), which
- * answers 302 to the signed storage URL. A refusal rejects
- * with a VersionPathError: route 8's, `file_pending` for a file not written
- * yet, or `format_unavailable` for one the version does not list.
- */
+/** The browser downloads the returned file's `open`, a route 11 link that answers 302 to the signed
+ *  storage URL. A refusal rejects with a `VersionPathError`: route 8's, `file_pending` for a file
+ *  not written yet, or `format_unavailable` for one the version does not list. */
 export const latestFile = (
     dataset: string,
     format: VersionDownloadLink['format'],
@@ -582,14 +524,11 @@ export const latestFile = (
 ): Promise<VersionDownload> =>
     requestVersionFile(dataset, fileChoice(format), { base: SEARCH_BASE, ...options });
 
-/** What a failed read or download of a version says (refusalSentence). */
 export const versionFailureText = (error: unknown, guest: boolean): string =>
     error instanceof Error && error.message
         ? refusalSentence(error, guest)
         : 'The data could not be read.';
 
-/** One definite part of a v2 answer a share names, with the `cv_` its
- *  chart was drawn from, null when none was drawn. */
 export type VersionSharePart = {
     partIndex: number;
     dataset: string;
@@ -597,11 +536,9 @@ export type VersionSharePart = {
     version: string | null;
 };
 
-/** The parts a v2 answer's share names: each definite part on screen, by
- *  the version its preview was drawn from, which a snapshot keeps, and the
- *  dataset that version's facts name, which for a mapped id is the id it
- *  maps to. A part whose preview is not ready names its own dataset and no
- *  version. A part whose data was withdrawn is left out. */
+/** Each definite part on screen, by the version its preview was drawn from and the dataset that
+ *  version's facts name. A part whose preview is not ready names its own dataset and no version.
+ *  Withdrawn data is left out. */
 export const sharedVersionParts = (
     parts: readonly ShownPart[],
     previews: Readonly<Record<string, PreviewRows>>,
@@ -622,18 +559,12 @@ export const sharedVersionParts = (
         ];
     });
 
-/** The body of a v2 answer's share (`POST /api/share`, read by
- *  src/lib/search/versionShare). */
 export const versionShareBody = (
     mode: 'live' | 'snapshot',
     query: string,
     parts: readonly VersionSharePart[],
 ) => ({ kind: 'search', identity_version: 2, mode, query, parts });
 
-/** Posts a v2 answer's share: its id, or dfo-apis' refusal code from the
- *  route's `upstream_code`, as `code:cause` when the refusal names a cause
- *  (`frame_unavailable:expired`), and whether a retry can succeed, which
- *  shareFailure words. */
 export const postVersionShare = async (
     body: ReturnType<typeof versionShareBody>,
     fetchImpl: Fetch = globalFetch,

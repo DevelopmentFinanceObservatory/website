@@ -18,7 +18,6 @@ import { CODE_SIGN_IN_PATH, emailSignInOptions } from '@/lib/auth/emailSignInOpt
 import { track, userWho } from '@/lib/events/track';
 import { sendMail } from '@/lib/mail/send';
 
-/** The sign-in providers, in the order the login page lists them. */
 export type Provider = 'google' | 'github' | 'microsoft';
 
 const keys = (name: string) => {
@@ -32,15 +31,13 @@ const google = keys('GOOGLE');
 const github = keys('GITHUB');
 const microsoft = keys('MICROSOFT');
 
-/** The providers whose OAuth keys are set — the login page shows only these,
- *  so a deployment missing a key degrades to fewer buttons, not a broken one. */
+/** A deployment missing a key has fewer buttons and no broken one. */
 export const providersEnabled: Provider[] = [
     ...(google ? (['google'] as const) : []),
     ...(github ? (['github'] as const) : []),
     ...(microsoft ? (['microsoft'] as const) : []),
 ];
 
-// What the log says of a deletion that stopped.
 const deletionFailure = (error: unknown): { cause: string; status?: number; code?: string } => {
     if (error instanceof SharesError) return { cause: error.code };
 
@@ -57,7 +54,6 @@ if ('missing' in emailConfig && process.env.AUTH_EMAIL_FROM) {
     console.warn(`Email sign-in is off: ${emailConfig.missing.join(', ')} unset.`);
 }
 
-/** What /login needs to offer email sign-in, or null when it is off (see lib/auth/emailSignIn). */
 export const emailSignIn =
     'missing' in emailConfig ? null : { turnstileSiteKey: emailConfig.turnstileSiteKey };
 
@@ -69,21 +65,10 @@ const emailOptions =
               takeAllowance: (keys) => takeCodeAllowance(counterDb, keys),
           });
 
-/**
- * Server-side auth (Better Auth on our own Postgres via Drizzle). Sign-in is
- * through Google, GitHub or Microsoft or, where it is configured, with a
- * six-digit code sent by email. There is no password, so nothing to reset
- * or leak. Accounts live in OUR database (the `user` row plus one
- * `account` row per provider); sessions are httpOnly cookies handled by
- * the /api/auth/* route. The email code's plugins and safeguards are in
- * lib/auth/emailSignInOptions.
- */
 export const auth = betterAuth({
     database: drizzleAdapter(db, { provider: 'pg', schema }),
     baseURL: process.env.BETTER_AUTH_URL,
     secret: process.env.BETTER_AUTH_SECRET,
-    // Sign-in from a LAN device in dev (see DEV_ORIGINS in next.config): the
-    // request origin isn't the baseURL, so it has to be trusted explicitly.
     trustedOrigins: (process.env.DEV_ORIGINS ?? '')
         .split(',')
         .map((origin) => origin.trim())
@@ -93,49 +78,31 @@ export const auth = betterAuth({
     socialProviders: {
         ...(google && { google }),
         ...(github && { github }),
-        // 'common': personal and work/school Microsoft accounts alike.
+        // 'common' admits personal and work or school accounts.
         ...(microsoft && { microsoft: { ...microsoft, tenantId: 'common' } }),
     },
     account: {
-        // The same person arriving through a second provider, or someone who
-        // once had a password account under this email, gets the one user
-        // row, not a duplicate. A provider links to an existing user only
-        // when it marks the address verified (Google's email_verified,
-        // GitHub's verified flag from its emails API, Microsoft's
-        // verified_primary_email / verified_secondary_email). Otherwise the
-        // sign-in fails with account_not_linked. An email code proves the
-        // inbox, so it signs in to the user row with that address. When that
-        // row's email was never verified, Better Auth first revokes the
-        // access that never proved it.
+        // A provider links to an existing user only when it marks the address verified, and
+        // otherwise the sign-in fails with account_not_linked. An email code proves the inbox. When
+        // the user row's email was never verified, Better Auth first revokes the access that never
+        // proved it.
         accountLinking: {
             enabled: true,
         },
     },
     user: {
-        // Set while the account's deletion runs (takeDownUserShares), so no
-        // share token or guest move is stored for it meanwhile. Never sent or accepted.
+        // Set while the account's deletion runs, so that no share token or guest move is stored
+        // meanwhile.
         additionalFields: {
             deletingAt: { type: 'date', required: false, input: false, returned: false },
-            // Set once dfo-apis confirms that the account's components are
-            // deleted (deleteAccountComponents).
             componentsDeletedAt: { type: 'date', required: false, input: false, returned: false },
-            // The account's API-key limit, calls per window, set by an
-            // operator. Null is the default (RATE_LIMIT_KEYED).
             apiRateLimit: { type: 'number', required: false, input: false, returned: false },
-            // The account's API calls per UTC day, set by an operator. Null
-            // is the default (API_KEY_DAILY_LIMIT).
             apiDailyLimit: { type: 'number', required: false, input: false, returned: false },
         },
-        // Delete account (account menu). With no password to confirm with,
-        // Better Auth asks for a fresh session instead (session.freshAge). The
-        // user's shares live in dfo-apis, out of reach of the user row's
-        // cascade, so the account is fenced against new share tokens and guest
-        // moves, its pending guest moves are made, its components are
-        // withdrawn, and each share is taken down with its write
-        // token first. A share whose token dfo-apis refuses is kept in
-        // `share_cleanup` for an operator and does not stop the deletion. When
-        // the components or another share cannot be taken down, the fence is
-        // lifted, the account stays, and the dialog shows the message.
+        // With no password to confirm with, Better Auth asks for a fresh session. Shares and
+        // components live in dfo-apis, out of reach of the user row's cascade, so they are taken
+        // down first. When one cannot be, the account stays. A share whose token dfo-apis refuses
+        // is kept in `share_cleanup` for an operator and does not stop the deletion.
         deleteUser: {
             enabled: true,
             beforeDelete: async (doomed, request) => {
@@ -156,23 +123,17 @@ export const auth = betterAuth({
             },
         },
     },
-    // No cookie cache: every check hits the database, so a session removed
-    // there (sign-out elsewhere, a wipe) is gone immediately — nothing to
-    // wait out. Cheap on our own Postgres; revisit for scale.
+    // With no cookie cache, a session removed in the database is gone at once.
     session: {
         cookieCache: { enabled: false },
     },
-    // The client IP for rate limits, Turnstile and session rows, set by the
-    // /api/auth route from the trusted X-Forwarded-For entry.
+    // Set by the /api/auth route from the trusted X-Forwarded-For entry.
     advanced: {
         ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
     },
-    // The token endpoints answer 404 to the browser (closedPaths), and so do
-    // the API key plugin's management endpoints (apiKeyOptions).
     disabledPaths: [...TOKEN_PATHS, ...API_KEY_PATHS, ...(emailOptions?.disabledPaths ?? [])],
     hooks: {
-        // A provider callback or an email code that ended in a session is a
-        // sign-in. The usage event carries the provider only.
+        // The event has the provider only.
         after: createAuthMiddleware(async (ctx) => {
             const provider = ctx.path.startsWith('/callback/')
                 ? (ctx.params?.id ?? null)
@@ -196,14 +157,9 @@ export const auth = betterAuth({
             }
         }),
     },
-    plugins: [
-        ...(emailOptions?.plugins ?? []),
-        // API keys for the platform proxy. The proxy verifies them itself.
-        apiKeyPlugin(),
-        // Lets server actions / route handlers set the session cookie. Last,
-        // as Better Auth asks.
-        nextCookies(),
-    ],
+    // `nextCookies()` goes last, as Better Auth asks, so that server actions and route handlers can
+    // set the session cookie.
+    plugins: [...(emailOptions?.plugins ?? []), apiKeyPlugin(), nextCookies()],
 });
 
 export type Session = typeof auth.$Infer.Session;

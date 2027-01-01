@@ -40,7 +40,6 @@ const LAST = 'comp_00000000000000000000000003';
 const NOTE = 'comp_00000000000000000000000004';
 const LEGACY = 'Abcd1234';
 const SOURCE = { dataset: datasetRef('spec_00000000000000000000000000000061') };
-/** One frame row of `stat_var` `sv`, and the CSV a slot of such rows serves. */
 const row = (value: number | null, time_period = '2020') => ({
     stat_var: 'sv',
     stat_var_label: 'Aid',
@@ -49,7 +48,6 @@ const row = (value: number | null, time_period = '2020') => ({
 });
 const rowsCsv = (value: number) =>
     `stat_var,stat_var_label,time_period,value\r\nsv,Aid,2020,${value}\r\n`;
-/** The members every component shares; only a page carries `live`. */
 const COMPONENT = { ...COMPONENT_BASE, id: ID };
 const PAYLOAD = { ...COMPONENT, kind: 'page', items: [ITEM], live: true };
 
@@ -166,7 +164,6 @@ test('the record of a component names the kind, the mode and the frame of each d
 const CV_1 = 'cv_00000000000000000000000000000001';
 const CV_2 = 'cv_00000000000000000000000000000002';
 
-/** A page's line card on `version`: live, refreshed onto it, or fixed to it. */
 const lineItem = (id: string, version: string, live: boolean) => ({
     ...COMPONENT,
     id,
@@ -177,7 +174,6 @@ const lineItem = (id: string, version: string, live: boolean) => ({
     payload: { rows: [row(212.4)] },
 });
 
-/** A line card with its drawing, whose one value is 212.4 in 2020. */
 const drawnItem = (id: string, version = CV_1, live = false) => ({
     ...lineItem(id, version, live),
     payload: { rows: [row(212.4)], chart: lineDrawing(id, { revision: 1, version }) },
@@ -188,7 +184,6 @@ const drawingJson = (body: unknown): Response =>
 
 const DRAWING = `/internal/presentation/components/${ID}/drawing?expand=items`;
 
-/** A backend answering each drawing read by `answer`, with the paths read. */
 const drawingBackend = (answer: (url: URL) => Response | Promise<Response>) => {
     const calls: { path: string; authorization: string | null }[] = [];
 
@@ -210,7 +205,6 @@ const drawingBackend = (answer: (url: URL) => Response | Promise<Response>) => {
     };
 };
 
-/** The page of `items` as `readSharedComponent` reads it, each problem at its place. */
 const readPage = async (
     items: unknown[],
     problems?: { pointer: string; code: string; action: string }[],
@@ -289,7 +283,6 @@ test('a page of one card is headed by it, unless its author gave it a title', as
     }
 });
 
-// How dfo-apis resolves a table and a key number over one value, by the kind of the card.
 const RESOLVED = {
     table: {
         type: 'table',
@@ -320,7 +313,6 @@ const RESOLVED = {
     },
 } as const;
 
-/** The drawn card ITEM, with the component of a table or key number in its drawing. */
 const drawnAs = (kind: 'line' | keyof typeof RESOLVED) => {
     const card = drawnItem(ITEM);
     const chart = card.payload.chart as unknown as {
@@ -346,7 +338,6 @@ test('a chart, a table and a key number draw as Studio cards, with their unit an
 
         assert.equal(chart?.kind, kind === 'line' ? 'chart' : kind);
         assert.equal(chart.source, 'World Development Indicators');
-        // The unit that heads a table's values.
         assert.equal(tableUnit(chart), 'Person');
 
         const text = componentEmbedText(page, 'https://site.test/s/x');
@@ -368,7 +359,6 @@ test('a drawn card states each warning of its version once, a gap in the words o
     }));
     const card = { ...drawnAs('line'), warnings };
 
-    // The drawing words a gap with the names of its places. One with no text shows nowhere on it.
     card.payload.chart.resolved_payload.provenance.warnings = [
         {
             code: 'official_donors_read',
@@ -384,7 +374,6 @@ test('a drawn card states each warning of its version once, a gap in the words o
         'The reporters_summed text.',
         'The empty_result text.',
     ]);
-    // With no card drawn, the component's own list is the only place that states them.
     assert.deepEqual(
         itemOf(await readPage([{ ...lineItem(ITEM, CV_1, false), warnings }])).warnings,
         warnings,
@@ -400,7 +389,6 @@ test('a card whose rows were chosen without an intent keeps them, and logs nothi
 
             assert.equal(itemOf(page).chart, null);
             assert.equal(itemOf(page).rows.length, 1);
-            // Nothing is left to read, so the dialog does not ask again.
             assert.equal(isComplete(page), true);
         }
     }
@@ -460,7 +448,6 @@ test('a page is withdrawn with every data card it shows, and a fault that may pa
 
         assert.equal(everyCardWithdrawn(page), withdrawn, label);
         assert.equal(errors.mock.callCount(), faults, label);
-        // The dialog asks again only for what may be there next time.
         assert.equal(isComplete(page), faults === 0, label);
         errors.mock.resetCalls();
     }
@@ -625,8 +612,6 @@ test('a native page carries its data items and notes, with conversations kept on
     assert.equal(componentPageDraft({ ...input, kind: 'conversation' }), null);
 });
 
-/** A backend that answers a create by `create` and takes no read, with the bodies and keys of the
- *  creates. */
 const shareBackend = (create: () => Response = () => componentJson(PAYLOAD, { status: 201 })) => {
     const creates: { key: string | null; body: Record<string, unknown> }[] = [];
 
@@ -651,7 +636,6 @@ const shareBackend = (create: () => Response = () => componentJson(PAYLOAD, { st
     };
 };
 
-/** A share of a line chart ITEM and a text card, with `extra` in its payload. */
 const shareOf = (latest: boolean, extra: object = {}) => ({
     kind: 'canvas' as const,
     title: 'Share',
@@ -763,11 +747,9 @@ test('a page draft lays its items out as the rows of the canvas, within the boun
         ],
     ];
 
-    // By the save's rows, and by its rects when it has none. A card neither places comes last.
     assert.deepEqual(draftOf({ order: [[['b'], ['a', 'c']], [['d']]] }), laid);
     assert.deepEqual(draftOf({}), laid);
 
-    // A row wider than the author's canvas, which drew its last two cells on a second line.
     const wrapped = draftOf({
         order: [[['a'], ['b'], ['c', 'd'], ['late']]],
         layout: {
@@ -784,7 +766,6 @@ test('a page draft lays its items out as the rows of the canvas, within the boun
         ['new_line', 'beside', 'new_line', 'below', 'beside'],
     );
 
-    // The shapes of a card, whoever chose them, and none that is no size.
     const [, shaped] = draftOf({
         order: ids.map((id) => [[id]]),
         ratios: { a: 9, b: 1.25 },
@@ -822,7 +803,6 @@ test('a page is laid out only when each of its items has a width', () => {
     const size = { width: 20, height: 9 };
     const layoutOf = (layout?: unknown) => componentOf({ ...PAYLOAD, items, layout })?.layout;
 
-    // A place the site does not know starts a line.
     assert.deepEqual(
         layoutOf([
             { place: 'new_line', ...size, plot_ratio: 1.5 },
@@ -886,7 +866,6 @@ test('native shares reject omitted cards and what a page cannot hold before a wr
             code: 'unsupported_kind',
         });
     }
-    // A refusal of the API's keeps whether a retry can outlive it.
     for (const [status, code, retryable] of [
         [429, 'rate_limited', true],
         [503, 'service_unavailable', true],
@@ -968,7 +947,6 @@ test('a page draft holds the words and views of a canvas, and names each part it
     for (const [extra, limits] of [
         [{ titles: { line: past } }, [{ cause: 'title', id: 'line' }]],
         [{ notes: { bar: past } }, [{ cause: 'note', id: 'bar' }]],
-        // A component made as a table has no chart to show.
         [
             {
                 widgets: [{ id: 'made', kind: 'table', slot: 0 }, widgets[1]],
@@ -1015,7 +993,6 @@ test('a note too long beside the text of its card is a page limit, and is told b
         code: 'share_page_limits',
         limits: [{ cause: 'note_and_text', id: 'chart' }],
     });
-    // One card can have both.
     await assert.rejects(refused([undrawn, note]), {
         code: 'share_cards_refused',
         cards: [
@@ -1040,7 +1017,6 @@ test('a refused create names each card at fault, and any other refusal keeps its
             action: 'one',
         });
 
-    // The chart is the page's second item.
     for (const [status, code, pointer, cause, reason] of [
         [400, 'request_invalid', '/items/1', 'item_changed', 'changed'],
         [400, 'request_invalid', '/items/1', 'item_unpublished', 'unpublished'],
@@ -1081,7 +1057,6 @@ test('a refused create names each card at fault, and any other refusal keeps its
         },
     );
 
-    // A card whose own fault may pass is not named among those to change.
     await assert.rejects(
         refusal(() =>
             problemReply(400, 'request_invalid', {
@@ -1092,7 +1067,6 @@ test('a refused create names each card at fault, and any other refusal keeps its
         { cards: [{ cause: 'changed', id: 'chart' }] },
     );
 
-    // A body that does not match its schema has a pointer alone.
     await assert.rejects(
         refusal(() => problemReply(400, 'request_invalid', { pointer: '/items/1/text' })),
         { cards: [{ cause: 'refused', id: 'chart' }] },
@@ -1293,7 +1267,6 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
     assert.equal(next.headers.get('cache-control'), 'no-store');
     assert.equal(await next.text(), rowsCsv(5));
 
-    // A frozen slot carries its saved drawing with no served-since time.
     const saved = (card: typeof live, value: number) => ({
         ...card,
         drawn_on: { version: 'cv_00000000000000000000000000000061' },
@@ -1317,7 +1290,6 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
         assert.equal((await read()).status, 404);
     }
 
-    // The page's problems tell a slot that may be drawn later from one that shows nothing.
     for (const [code, action, status, retryable] of [
         ['version_withdrawn', 'stop', 404, false],
         ['service_unavailable', 'retry', 502, true],
@@ -1338,7 +1310,6 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
     malformed = true;
     assert.equal((await read()).status, 502);
 
-    // Rows the site cannot read are a broken reply, logged once for the page.
     const logged = t.mock.method(console, 'error', () => {});
     const mislabelled = { ...row(5), stat_var_label: 7 };
     const undated = { ...row(5), time_period: undefined };
@@ -1358,7 +1329,6 @@ test('a slot-only CSV link follows freezes and replacements, and refuses empty a
         );
     }
 
-    // A row of an API that sends no variable name is whole.
     body = {
         ...PAYLOAD,
         items: [{ ...replaced, payload: { rows: [{ ...row(5), stat_var_label: undefined }] } }],

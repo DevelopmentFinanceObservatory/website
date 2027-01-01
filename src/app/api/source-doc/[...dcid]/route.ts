@@ -1,9 +1,7 @@
 import { missingProblem, unreachableProblem } from '@/lib/proxy/problem';
 import { loadSourceDoc } from '@/lib/sources/graph';
 
-// The graph's own words for one source (the same documentation door the
-// Sources pages read), for the Studio card's More Info panel: a card frame
-// names its source by dcid only.
+// For the Studio card's More Info panel, since a card frame names its source by dcid only.
 export const GET = async (
     _request: Request,
     { params }: { params: Promise<{ dcid: string[] }> },

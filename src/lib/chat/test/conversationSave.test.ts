@@ -1,11 +1,3 @@
-/**
- * The save route stores a document only when its ids are conversation ids
- * the text primary keys that hold them accept and it carries well-formed
- * save order fields or none (`isSaveableConversation` in
- * `conversationSave.ts`), and a stored
- * conversation reopens with a harness id those checks accept
- * (`readSavedConversation`).
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

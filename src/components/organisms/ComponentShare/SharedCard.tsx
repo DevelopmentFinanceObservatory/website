@@ -16,7 +16,6 @@ const theme = deriveTheme(DEFAULT_THEME);
 const noop = () => undefined;
 const cell = 24;
 
-// What a card on a public page offers its reader: nothing to pin, edit or share.
 const READ_ONLY: Omit<CardExtras, 'title' | 'view'> = {
     pinned: false,
     viewChoices: [],
@@ -34,7 +33,6 @@ const READ_ONLY: Omit<CardExtras, 'title' | 'view'> = {
     readOnly: true,
 };
 
-/** A shared component drawn as its Studio card, a chart in its `view`, with its More Info. */
 export const SharedCard = ({
     title,
     note,
@@ -45,15 +43,11 @@ export const SharedCard = ({
     rowsShown,
 }: {
     title: string;
-    /** The text of the card, shown in full in its foot. */
     note: string | null;
-    /** What it says when its data may not be the latest. */
     staleLine: string | null;
-    /** Whether the page says that above, which leaves it to More Info here. */
     staleAbove: boolean;
     widget: SharedWidget;
     view: ComponentView | null;
-    /** The body rows a table opens at. The site's own default without it. */
     rowsShown?: number;
 }) => {
     const host = useRef<HTMLDivElement>(null);
@@ -105,7 +99,6 @@ export const SharedCard = ({
             {widget.info && (
                 <CardInfoPanel
                     info={widget.info}
-                    // Its files are under the card.
                     widget={null}
                     open={infoOpen}
                     staleLine={staleLine ?? undefined}

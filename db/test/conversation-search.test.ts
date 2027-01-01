@@ -9,11 +9,6 @@ import { createTestDatabase } from './harness.ts';
 
 const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
 
-/**
- * Conversation search on Postgres reads each saved message's text and the
- * title of the card a user message names, and leaves out the approved plan
- * stored beside a reply.
- */
 test('conversation search matches message text and card titles, not stored plans', async (t) => {
     const database = await createTestDatabase();
     t.after(() => database.teardown());

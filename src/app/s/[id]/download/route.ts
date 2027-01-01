@@ -36,7 +36,7 @@ import { mintDownloadCitationToken } from '@/lib/tokens/sign';
 import { visitorToken } from '@/lib/tokens/visitor';
 
 const FORMATS = DATASET_FORMATS.map(({ id }) => id).join(', ');
-// The code of each refusal, for a client that reads problem documents.
+// For a client that reads problem documents.
 const REFUSAL_CODES: Partial<Record<number, { status: ProblemStatus; code: string }>> = {
     400: { status: 400, code: 'request_invalid' },
     401: { status: 401, code: 'unauthenticated' },
@@ -50,7 +50,7 @@ const REFUSAL_CODES: Partial<Record<number, { status: ProblemStatus; code: strin
 };
 const EVERY_RESPONSE = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' };
 const NOT_PREPARED = 'The dataset could not be prepared. Open the share to download it.';
-// The 429 text, by whose count refused the click (downloadAllowance's scope).
+// By whose count refused the click (downloadAllowance's scope).
 const TOO_MANY = {
     visitor: 'Too many requests from this browser. Try again in a minute.',
     address: 'Too many requests from this address. Try again in a minute.',
@@ -64,27 +64,16 @@ type Reply = (
     text: string,
     headers?: Record<string, string>,
     successor?: string,
-    /** The API's own reason for refusing the caller, in place of the status's code. */
+    /** The API's reason for refusing the caller, in place of the status's code. */
     caller?: { code?: string; cause?: string },
 ) => Response;
 type Redirect = (status: 302 | 303, location: string) => Response;
 
-// GET /s/<id>/download[?part=&format=&bundle=] → 302 to the file of one
-// dataset behind a search share, at its stable link; selectShareDownload
-// (lib/search/shareDownload) says which part, and shareDownloadReader how it is
-// read: a snapshot part its version's bundle (serveVersionDownload), and a live
-// part its dataset's latest version (serveLatestVersionDownload), each such
-// read holding a slot of the waits gate. A bundle's version is cited before the
-// redirect, because CPU is throttled once the response is sent, and the file is
-// served without a citation that fails, unless the data was withdrawn. 404 for a
-// missing or non-search share or an unknown part, 400 for a bad query, 429 past
-// the `api` allowance or the visitor's own at dfo-apis, 401 for a build only a
-// signed-in visitor may make, 503 with `Retry-After` when busy, and the API's
-// own 400 or 422 passed on; 502 when the API, or the share store, fails
-// otherwise. Every body is plain text
-// that links back to the share, or for a component a problem document where the
-// client takes one, and every link is a path, because on Cloud
-// Run the request's origin is the container's bind address.
+// GET /s/<id>/download[?part=&format=&bundle=] → 302 to the file of one dataset behind a search
+// share.
+// A bundle's version is cited before the redirect, because CPU is throttled once the response is
+// sent. The file is served even when the citation fails, unless the data was withdrawn. Every link
+// is a path, because on Cloud Run the request's origin is the container's bind address.
 export const GET = async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
     const { id } = await params;
     const allowance = await downloadAllowance(req);

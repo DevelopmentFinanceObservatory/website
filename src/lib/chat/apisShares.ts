@@ -22,37 +22,19 @@ import {
 import type { CardRef, FrameRef } from './widgets.ts';
 
 /**
- * Share operations on dfo-apis' /internal/presentation/shares, each call
- * carrying the site's own proof (apisAuth.ts). A deletion also takes the
- * share's write token.
+ * The website mints each create's `shw_` write token, so a create that failed on the way can be
+ * sent again with the same token and body and answer the share the first one made. A signed-in
+ * owner's token is kept in `share_token`, and taking a share down needs it. A guest's share keeps
+ * no token, so it stays as made.
  *
- * dfo-apis mints every share id. The website mints each create's `shw_`
- * write token (`mintWriteToken`), so a create that failed on the way can be
- * sent again with the same token and body and answer the share the first
- * one made. A signed-in owner's token is kept in `share_token`
- * (shareTokens.ts) and sent back in `x-dfo-write-token` to take a share
- * down. A guest's share keeps no token, so
- * it stays as made. Every call names the browser's caller to dfo-apis
- * (`SharesBackend.nameCaller`), which counts the share allowance by it.
- *
- * Every call has 35 seconds (`SHARE_CALL_DEADLINE_MS`), within any deadline the
- * backend's own `signal` sets. The deadline covers the whole answer, except
- * for a data file read with `stream` (`readSlotFile`), whose body streams on
- * once its headers arrive, within the backend's `signal`. Every failure is a `SharesError` whose `code`
- * is machine-readable: the code of dfo-apis' refusal, or one of
- * `backend_unreachable`, `backend_timeout`, `backend_refused`,
- * `backend_invalid`. No free text of a refusal leaves this module.
- *
- * No database binding or path-alias dependency, so `node --test` imports it.
+ * Every failure is a `SharesError` with a machine-readable `code`, and no free text of a refusal
+ * leaves this module. No database binding or path-alias dependency, so `node --test` imports it.
  */
 
 export type SharesBackend = {
     base: string;
     fetch: typeof fetch;
-    /** A fetch that proves the site identity, defaulting to apisFirstPartyFetch. */
     firstPartyFetch?: typeof fetch;
-    // Names the browser's caller on headers bound for dfo-apis
-    // (`setApisCaller` in src/lib/proxy/caller.ts).
     nameCaller: (headers: Headers) => void;
     signal?: AbortSignal;
 };
@@ -60,16 +42,10 @@ export type SharesBackend = {
 export class SharesError extends Error {
     readonly code: string;
     readonly status?: number;
-    /** Whether asking again can succeed. Absent only from an error that states
-     *  neither this nor a status. */
     readonly retryable?: boolean;
     readonly retryAfterS?: number;
-    /** The problem body's `cause.code`, such as `expired` on a `frame_unavailable`. */
     readonly causeCode?: string;
-    /** The ids of the sent payload's cards a create is refused for, when the
-     *  problem body's `issues` point at any. */
     readonly cardIds?: string[];
-    /** Whether `issues` also point at something outside those cards. */
     readonly beyondCards?: boolean;
 
     constructor(
@@ -102,16 +78,12 @@ export class SharesError extends Error {
     }
 }
 
-/** One numbered slot of a share. `card` is null for a slot a replacement
- *  left empty, and its `frame` null when dfo-apis recorded none. */
 export type RecordSlot = {
     slot: number;
     card: (CardRef & { frame: FrameRef | null }) | null;
 };
 
-/** A share as dfo-apis holds it (`GET /internal/presentation/shares/{id}`).
- *  `revision` is the share's latest revision, which each write to the share
- *  mints, or null when the reply names none. */
+/** `revision` is the latest one, or null when the reply names none. */
 export type ShareRecord = {
     id: string;
     kind: ShareKind;
@@ -121,27 +93,18 @@ export type ShareRecord = {
     slots: RecordSlot[];
     payload: unknown;
     createdAt: string;
-    /** Snapshot dates by slot, present on private metadata even when none are known. */
     servedSince?: Partial<Record<number, string>>;
-    /** Original zero-based positions withheld from a saved Search answer. */
     withdrawnParts?: number[];
 };
 
-/** One entry of what a share's slot showed (`GET .../shares/{id}/history`):
- *  the card and frame it began to show at `firstServedAt`, an ISO
- *  timestamp. `card` is null when the slot showed no card. */
 export type ServedEntry = {
     slot: number;
     card: (CardRef & { frame: FrameRef }) | null;
     firstServedAt: string;
 };
 
-/** A slot's card as dfo-apis drew it on the frame the slot serves, or on
- *  the frame the read named: the component read's body, with `freshness`,
- *  the frame the card is drawn on (the body's `frame`, the identity the
- *  share's history lists, null for a note), its `freshness`, and the reply's
- *  `ETag` and `Cache-Control`. `body`, `frame` and `freshness` are null when
- *  dfo-apis answered 304 to the `If-None-Match` it was sent. */
+/** `frame` is also null for a note. `body`, `frame` and `freshness` are null when dfo-apis
+ *  answered 304. */
 export type SlotCard = {
     body: Record<string, unknown> | null;
     frame: FrameRef | null;
@@ -150,8 +113,6 @@ export type SlotCard = {
     cacheControl: string | null;
 };
 
-/** A v2 answer a search share names in place of its payload: dfo-apis
- *  reads each part's dataset and version and writes the payload itself. */
 export type ShareAnswer = {
     query: string;
     parts: { part_index: number; dataset: string; question: string | null; version?: string }[];
@@ -171,22 +132,16 @@ export const SHARE_ID = /^[A-Za-z0-9]{8}$/;
 
 const WRITE_TOKEN_HEADER = 'x-dfo-write-token';
 const WRITE_TOKEN_PREFIX = 'shw_';
-// dfo-apis' form of a write token: 16 random bytes as unpadded url-safe
-// base64.
 const WRITE_TOKEN_BYTES = 16;
 const KINDS: readonly string[] = ['card', 'canvas', 'search', 'conversation'];
 const CODE = /^[a-z][a-z0-9_]{0,63}$/;
-// dfo-apis' bound on a title.
 const MAX_TITLE = 300;
-// The first page of a share's history, dfo-apis' default, and each later
-// page, dfo-apis' largest. dfo-apis reads each frame's retention as it builds
-// a page, so the first page stays small: its newest entries usually settle
-// every slot within the page deadline.
+// dfo-apis reads each frame's retention as it builds a page, so the first page stays small.
 const FIRST_HISTORY_PAGE = 100;
 const HISTORY_PAGE = 500;
 
+// The id comes from the viewer's URL, so only an id in dfo-apis' form reaches a path.
 const sharePath = (id: string): string => {
-    // The id is the viewer's URL segment, so only dfo-apis' own form reaches a path.
     if (!SHARE_ID.test(id)) {
         throw new SharesError('not_found', { status: 404 });
     }
@@ -196,8 +151,6 @@ const sharePath = (id: string): string => {
 
 const CARD_POINTER = /^\/payload\/widgets\/(\d+)$/;
 
-// The cards of the `sent` create body that a refusal's `issues` point at: each
-// by its `member`, or by its place in the payload when the issue has none.
 const issueCards = (
     issues: unknown,
     sent: unknown,
@@ -219,7 +172,6 @@ const issueCards = (
     return cardIds.length ? { cardIds, beyondCards: ids.includes(null) } : {};
 };
 
-// The share store's own cause, where it says more than the refusal's code.
 const shareRefusal = (status: number, code: unknown, cause: unknown): unknown => {
     if (
         status === 403 &&
@@ -249,8 +201,8 @@ const refusalOf = async (
     ownerWrite: boolean,
 ): Promise<SharesError> => {
     const body = namedWithdrawal(asRecord(await res.json().catch(() => null)));
-    // /internal answers 503 for a frame that a new draw can replace. It is the share store's
-    // `frame_unavailable`, a 404 whose `retryable` says so, and no passing fault.
+    // /internal answers 503 for a frame that a new draw can replace, which is the share store's
+    // retryable 404 `frame_unavailable`.
     const replaceable =
         res.status === 503 &&
         body?.['code'] === 'service_unavailable' &&
@@ -260,8 +212,8 @@ const refusalOf = async (
         ? 'frame_unavailable'
         : shareRefusal(status, body?.['code'], body?.['cause']);
     if (ownerWrite && res.status === 404 && (code === 'not_found' || code === 'share_not_found')) {
-        // A missing route answers the same 404, so only the share store's own
-        // cause proves that the share is gone.
+        // A missing route answers the same 404, so only the share store's `share_not_found` cause
+        // proves that the share is gone.
         const gone = code === 'not_found' && body?.['cause'] === 'share_not_found';
         return new SharesError(gone ? 'share_not_found' : 'backend_refused', { status: 404 });
     }
@@ -286,8 +238,6 @@ const send = async (
         body?: unknown;
         token?: string;
         ifNoneMatch?: string | null;
-        // The deadline ends once a served answer's headers arrive, so its
-        // body streams on. A refusal's body is read within it.
         streamed?: boolean;
     } = {},
 ): Promise<Response> => {
@@ -308,8 +258,7 @@ const send = async (
         headers.set(WRITE_TOKEN_HEADER, init.token);
     }
 
-    // A deadline per call, so a create's second try starts afresh. A streamed
-    // call's deadline is a timer cleared once the answer is in hand.
+    // A deadline per call, so a create's second try starts afresh.
     const streamDeadline = init.streamed ? new AbortController() : null;
     const timer =
         streamDeadline &&
@@ -338,7 +287,6 @@ const send = async (
             });
         }
 
-        // A 304 answers a request that sent `If-None-Match`.
         if (!res.ok && !(init.ifNoneMatch && res.status === 304)) {
             throw await refusalOf(res, init.body, Boolean(init.token));
         }
@@ -354,9 +302,6 @@ const send = async (
 const timedOut = (error: unknown): boolean =>
     error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
 
-// An answer's body as `read` gives it. A body that stops arriving, at the
-// call's deadline or when the connection drops, is `backend_timeout` or
-// `backend_unreachable`, as a call with no answer is.
 const drained = async <T>(read: () => Promise<T>): Promise<T> => {
     try {
         return await read();
@@ -367,11 +312,8 @@ const drained = async <T>(read: () => Promise<T>): Promise<T> => {
     }
 };
 
-/** The text of an answer's body, which fails as a call with no answer does
- *  when the body stops arriving. */
 export const bodyText = (res: Response): Promise<string> => drained(() => res.text());
 
-/** The bytes of an answer's body, which fail as `bodyText` does. */
 export const bodyBytes = (res: Response): Promise<ArrayBuffer> => drained(() => res.arrayBuffer());
 
 const json = async (res: Response): Promise<Record<string, unknown>> => {
@@ -499,21 +441,16 @@ const servedOf = (raw: unknown): ServedEntry => {
     };
 };
 
-/** A new `shw_` write token in dfo-apis' form. */
 export const mintWriteToken = (): string =>
     `${WRITE_TOKEN_PREFIX}${Buffer.from(crypto.getRandomValues(new Uint8Array(WRITE_TOKEN_BYTES))).toString('base64url')}`;
 
-// A create worth sending again: no answer, or a server fault a retry can
-// outlive. A refusal of the request itself, and a spent allowance, would
-// meet the same answer.
+// A refusal of the request itself, or a spent allowance, would meet the same answer.
 const isRetryableCreate = (error: unknown): boolean =>
     error instanceof SharesError &&
     (error.status === undefined || (error.retryable === true && error.status >= 500));
 
-/** Make a share under a write token minted here. A create that fails in a
- *  way a second try can outlive is sent once more, with the same token and
- *  body, which dfo-apis answers with the share the first create made if it
- *  made one. Returns the share's id and the write token dfo-apis answers. */
+/** Tries a second time with the same token and body, and dfo-apis then answers the share the
+ *  first create made, if it made one. */
 export const createShare = async (
     backend: SharesBackend,
     { kind, latest, title, cards, payload, answer }: CreateShareBody,
@@ -527,7 +464,6 @@ export const createShare = async (
             // Cut by code point, as dfo-apis counts, so no surrogate pair is split.
             title: Array.from(title.trim()).slice(0, MAX_TITLE).join('') || null,
             cards,
-            // A body with `answer` sends no `payload`.
             ...(answer ? { answer } : { payload }),
             write_token: writeToken,
         },
@@ -540,7 +476,6 @@ export const createShare = async (
 
         throw error;
     });
-    // The reply's token is the one dfo-apis holds, which is the one sent here.
     const { id, write_token: held } = body;
 
     if (typeof id !== 'string' || !SHARE_ID.test(id) || typeof held !== 'string') {
@@ -550,7 +485,6 @@ export const createShare = async (
     return { id, writeToken: held };
 };
 
-/** A share, or null when no visible share has this id. */
 export const readShare = (backend: SharesBackend, id: string): Promise<ShareRecord | null> =>
     readShareRecord(backend, id).catch((error: unknown) => {
         if (
@@ -565,7 +499,6 @@ export const readShare = (backend: SharesBackend, id: string): Promise<ShareReco
         throw error;
     });
 
-/** A viewer's share, or the refusal of the read as a `SharesError`. */
 export const readShareRecord = async (backend: SharesBackend, id: string): Promise<ShareRecord> => {
     const body = await json(await send(backend, sharePath(id)));
     const { kind, mode, title, slots, payload, created_at: createdAt, revision } = body;
@@ -602,11 +535,8 @@ export const readShareRecord = async (backend: SharesBackend, id: string): Promi
     });
 };
 
-/** One page of what each slot of a share showed, newest first, an entry
- *  each time it changed: the page after `before` (500 entries at most), or
- *  the newest page (100) when `before` is null. `next` is the cursor of the page after this one, or
- *  null at the end of the history. dfo-apis records an entry at every write
- *  and at each read that serves something new. */
+/** Newest first. dfo-apis records an entry at every write and at each read that serves something
+ *  new. */
 export const readShareHistory = async (
     backend: SharesBackend,
     id: string,
@@ -619,7 +549,6 @@ export const readShareHistory = async (
     const body = await json(await send(backend, `${sharePath(id)}/history?${query}`));
     const next = body['next'] ?? null;
 
-    // A cursor that names the page just read would read it again.
     if (
         body['id'] !== id ||
         !Array.isArray(body['served']) ||
@@ -631,13 +560,9 @@ export const readShareHistory = async (
     return { served: body['served'].map(servedOf), next };
 };
 
-/** A named read of a slot: the card the reader drew and the frame it was
- *  drawn on, which dfo-apis checks together. One value holds both, so no
- *  read names a frame without its card. */
+/** dfo-apis checks the card and its frame together, so no read names a frame without its card. */
 export type SlotPin = { card: CardRef; frame: FrameRef };
 
-/** A slot route's query naming `pin`: `component_id` and `revision` beside
- *  `spec_id` and `content_version`, as dfo-apis takes them together. */
 export const pinQuery = (pin: SlotPin | null): Record<string, string> =>
     pin
         ? {
@@ -648,13 +573,10 @@ export const pinQuery = (pin: SlotPin | null): Record<string, string> =>
           }
         : {};
 
-/** Slot `slot` (from 1) of a share: its card drawn on the frame the slot
- *  serves. Reading it is what has dfo-apis check a live slot for newer data,
- *  at most once per 15 minutes, and record the frame in the share's history.
- *  With `pin`, dfo-apis draws the card on the pinned frame without the
- *  check, when the slot holds the pinned card and served it on that frame.
- *  Any other pin is 404 `frame_not_served`, and a frame DFO no longer holds
- *  is 410 `frame_expired`. `ifNoneMatch` goes to dfo-apis as it came. */
+/** This read is what has dfo-apis check a live slot for newer data, at most once per 15 minutes.
+ *  With `pin`, dfo-apis draws the card on that frame without the check, when the slot has that
+ *  card and served it on that frame. Any other pin is 404 `frame_not_served`, and a frame DFO no
+ *  longer has is 410 `frame_expired`. */
 export const readSlotCard = async (
     backend: SharesBackend,
     id: string,
@@ -686,14 +608,8 @@ export const readSlotCard = async (
     return { body, frame: frameOf(body['frame']), freshness, etag, cacheControl };
 };
 
-/** The rows behind slot `slot`'s card on the frame the slot serves, or on
- *  `pin` as `readSlotCard` names one, as a file. dfo-apis' slot data route
- *  takes the same `format` and `bundle` as the component export (a bundle is
- *  refused for JSON) and refuses a value it cannot write with 400, so both
- *  go through as given. The call's deadline covers the whole body, unless
- *  `stream` is set: the deadline then ends with the headers, and the body
- *  streams on, bounded only by the backend's `signal`, which the caller
- *  aborts once the body stalls (`slotDataResponse`). */
+/** With `stream` the call's deadline ends with the headers, so the caller must abort the
+ *  backend's `signal` once the body stalls. */
 export const readSlotFile = async (
     backend: SharesBackend,
     id: string,
@@ -711,13 +627,11 @@ export const readSlotFile = async (
         { streamed: stream },
     );
 
-/** Take down the share `id` with its write token. */
 export const takeDown = (backend: SharesBackend, id: string, token: string): Promise<Response> =>
     send(backend, sharePath(id), { method: 'DELETE', token });
 
-/** Keep a share its take-down could not remove in `share_cleanup`, for an
- *  operator. The log line is the alert hook. A log-based alert matches its
- *  first argument, `share_cleanup_recorded`, so that text stays as it is. */
+/** A log-based alert matches the log line's first argument, `share_cleanup_recorded`, so that
+ *  text stays as it is. */
 export const keepForCleanup = async (
     db: ShareTokenDb,
     row: { shareId: string; userId: string; writeToken: string; reason: string },
@@ -727,26 +641,16 @@ export const keepForCleanup = async (
 };
 
 /**
- * Make a share and keep its write token for `userId`, the signed-in maker.
- * A guest's share (`userId` null) keeps no token, so nobody can change or
- * remove it. An account being deleted, or gone, makes no share: it gets
- * `account_deleting`, which a second try meets again, and dfo-apis is not
- * called. When the token cannot be kept, because the write fails,
- * another user's row holds the id, or the maker's account is being deleted,
- * the new share is deleted with it and a retryable `token_not_kept` is
- * thrown, so no share is left that its maker cannot manage. When that
- * take-down fails too, the share and its token go to `share_cleanup` for an
- * operator, and when that write fails as well, the share id is logged at
- * error level as `share_cleanup_not_recorded`. A second try makes a share
- * under a new id.
+ * A guest's share (`userId` null) keeps no token, so nobody can change or remove it. When the token
+ * of a user's share cannot be kept, the new share is deleted and a retryable `token_not_kept` is
+ * thrown, so no share is left that its maker cannot manage. When that take-down fails too, the
+ * share goes to `share_cleanup` for an operator.
  */
 export const createOwnedShare = async (
     { db, backend }: { db: ShareTokenDb; backend: SharesBackend },
     userId: string | null,
     body: CreateShareBody,
 ): Promise<{ id: string }> => {
-    // The fenced token insert below still guards a deletion that starts
-    // after this read.
     if (userId && (await shareTokensFenced(db, userId))) {
         throw new SharesError('account_deleting', { status: 409 });
     }
@@ -795,27 +699,18 @@ export const createOwnedShare = async (
     throw new SharesError('token_not_kept', { retryable: true });
 };
 
-// The refusals that say the share is gone or its token grants nothing.
 const isLostShare = ({ code, status }: SharesError): boolean =>
     (status === 404 && code === 'share_not_found') ||
     (status === 403 && code === 'write_token_invalid') ||
     (status === 403 && code === 'write_token_required');
 
-// The kinds a switch to snapshot applies to. A conversation share is always
-// a snapshot, and a search share has no slots for dfo-apis to pin.
+// A conversation share is always a snapshot, and a search share has no slots to pin.
 const SWITCHABLE_KINDS: readonly ShareKind[] = ['canvas', 'card'];
 
 /**
- * A signed-in owner's write to their own share: `snapshot` turns a live
- * canvas or card share into a snapshot under the same URLs, `delete` takes
- * it down and drops the token. `not_found` covers a share that does not
- * exist, one the caller holds no token for, and one whose token dfo-apis
- * refuses (`not_found`, `write_token_*`), so the answer does not reveal
- * which ids are taken. The stored token is dropped only in those cases.
- * `unsupported_kind` answers a switch of a search or conversation share.
- * Any other refusal throws with its code, and the token stays. A write that
- * is `done` calls `expire` with the share's id, so the site's caches of the
- * share read dfo-apis again.
+ * `not_found` covers a share that does not exist, one the caller has no token for, and one whose
+ * token dfo-apis refuses, so the answer does not reveal which ids are taken. Any other refusal
+ * throws, and the stored token stays.
  */
 export const ownerShareWrite = async (
     {
@@ -836,7 +731,7 @@ export const ownerShareWrite = async (
     }
 
     if (action === 'snapshot') {
-        // A missing or hidden viewer record says nothing about the owner's write token.
+        // A missing or hidden viewer record says nothing about the write token, so the token stays.
         const record = await readShare(backend, shareId);
         if (!record) return 'not_found';
         if (!SWITCHABLE_KINDS.includes(record.kind)) return 'unsupported_kind';
@@ -869,24 +764,14 @@ export const ownerShareWrite = async (
 };
 
 /**
- * Take down every share `userId` keeps a write token for, before their
- * account is deleted, dropping each token once its share is gone. First the
- * attempt fences the account (`fenceShareTokens`), so a share made
- * meanwhile either stores its token before the list is read or is taken
- * down by its own create. `deleteComponents` runs next, before any
- * take-down, so a refusal there leaves every share up. It also takes down
- * the shares whose pages are edited as components, which dfo-apis' share
- * route alone refuses with `edit_conflict`. The attempt sets its fence
- * afresh before each take-down, so the fence does not lapse however long
- * the list is, and stops when another attempt has replaced it. Once the
- * list is done it reads the list again, until it comes back empty. A share
- * dfo-apis no longer has (`not_found`) counts as taken down. A share whose
- * token dfo-apis refuses (`write_token_*`) is kept in `share_cleanup` with
- * that token and logged, for an operator to take down with dfo-apis'
- * `datasets-maintenance take-down-share <id>`, and does not block the
- * deletion. Any other failure lifts the attempt's own fence and throws, and
- * the shares not yet taken down keep their tokens, so the account can be
- * deleted again later and no share is left without one.
+ * Runs before the account's deletion. The fence comes first, so a share made meanwhile either
+ * stores its token before the list is read or is taken down by its own create. `deleteComponents`
+ * runs before any take-down, so a refusal there leaves every share up, and it also takes down the
+ * shares whose pages are edited as components, which dfo-apis' share route refuses. A share whose
+ * token dfo-apis refuses is kept in `share_cleanup` for an operator to take down with dfo-apis'
+ * `datasets-maintenance take-down-share <id>`, and does not block the deletion. Any other failure
+ * lifts the fence and throws, and the shares still up keep their tokens, so the deletion can be
+ * tried again.
  */
 export const takeDownUserShares = async (
     {

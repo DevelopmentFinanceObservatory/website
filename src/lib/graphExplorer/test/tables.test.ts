@@ -1,7 +1,4 @@
-/**
- * `tables.ts` over the test documents: a scoped list and a value list as CSV
- * rows. Expected values were read from the fixture documents.
- */
+/** Expected values were read from the fixture documents. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -57,7 +54,6 @@ test("columns that share a label carry each dataset's origin", () => {
     assert.ok(heads.includes('OECD DAC1 (base Data Commons)'));
     assert.ok(heads.includes('OECD DAC2a'));
 
-    // Two DFO datasets sharing a label within one origin also carry their dcids.
     const dfo = readUsage(usageBody());
     const twins = {
         ...dfo,

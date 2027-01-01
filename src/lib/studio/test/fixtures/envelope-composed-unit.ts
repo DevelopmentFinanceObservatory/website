@@ -1,10 +1,7 @@
 /**
- * `component.created` payloads over a quotient of two measures, in the
- * platform's resolved revision envelope shape. The values are those of the
- * components catalogue's `fixtures/stat_card/payload_composed_unit.json` and
- * `fixtures/table/payload_composed_unit.json` (dfo-spec-kit,
- * `dfo_spec_kit_components/catalogue`). They cover a unit label over a StatVar
- * that declares no unit, and a structured numerator over the same StatVar.
+ * The values are those of dfo-spec-kit's `fixtures/stat_card/payload_composed_unit.json` and
+ * `fixtures/table/payload_composed_unit.json`. They cover a unit label over a StatVar that declares
+ * no unit, and a structured numerator over the same StatVar.
  */
 export const composedUnit = {
     numerator: 'US Dollar',

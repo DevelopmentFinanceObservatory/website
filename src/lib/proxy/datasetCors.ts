@@ -1,13 +1,11 @@
 import { carriesCredential } from './forward.ts';
 
 /**
- * The CORS answers of the retired dataset addresses under /api/datasets
- * (retiredRoutes.ts), so a page's script can read the refusal and its
- * successor. A page on any origin reads them with no key. A call that carries
- * a key is CORS-open only to a page on a DFO origin.
+ * The CORS answers of the retired dataset addresses under /api/datasets, so a page's script can
+ * read the refusal and its successor. A call that has a key is CORS-open only to a page on a DFO
+ * origin.
  */
 
-/** The origins whose pages may read these routes cross-origin. */
 const DFO_ORIGINS: ReadonlySet<string> = new Set([
     'https://developmentfinance.org',
     'https://www.developmentfinance.org',
@@ -17,19 +15,14 @@ const DFO_ORIGINS: ReadonlySet<string> = new Set([
     'http://localhost:8787',
 ]);
 
-// The dfo-prototypes Worker on the account's workers.dev subdomain: the
-// Worker itself, and each preview version or alias (pr-<number>), which
-// Cloudflare names `<prefix>-dfo-prototypes` (.github/workflows/deploy-prototypes.yml).
+// The dfo-prototypes Worker and its previews, which Cloudflare names `<prefix>-dfo-prototypes`.
 const PROTOTYPE_PREVIEW = /^https:\/\/(?:[a-z0-9-]+-)?dfo-prototypes\.one-org\.workers\.dev$/;
 
 const isDfoOrigin = (origin: string | null): origin is string =>
     origin !== null && (DFO_ORIGINS.has(origin) || PROTOTYPE_PREVIEW.test(origin));
 
 const READ_METHODS = 'GET';
-// What the SDK clients send without a key: X-DFO-Client on every call,
-// Accept, If-None-Match on a revalidation, and Content-Type on a body.
 const PUBLIC_ALLOWED_HEADERS = 'Accept, Content-Type, If-None-Match, X-DFO-Client';
-// The same with a key in Authorization or X-API-Key, offered to DFO origins only.
 const ALLOWED_HEADERS =
     'Accept, Authorization, Content-Type, If-None-Match, X-API-Key, X-DFO-Client';
 const CREDENTIAL_HEADERS = ['authorization', 'x-api-key'];
@@ -49,7 +42,6 @@ const preflight = (origin: string, allowedHeaders: string): Response =>
         },
     });
 
-/** Answer an allowed dataset read preflight locally. */
 export const datasetReadPreflight = (headers: Headers): Response | null => {
     const origin = headers.get('origin');
 
@@ -68,11 +60,7 @@ export const datasetReadPreflight = (headers: Headers): Response | null => {
     return asksForCredential ? null : preflight('*', PUBLIC_ALLOWED_HEADERS);
 };
 
-/**
- * The Access-Control-Allow-Origin of a read's answer: `*` for a call with no
- * key, whatever its Origin; the Origin itself for a keyed call from a DFO
- * origin; none for any other keyed call.
- */
+/** `*` without a key, the Origin for a keyed call from a DFO origin, and none otherwise. */
 export const datasetReadAllowOrigin = (headers: Headers): string | undefined => {
     if (!carriesCredential(headers)) {
         return '*';

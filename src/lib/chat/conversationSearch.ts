@@ -4,21 +4,13 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { conversation } from '../../../db/schema.ts';
 import { likeContaining } from '../likePattern.ts';
 
-/**
- * Conversation search over the `conversation` table. It reads the title and,
- * of each saved message, its text and the title of the card a user message
- * names. The plans and chips stored beside them are left out. Each query
- * takes the database handle as its first argument; `conversationStore.ts`
- * binds it to the server's pool. With no path-alias dependency, it runs under
- * `node --test` against a migrated test database.
- */
+/** With no path-alias dependency, it runs under `node --test` against a migrated test database. */
 
 export type ConversationMeta = {
     id: string;
     title: string;
     updatedAt: number;
     turnCount: number;
-    // Search only: the first transcript line that matched, trimmed around it.
     snippet?: string;
 };
 
@@ -26,7 +18,6 @@ export type SearchDb = Pick<NodePgDatabase, 'select'>;
 
 export const LIST_LIMIT = 100;
 
-/** The searchable texts of one stored message, in order. */
 const searchedTexts = (message: unknown): string[] => {
     if (message === null || typeof message !== 'object') {
         return [];
@@ -38,8 +29,6 @@ const searchedTexts = (message: unknown): string[] => {
     return [text, title].filter((value): value is string => typeof value === 'string');
 };
 
-/** A search hit's context: the first message text or card title containing
- *  `q` (case-insensitive), cut to a window around the match. */
 export const snippetOf = (messages: unknown, q: string): string | undefined => {
     if (!Array.isArray(messages)) {
         return undefined;
@@ -62,7 +51,6 @@ export const snippetOf = (messages: unknown, q: string): string | undefined => {
     return undefined;
 };
 
-/** Title + transcript search (case-insensitive substring), newest first. */
 export const searchConversations = async (
     db: SearchDb,
     userId: string,

@@ -3,8 +3,8 @@
 @use "breakpoints" as *;
 @use "../canvas/cards/shared" as *;
 
-// rem(77) from the viewport top (the bar above is rem(60) tall), rem(5) above
-// the chat/canvas line — which lands that line exactly at --ws-top (110).
+// rem(77) from the viewport top, below the rem(60) bar. With rem(5) below, the
+// chat/canvas line lands exactly at --ws-top (110).
 .wsTools {
     @include flex(row, flex-start, center);
 
@@ -15,14 +15,10 @@
     pointer-events: auto;
 }
 
-// Spans the chat column: pill left, collapse toggle glued to the column's
-// right edge. Collapsing shrinks the column to just the toggle — it glides
-// left with the width, the pill fades and clips away.
 .wsToolsLeft {
     @include flex(row, flex-start, center);
 
-    // No overflow clip — the pill slides until the SCREEN edge cuts it, not
-    // the shrinking column.
+    // No overflow clip, so the pill slides until the screen edge cuts it.
     position: relative;
     flex-shrink: 0;
     width: var(--ws-chat);
@@ -31,14 +27,12 @@
     transition: width var(--ws-dur) var(--ws-ease) var(--ws-delay);
 }
 
-// rem(34): the toggle rides the right edge, so its rem(28) box spans
-// 16–44 — dead centre of the rem(60) strip left of the collapsed canvas.
+// The toggle sits at the right edge, so its rem(28) box is centred in the
+// rem(60) strip left of the collapsed canvas.
 .wsToolsLeftCollapsed {
     width: rem(34);
 }
 
-// The pill rides out to the left in step with the chat panel below it (the
-// shrinking column clips it) instead of fading in place.
 .chatTabs {
     transition: translate var(--ws-dur) var(--ws-ease) var(--ws-delay);
 }
@@ -48,10 +42,7 @@
     translate: calc(var(--ws-chat) * -1) 0;
 }
 
-// The conversation's title rides rem(10) inside the canvas' left edge in
-// both states — its offset is derived from the same variables as the clip
-// box and moves on the same clock, so it tracks the edge exactly. It takes
-// whatever width is left up to the filters and elides.
+// Offset by the canvas clip box's variables and timing, so it tracks that edge.
 .title {
     @include font-size(16px, 0.9);
 
@@ -83,8 +74,8 @@
     min-width: 0;
     overflow: hidden;
 
-    // Overflow clips at the padding edge — the vertical padding (cancelled
-    // by the margins) keeps the tight 0.9 line-height's descenders visible.
+    // Overflow clips at the padding edge, so the padding keeps descenders
+    // visible at the 0.9 line-height, and the margins cancel it.
     padding: 0.2em 0;
     margin-block: -0.2em;
     font: inherit;
@@ -97,7 +88,6 @@
     border: 0;
 }
 
-// A cut title's whole text, in the house popup under it.
 .titleMenu {
     @include font-size(13px, 1.35);
     @include popup-motion;
@@ -120,7 +110,7 @@
     }
 }
 
-// The pencil: a 1em box on the text's line, the rem(20) glyph overflowing it.
+// A 1em box on the text's line, which the rem(20) glyph overflows.
 .editTitle {
     @include flex(row, center, center);
 
@@ -129,8 +119,6 @@
     height: 1em;
     padding: 0;
     overflow: visible;
-
-    // The rename glyph sits a step quieter than the title (design's sage).
     color: var(--color-gray-1600);
     cursor: pointer;
     background: none;
@@ -146,9 +134,7 @@
     }
 }
 
-// A live share's caption after the title keeps its own type. The title elides
-// first, down to a few letters, and then the caption wraps on two lines, over
-// LiveNote's own nowrap.
+// The title elides first, then the caption wraps over LiveNote's nowrap.
 .titleNote {
     display: flex;
     flex-shrink: 0;
@@ -161,7 +147,6 @@
     }
 }
 
-// The card-type pills at the far right of the row, Tidy canvas before them.
 .cardTabs {
     @include flex(row, flex-end, center);
 
@@ -171,8 +156,6 @@
     animation: ws-rise 0.5s $ease-out 0.55s both;
 }
 
-// The quietest control in the row, with the pills' type and height, no fill
-// and no border. The labels share one grid cell, so the widest sets the width.
 .tidy {
     @include font-size(11px, 1);
 
@@ -218,7 +201,6 @@
     }
 }
 
-// The live region for Tidy's outcome, read by screen readers only.
 .tidyStatus {
     position: absolute;
     width: 1px;
@@ -249,15 +231,13 @@
         opacity: 0.5;
     }
 
-    // Deliberately snaps — a spinning glyph reads wrong here.
+    // No rotation transition, since a spinning glyph reads wrong here.
     &[data-collapsed="true"] {
         rotate: 180deg;
     }
 }
 
-// Already in place on a question handed over from Get Data (Studio's
-// `arrival`), which the move carries in. The card filters mount with the
-// first card, later, and keep their rise.
+// A question handed over from Get Data brings these in already in place.
 [data-arrival="route"] {
     .wsToolsLeft,
     .title,
@@ -273,29 +253,21 @@
     }
 }
 
-// --- Canvas-only / one-card share ("solo") -----------------------------------
-// No chat at all: its controls are gone (compound selector so it beats the
-// base display rules) and the filters sit at the sheet's edge.
+// Canvas-only or one-card share: no chat controls. The compound selector beats
+// the base display rules.
 .wsToolsLeft.wsToolsLeftGone {
     display: none;
 }
 
-// Flush with the DFO logo in the bar above: the logo sits rem(19) from the
-// viewport edge (bar padding rem(14) + logo margin rem(5), no back arrow on
-// a share); the tools row itself starts at --ws-left, hence the difference.
+// Flush with the DFO logo above, rem(19) from the viewport edge.
 .title.titleSolo {
     margin-left: calc(#{rem(19)} - var(--ws-left));
 }
 
-// The tools row keeps its usual height (the chat controls gave it rem(28))
-// so the filters stay on the same baseline as everywhere else.
 .wsTools.wsToolsSolo {
     height: rem(28);
 }
 
-// --- Phone ------------------------------------------------------------------
-// One pill (Chat / Activity / Canvas) left, the ⋮ menu right; the filters on
-// a strip over the sheet's top edge, scrolling sideways when they don't fit.
 .wsToolsPhone {
     flex-shrink: 0;
     justify-content: space-between;
@@ -303,9 +275,6 @@
     animation: ws-rise 0.5s $ease-out 0.4s both;
 }
 
-// The live note, in the tools row of a share with no chat and else on a row
-// of its own, which the section moves --ws-top down for. It wraps on two
-// lines, over LiveNote's own nowrap.
 .wsToolsPhone,
 .notePhone {
     > [data-live-note] {
@@ -323,8 +292,7 @@
     animation: ws-rise 0.5s $ease-out 0.5s both;
 }
 
-// A second tools row (the section moves --ws-top down for it) so it never
-// covers a card.
+// The section moves --ws-top down for this row, so it never covers a card.
 .cardTabsPhone {
     display: flex;
     flex-shrink: 0;

@@ -11,10 +11,9 @@ import styles from './ComponentShare.module.scss';
 export type FileLink = { href: string; name: string; format: DatasetFormat; fileName: string };
 
 /** Links to the files of a card titled `of`. A click fetches the file in the page, which waits for
- *  one still being written and says why one is refused. Before the page's scripts load, or without
- *  them, each is a plain link to its file. */
+ *  one still being written and says why one is refused. Until the page's scripts load, each is a
+ *  plain link. */
 export const FileLinks = ({ files, of }: { files: FileLink[]; of: string }) => {
-    // What is said of each file, by its name.
     const [said, setSaid] = useState<Record<string, string>>({});
     const preparing = useRef(new Set<string>());
     const leave = useRef<AbortController | null>(null);

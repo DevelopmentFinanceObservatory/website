@@ -1,25 +1,15 @@
 import { asRecord } from '../asRecord.ts';
 
 /**
- * The site's /openapi.json (src/app/openapi.json): dfo-apis's `/v2` contract
- * (`GET /v2/openapi.json`), cut to what a client can call on this host. Kept
- * apart from the route so `node --test` can load it.
- *
- * The site serves `/v2/*` and the citation links `/v/*` at dfo-apis's own
- * paths, so those keep their addresses and every other path is dropped, the
- * first-party `/internal/*` among them. The component schemas only those paths
- * used go with them. The document carries no `servers`, so a client generated
- * from it calls the host that served it, whichever environment that is. It
- * declares the optional API key as a security scheme (bearer and X-API-Key),
- * and as the document's `security` when dfo-apis's own sets none.
+ * The site's /openapi.json: dfo-apis's `/v2` contract cut to what a client can call on this host,
+ * `/v2/*` and `/v/*`, without the first-party `/internal/*`. Kept apart from the route so `node
+ * --test` can load it.
  */
 
-// dfo-apis deploys on its own schedule, so a cached copy goes stale in
-// minutes. Private, since forward() adds the caller's own X-RateLimit-*
-// headers to a counted call.
+// Short because dfo-apis deploys on its own schedule. Private, since a counted call has rate
+// headers.
 export const OPENAPI_CACHE_CONTROL = 'private, max-age=300';
 
-// The paths the site serves, each at the same address as dfo-apis.
 const PUBLIC_PATH = /^\/v2?(?:\/|$)/;
 
 const SCHEMA_REF = '#/components/schemas/';
@@ -42,8 +32,7 @@ export const isDocument = (value: unknown): value is OpenApiDocument => {
     );
 };
 
-// A $ref's schema name: a URI fragment holding a JSON pointer (RFC 6901). A
-// fragment that does not decode stays as it is, and so names no schema.
+// A $ref is a URI fragment with a JSON pointer. One that does not decode names no schema.
 const schemaName = (ref: string): string => {
     const pointer = ref.slice(SCHEMA_REF.length);
 
@@ -54,8 +43,6 @@ const schemaName = (ref: string): string => {
     }
 };
 
-// Add to `found` every schema `node` refers to, directly or through the
-// schemas it reaches.
 const collectSchemas = (node: unknown, schemas: JsonObject, found: Set<string>): void => {
     if (Array.isArray(node)) {
         for (const item of node) {
@@ -77,8 +64,7 @@ const collectSchemas = (node: unknown, schemas: JsonObject, found: Set<string>):
     }
 };
 
-// The schemas `root` reaches. A $ref that names no schema means the walk
-// misread the document, so all are kept.
+// A $ref that names no schema means the walk misread the document, so all are kept.
 const keptSchemas = (schemas: JsonObject, root: unknown): JsonObject => {
     const found = new Set<string>();
 
@@ -91,7 +77,6 @@ const keptSchemas = (schemas: JsonObject, root: unknown): JsonObject => {
     return Object.fromEntries(Object.entries(schemas).filter(([name]) => found.has(name)));
 };
 
-// `document`'s component schemas cut to those the rest of `document` reaches.
 const withKeptSchemas = (document: OpenApiDocument): OpenApiDocument => {
     if (!document.components?.schemas) {
         return document;
@@ -103,15 +88,13 @@ const withKeptSchemas = (document: OpenApiDocument): OpenApiDocument => {
         ...document,
         components: {
             ...document.components,
-            // Every member the document keeps counts as a root (the paths,
-            // webhooks, the other components), whatever dfo-apis adds later.
+            // Every member the document keeps counts as a root, whatever dfo-apis adds later.
             schemas: keptSchemas(schemas, { ...document, components: others }),
         },
     };
 };
 
-// How a call names its API key (src/lib/proxy/apiKey). A key is optional, so
-// the document's `security` leads with the empty requirement.
+// A key is optional, so the document's `security` leads with the empty requirement.
 const KEY_SECURITY_SCHEMES = {
     ApiKeyBearer: {
         type: 'http',
@@ -127,7 +110,6 @@ const KEY_SECURITY_SCHEMES = {
     },
 } as const;
 
-/** dfo-apis's OpenAPI document as the site publishes it. */
 export const publicOpenApi = (document: OpenApiDocument): OpenApiDocument => {
     const out: OpenApiDocument = {
         ...document,
@@ -136,8 +118,7 @@ export const publicOpenApi = (document: OpenApiDocument): OpenApiDocument => {
         ),
     };
 
-    // An upstream `servers` names dfo-apis's host, and a relative "/" leads
-    // some generators to `//v2/...`.
+    // It names dfo-apis's host, and a relative "/" leads some generators to `//v2/...`.
     delete out.servers;
 
     out.components = withKeptSchemas(out).components;
@@ -153,7 +134,6 @@ export const publicOpenApi = (document: OpenApiDocument): OpenApiDocument => {
     return out;
 };
 
-// The keys of a path item that hold an operation (OpenAPI 3.2 adds `query`).
 const OPERATION_KEYS = new Set([
     'get',
     'put',
@@ -166,12 +146,7 @@ const OPERATION_KEYS = new Set([
     'query',
 ]);
 
-/**
- * `document` cut to the operation `method` at `path`: that path item with its
- * shared members and only that operation, no webhooks, and the component
- * schemas it reaches. A docs API reference page carries this in its props
- * instead of the whole document (about 700 KB).
- */
+/** Keeps a docs API reference page's props small: the whole document is about 700 KB. */
 export const operationDocument = (
     document: OpenApiDocument,
     path: string,
@@ -191,11 +166,6 @@ export const operationDocument = (
     return withKeptSchemas(out);
 };
 
-/**
- * The response forward() relays for /openapi.json: a 200 JSON document
- * rewritten by publicOpenApi with OPENAPI_CACHE_CONTROL, and anything else
- * (an error, a body that is not an OpenAPI document) as the upstream sent it.
- */
 export const rewriteOpenApi = async (upstream: Response): Promise<Response> => {
     if (upstream.status !== 200 || !JSON_TYPE.test(upstream.headers.get('content-type') ?? '')) {
         return upstream;

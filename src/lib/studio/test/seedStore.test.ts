@@ -1,14 +1,10 @@
-/**
- * `seedStore.ts`: seeds written under a token are read back once, and every
- * storage failure reads as no seeds.
- */
+/** Every storage failure reads as no seeds. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { takeSeeds, writeSeeds } from '../seedStore.ts';
 import type { Seed } from '../wire.ts';
 
-/** A Storage over a Map, as `sessionStorage` behaves. */
 class MemoryStorage {
     items = new Map<string, string>();
 

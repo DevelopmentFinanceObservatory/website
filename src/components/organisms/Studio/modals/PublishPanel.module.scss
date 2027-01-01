@@ -63,7 +63,6 @@
     }
 }
 
-// The select's own arrow is drawn by the wrapper, clear of the edge.
 .selectBox {
     position: relative;
 }
@@ -83,7 +82,6 @@
     gap: rem(8);
 }
 
-// A native checkbox drawn as a switch: the knob sits right when it is on.
 .switch {
     position: relative;
     flex: none;
@@ -153,7 +151,6 @@
     color: var(--color-red);
 }
 
-// The URL field: the Library's path as fixed text, then the slug.
 .addressBox {
     @include flex(row, flex-start, center);
 
@@ -178,7 +175,6 @@
     letter-spacing: -0.01em;
 }
 
-// Under the URL field while the slug follows the title.
 .addressNote {
     @include font-size(11px, 1.35);
 

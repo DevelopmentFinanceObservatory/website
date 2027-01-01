@@ -15,7 +15,7 @@ export type SectionHeadingProps = {
     className?: string;
 };
 
-// Label and title fill as ONE continuous progression, driven from the wrapper.
+// Label and title fill as one continuous progression, driven from the wrapper.
 const SectionHeading = ({ label, title, id, className }: SectionHeadingProps) => {
     const ref = useRef<HTMLDivElement>(null);
     const reducedMotion = usePrefersReducedMotion();

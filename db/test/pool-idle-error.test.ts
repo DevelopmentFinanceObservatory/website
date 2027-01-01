@@ -4,11 +4,8 @@ import { buildRuntimePool } from '../connection.ts';
 import { createTestDatabase } from './harness.ts';
 
 /**
- * pg-pool emits 'error' on the pool when an idle client's backend goes
- * away. Without a listener Node throws and the server dies, so
- * `buildRuntimePool` attaches one. The backend is terminated from the
- * admin pool. The test fails with an uncaught 'error' if the listener is
- * missing.
+ * pg-pool emits 'error' on the pool when an idle client's backend goes away, and without a listener
+ * Node throws and the server dies.
  */
 test('a dropped idle connection is logged and the pool keeps serving', async (t) => {
     const database = await createTestDatabase();

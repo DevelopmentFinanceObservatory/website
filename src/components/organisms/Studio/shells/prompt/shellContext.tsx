@@ -30,7 +30,6 @@ import {
     shellReducer,
 } from '@/lib/studio/promptShell';
 
-/** Returns true when it handled the key. */
 export type EscapeHandler = (event: KeyboardEvent) => boolean;
 
 type EscapeEntry = { order: number; handler: RefObject<EscapeHandler> };
@@ -38,33 +37,27 @@ type EscapeEntry = { order: number; handler: RefObject<EscapeHandler> };
 export type PromptShellValue = {
     state: ShellState;
     dispatch: Dispatch<ShellAction>;
-    /** Whether the session panel shows (panelShows over the canvas's cards). */
     panelOpen: boolean;
-    /** The card whose page is on top of the panel's trail. */
     heldCard: string | null;
-    /** Below PANEL_OVERLAY_BELOW: the panel overlays the canvas and opens
-     *  only when asked. */
+    /** Below PANEL_OVERLAY_BELOW: the panel overlays the canvas and opens only when asked. */
     overlay: boolean;
-    /** The shell's root element. The dock writes its heights on it as
-     *  `--dock-rest` and `--dock-current` (px). */
+    /**
+     * The shell's root element. The dock writes its heights on it as `--dock-rest` and
+     * `--dock-current` (px).
+     */
     rootRef: RefObject<HTMLElement | null>;
-    /** The session panel's frame (the shell's `aside`). */
     panelRef: RefObject<HTMLElement | null>;
     /** Puts the caret in the dock's field, leaving focus mode first. */
     focusField: () => void;
-    /** The dock hands over its field (null when it unmounts). */
     registerField: (field: HTMLElement | null) => void;
-    /** Puts focus on a card's selection toggle on the canvas; false when the
-     *  card is not on the canvas. */
+    /** Puts focus on a card's selection toggle. False when the card is not on the canvas. */
     focusCard: (id: string) => boolean;
-    /** The approved plans and their cards on the canvas (planLinks), for
-     *  the canvas, the panel and the card page. */
     plans: PlanLinks;
-    /** Speaks `text` through the shell's polite live region, or through its
-     *  alert region for an `error`. */
+    /**
+     * Speaks `text` through the shell's polite live region, or through its alert region for an
+     * `error`.
+     */
     announce: (text: string, kind?: 'error') => void;
-    /** Records a usage event for a reader's action on the layout's own
-     *  controls (STUDIO_LAYOUT_EVENTS), with the Studio's variant. */
     report: <N extends LayoutEventName>(name: N, members: LayoutMembers<N>) => void;
 };
 
@@ -83,10 +76,9 @@ export const usePromptShell = (): PromptShellValue => {
 const EscapeContext = createContext<RefObject<Set<EscapeEntry>> | null>(null);
 
 /**
- * Registers an Escape handler while `active` is true, which each caller
- * sets to whether its region is on screen. The shell calls the highest
- * order first (the ESCAPE_* constants in promptShell.ts) and stops at the
- * first handler that returns true.
+ * Registers an Escape handler while `active` is true, which each caller sets to whether its region
+ * is on screen. The shell calls the highest order first (the ESCAPE_* constants in promptShell.ts)
+ * and stops at the first handler that returns true.
  */
 export const useEscape = (order: number, handler: EscapeHandler, active = true) => {
     const entries = useContext(EscapeContext);
@@ -116,16 +108,9 @@ export const useEscape = (order: number, handler: EscapeHandler, active = true) 
 
 const TEXT_FIELD =
     'input:not([type="button"], [type="checkbox"], [type="radio"]), textarea, select, [contenteditable="true"]';
-// Things that close themselves on Escape: an open menu, a modal dialog, the
-// feedback widget.
 const OWN_ESCAPE =
     '[role="menu"], [role="dialog"][aria-modal="true"], dialog[open], [data-feedback-widget]';
 
-/**
- * Whether an Escape aimed at `target` belongs to something outside the
- * shell's order: a menu, a modal dialog, the feedback widget, or a text
- * field outside the shell's regions (`regions`).
- */
 const escapeElsewhere = (
     target: EventTarget | null,
     regions: readonly (Element | null)[],
@@ -138,11 +123,6 @@ const escapeElsewhere = (
     );
 };
 
-/**
- * The Prompt layout's shell state (promptShell.ts), the one Escape listener,
- * the live regions (one polite, one for errors), and the plan links. Shell state resets with
- * the session: whenever the Studio returns to its landing.
- */
 export const PromptShellProvider = ({ children }: { children: ReactNode }) => {
     const model = useStudioModel();
     const [state, dispatch] = useReducer(shellReducer, initialShell);
@@ -154,8 +134,8 @@ export const PromptShellProvider = ({ children }: { children: ReactNode }) => {
     const mode = model.mode.current;
     const [seenMode, setSeenMode] = useState(mode);
 
-    // New Session and opening another conversation both pass through the
-    // landing, so the shell resets there.
+    // New Session and opening another conversation both pass through the landing, so the shell
+    // resets there.
     if (seenMode !== mode) {
         setSeenMode(mode);
 
@@ -164,8 +144,6 @@ export const PromptShellProvider = ({ children }: { children: ReactNode }) => {
         }
     }
 
-    // A new question: a prompt that is neither an answer to a paused turn
-    // nor a card change.
     const asked = model.chat.messages.filter(
         (message) => message.role === 'user' && !message.answer && !message.edit,
     );
@@ -182,8 +160,8 @@ export const PromptShellProvider = ({ children }: { children: ReactNode }) => {
         }
     }
 
-    // A new question clears the canvas selection. A question about the
-    // selected card leaves it to the dock, which clears it on sending.
+    // A new question clears the canvas selection. A question about the selected card leaves it to
+    // the dock, which clears it on sending.
     const { setEditTarget } = model.drafts;
     const counted = useRef(questions);
 
@@ -211,7 +189,7 @@ export const PromptShellProvider = ({ children }: { children: ReactNode }) => {
 
         for (const entry of ordered) {
             if (entry.handler.current(event)) {
-                // Later listeners see the key as taken; it still propagates.
+                // Later listeners see the key as taken, though it still propagates.
                 event.preventDefault();
 
                 return;
@@ -225,8 +203,7 @@ export const PromptShellProvider = ({ children }: { children: ReactNode }) => {
     }, []);
     const focusField = useCallback(() => {
         dispatch({ type: 'focus.set', on: false });
-        // The dock's box is inert in focus mode, so the caret waits a frame
-        // for it to come back.
+        // The dock's box is inert in focus mode, so the caret waits a frame for it to come back.
         requestAnimationFrame(() => field.current?.focus({ preventScroll: true }));
     }, []);
     const focusCard = useCallback((id: string) => {
@@ -253,8 +230,7 @@ export const PromptShellProvider = ({ children }: { children: ReactNode }) => {
 
         if (!node) return;
 
-        // Emptied first and written a frame later, so repeated words are
-        // announced again.
+        // Emptied first and written a frame later, so repeated words are announced again.
         node.textContent = '';
         cancelAnimationFrame(frame.current);
         frame.current = requestAnimationFrame(() => {
@@ -273,7 +249,7 @@ export const PromptShellProvider = ({ children }: { children: ReactNode }) => {
 
     const { messages, widgets: turnWidgets, activity } = model.chat;
     const replaced = model.doc.replacedIds;
-    // The canvas's widget list is a new array each render; its ids are not.
+    // The canvas's widget list is a new array each render, and its ids are not.
     const canvasKey = model.canvas.widgets.map((widget) => widget.id).join('\n');
     const plans = useMemo(() => {
         const shown = new Set(canvasKey.split('\n'));

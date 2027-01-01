@@ -1,15 +1,8 @@
 import type { ThemeRegistration } from 'shiki';
 
 /**
- * The docs code colours, drawn from the site's colour tokens
- * (src/styles/_root.scss). Shiki inlines each colour as written, so a
- * `var(--color-*)` follows the tokens.
- *
- * Three hues carry the meaning: charcoal for names, mint-dark for keywords,
- * commands and numbers, and the select indigo for strings. Variables and
- * punctuation are a quieter grey, and comments muted and italic. Every hue
- * holds at least 4.5:1 on the page colour (#f6f6e8) except the comment grey
- * (3.4:1), which readers skim.
+ * Shiki inlines each colour as written, so a `var(--color-*)` follows the site's tokens. Every hue
+ * but the comment grey (3.4:1) has at least 4.5:1 contrast on the page colour.
  */
 
 const TEXT = 'var(--color-charcoal)';

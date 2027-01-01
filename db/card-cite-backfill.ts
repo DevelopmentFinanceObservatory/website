@@ -10,42 +10,22 @@ import { shownDataCardIds } from '../src/lib/studio/slotCards.ts';
 import { type LibraryCardCite, libraryArtifact } from './schema.ts';
 
 /**
- * The card citation backfill (db/backfill-card-cites.ts): gives each stored
- * citation of a published Library artifact the id of the card it cites
- * (`LibraryCardCite.card`), so the embed text reads it by id
- * (`storedCreditsOf` in src/lib/share/storedCredits.ts). A row published
- * before citations named their cards holds them in the order of the data
- * cards its share's page shows (`shownDataCardIds`), so the backfill reads
- * the share from dfo-apis and names the citation at each place by the card
- * at that place.
+ * Gives each stored citation of a published Library artifact the id of the card it cites. Older
+ * rows have them in the order of the data cards their share's page shows (`shownDataCardIds`), so
+ * they are matched by place.
  *
- * A withdrawn row is never read, since its citations are erased and a write
- * to it fires the erase trigger (migrations 0033 and 0035). A row is written
- * only when its share shows as many distinct data cards as it holds
- * citations, and only while its citations equal the ones read. The write sets
- * `card_cites` alone, so `updated_at`, the page's last text change, and
- * `revision` stay as they are.
- *
- * dfo-apis answers 404 `not_found` both for a share it does not hold and for
- * a path it has no route for, so a base URL that misses dfo-apis would read
- * every share as gone. The run therefore reads the root of `/v2`
- * (`CONTROL_PATH`) first, and refuses to read any share unless it answers 200
- * with its `stability` and `formats`.
+ * A withdrawn row is never read, since a write to it fires the erase trigger (migrations 0033 and
+ * 0035). dfo-apis answers 404 `not_found` both for a missing share and for an unknown path, so a
+ * wrong base URL would make every share read as gone. The run therefore reads the root of `/v2`
+ * first, and stops unless it answers as dfo-apis does.
  */
 
-/** The event name of each artifact's line. */
 export const ARTIFACT_EVENT = 'library_card_cites_backfill';
-/** The event name of the run's last line, its counts. */
 export const SUMMARY_EVENT = 'library_card_cites_backfill_summary';
-/** The event name of the one line of a run that the control refused. */
 export const REFUSED_EVENT = 'library_card_cites_backfill_refused';
 
-/** The root of `/v2`, which names its `stability` and `formats` only where
- *  the base URL reaches dfo-apis. */
 export const CONTROL_PATH = '/v2';
 
-// What the control read found wrong, or null when the base URL reaches
-// dfo-apis.
 const controlFailure = async (backend: SharesBackend): Promise<object | null> => {
     const headers = new Headers({ accept: 'application/json' });
 
@@ -75,7 +55,6 @@ const controlFailure = async (backend: SharesBackend): Promise<object | null> =>
     }
 };
 
-/** A published artifact's citations as stored. */
 export type CiteRow = {
     id: string;
     slug: string;
@@ -84,16 +63,12 @@ export type CiteRow = {
 };
 
 /**
- * What the backfill did with one artifact. `written`: its citations name
- * their cards. `would_write`: a dry run that would write them. `keyed`:
- * every citation names its card already. `empty`: it holds no citation.
- * `mixed`: some citations name a card and some do not. `share_gone`:
- * dfo-apis answers `not_found` for its share's id. `unreadable`: its share or the cards
- * its page shows could not be read. `count_mismatch`: its share shows a
- * different number of data cards than it holds citations. `duplicate_ids`:
- * its share's page shows one card id more than once, so a place does not
- * name one card. `changed`: its citations changed, or it was withdrawn,
- * after they were read.
+ * `keyed`: every citation names its card already.
+ * `mixed`: some citations name a card and some do not.
+ * `share_gone`: dfo-apis answers `not_found` for the share's id.
+ * `duplicate_ids`: the share's page shows one card id more than once, so a place does not name one
+ * card.
+ * `changed`: the citations changed, or the artifact was withdrawn, after they were read.
  */
 export type CiteOutcome =
     | 'written'
@@ -120,16 +95,12 @@ const OUTCOMES: readonly CiteOutcome[] = [
     'changed',
 ];
 
-// Outcomes that leave a row's citations unnamed for a fault an operator can
-// act on, which fail the run.
+// Outcomes an operator can act on, which fail the run.
 const FAULTS = new Set<CiteOutcome>(['unreadable', 'count_mismatch', 'duplicate_ids', 'changed']);
 
-// Outcomes that leave a row's citations unnamed for good: its share is gone,
-// or its citations were stored half named. Their lines warn, and the summary
-// counts them apart from the faults.
+// Outcomes that leave a row's citations unnamed for good, which only warn.
 const PERMANENT = new Set<CiteOutcome>(['mixed', 'share_gone']);
 
-/** Every published artifact's citations, oldest first. */
 export const readCiteRows = (db: Pick<NodePgDatabase, 'select'>): Promise<CiteRow[]> =>
     db
         .select({
@@ -142,11 +113,7 @@ export const readCiteRows = (db: Pick<NodePgDatabase, 'select'>): Promise<CiteRo
         .where(isNull(libraryArtifact.withdrawnAt))
         .orderBy(asc(libraryArtifact.publishedAt), asc(libraryArtifact.id));
 
-/**
- * Names `row`'s citations by the cards they cite, in one statement that
- * applies only while the row is published and holds the citations read.
- * True when it wrote.
- */
+/** Applies only while the row is published and has the citations read. True when it wrote. */
 export const writeCiteCards = async (
     db: Pick<NodePgDatabase, 'update'>,
     row: CiteRow,
@@ -171,8 +138,6 @@ type Planned =
     | { outcome: Exclude<CiteOutcome, 'written' | 'would_write' | 'changed'>; detail?: object }
     | { outcome: 'ready'; cardCites: LibraryCardCite[] };
 
-// What `row` needs: nothing, a write of its citations named by the cards
-// its share's page shows, or a skip for the reason it names.
 const plan = async (backend: SharesBackend, row: CiteRow): Promise<Planned> => {
     const named = row.cardCites.filter(({ card }) => card !== undefined).length;
 
@@ -215,8 +180,8 @@ const plan = async (backend: SharesBackend, row: CiteRow): Promise<Planned> => {
             ids = shownDataCardIds(await readShareRecord(backend, row.shareId));
         }
     } catch (error) {
-        // The control read showed the base URL reaches dfo-apis, so its `not_found` here names a missing share. A 404 from a proxy
-        // carries another code and is retried.
+        // The control read passed, so dfo-apis' `not_found` names a missing share. A proxy's 404
+        // has another code and is retried.
         if (error instanceof SharesError && error.status === 404 && error.code === 'not_found') {
             return { outcome: 'share_gone' };
         }
@@ -251,17 +216,7 @@ const plan = async (backend: SharesBackend, row: CiteRow): Promise<Planned> => {
     };
 };
 
-/**
- * Backfill `rows`, one at a time: each row's share read from `backend`, and
- * with `write`, its citations written (`writeCiteCards`). Logs one
- * `ARTIFACT_EVENT` line per row, named by its id and slug with its
- * `CiteOutcome`, then one `SUMMARY_EVENT` line counting the outcomes, the
- * faults (`unreadable`, `count_mismatch`, `duplicate_ids`, `changed`) and
- * the permanent states (`share_gone`, `mixed`). 0 when no row was left
- * unnamed for a fault, else 1. When the control read (`CONTROL_PATH`)
- * fails, it logs one `REFUSED_EVENT` line, reads no share, writes no row,
- * and returns 1.
- */
+/** 1 when a fault left a row unnamed or the control read failed, else 0. */
 export const backfillCardCites = async ({
     db,
     rows,

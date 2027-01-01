@@ -28,23 +28,12 @@ const subscribeToVisibility = (onChange: () => void) => {
 };
 
 /**
- * The frame of a stepped figure (DocsFigure), and the only code it ships to
- * the browser. Before it hydrates, and without JavaScript, the page shows the
- * whole figure and `fallback`, the plain numbered list. Once hydrated it
- * shows a step selector: one square button per step, a pause button, and
- * each step's sentence. A button's name carries its step's plain `text`, so
- * the sentences shown beside the buttons are inert: hidden from assistive
- * technology and holding nothing to focus. The chosen step is `data-at` on
- * the figure's SVGs, whose own rules draw that step's parts in full ink and
- * mute the rest.
- *
- * The steps advance on their own while at least half the drawing is in view
- * and the tab is visible. The current step's square fills over the dwell
- * time, and the end of that fill's CSS animation advances the step, so the
- * fill and the clock stay one thing and pausing the animation pauses both.
- * Choosing a square pauses the steps; under reduced motion they start paused.
- * The live region speaks only after a step chosen by hand. The styles are in
- * docs.css and in the SVG files.
+ * The frame of a stepped figure, and the only code it ships to the browser. Until it hydrates, the
+ * page shows `fallback`, the plain numbered list. A button's name has its step's `text`, so the
+ * sentences beside the buttons are inert and hidden from assistive technology.
+ * The end of the current square's CSS fill animation advances the step, so that pausing the
+ * animation also pauses the clock. Under reduced motion the steps start paused. The live region
+ * speaks only after a step chosen by hand.
  */
 const DocsFigureSteps = ({
     graphic,
@@ -74,8 +63,6 @@ const DocsFigureSteps = ({
         () => false,
     );
     const [at, setAt] = useState(1);
-    // Null until the reader presses a button. While null, the steps play
-    // unless the reader asks for reduced motion.
     const [chosenPlaying, setChosenPlaying] = useState<boolean | null>(null);
     const [inView, setInView] = useState(false);
     const [announcement, setAnnouncement] = useState('');
@@ -91,8 +78,8 @@ const DocsFigureSteps = ({
             return;
         }
 
-        // In view once half the drawing shows, or, in a window less than twice
-        // the drawing's height, once the drawing fills half the window.
+        // In view once half the drawing shows, or, in a window less than twice the drawing's
+        // height, once the drawing fills half the window.
         const observer = new IntersectionObserver(
             ([entry]) => {
                 if (!entry) {
@@ -114,8 +101,6 @@ const DocsFigureSteps = ({
         return () => observer.disconnect();
     }, []);
 
-    // The width from the figure's left edge to the window's right edge, which
-    // the side-by-side layout in docs.css may fill.
     useEffect(() => {
         const figure = root.current;
 

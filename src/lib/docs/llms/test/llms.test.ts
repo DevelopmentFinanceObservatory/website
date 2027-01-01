@@ -1,8 +1,3 @@
-/**
- * /llms.txt, the llms-full files, the twin route and their request log, over
- * the fixture corpus. The preface links only to the twins of pages dfo-docs
- * keeps in every corpus (LINKED_DOCS_HREFS).
- */
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
@@ -34,7 +29,6 @@ const CHROME =
 const request = (pathname: string, userAgent = 'ClaudeBot/1.0') =>
     new Request(`http://localhost${pathname}`, { headers: { 'user-agent': userAgent } });
 
-/** The JSON lines `run` writes with console.log. */
 const logged = async (run: () => Promise<unknown>): Promise<Record<string, unknown>[]> => {
     const lines: string[] = [];
     const original = console.log;
@@ -181,7 +175,6 @@ test('an external package keeps its nav position', async (t) => {
 });
 
 test('/llms.txt, /llms-full.txt and the twins list the API reference while the new docs are on', async (t) => {
-    // dfo-apis, serving the fixture document at /v2/openapi.json.
     const fixture = readFileSync(
         path.join(import.meta.dirname, '../../test/fixtures/openapi.json'),
         'utf8',
@@ -223,8 +216,6 @@ test('/llms.txt, /llms-full.txt and the twins list the API reference while the n
     const slug = ['reference', 'api', 'datasets', 'get-dataset'];
     const fullText = async () => (await full.GET(request('/llms-full.txt'))).text();
 
-    // Not served, and the API's document never read, while DOCS_API_REFERENCE
-    // is not `on`.
     process.env.DOCS_API_REFERENCE = 'off';
     assert.deepEqual(await apiEntries(), []);
     assert.doesNotMatch(await fullText(), /^# API reference$/m);
@@ -233,8 +224,6 @@ test('/llms.txt, /llms-full.txt and the twins list the API reference while the n
     assert.equal(reads, 0);
     process.env.DOCS_API_REFERENCE = 'on';
 
-    // dfo-apis unreachable, with no reference built: the twins answer 503
-    // and the llms files say the reference is unavailable.
     const closed = createServer();
 
     closed.listen(0, '127.0.0.1');
@@ -259,7 +248,6 @@ test('/llms.txt, /llms-full.txt and the twins list the API reference while the n
     );
     assert.match((await fullText()).split(/^# API reference$/m)[1] ?? '', /unavailable/);
 
-    // dfo-apis back: the next read after the back-off builds the reference.
     const held = (globalThis as Record<symbol, { failedAt: number } | undefined>)[
         Symbol.for('dfo.docs.apiReference')
     ];
@@ -306,7 +294,6 @@ test('at the public address the read of the API document proves the site', async
     t.mock.method(console, 'warn', () => {});
     delete (globalThis as Record<symbol, unknown>)[Symbol.for('dfo.docs.apiReference')];
 
-    // A copy of the module that holds no reference yet.
     const { apiReference } = (await import(
         // @ts-expect-error -- the query makes Node load the module afresh, and names no file
         '../../reference/served.ts?unread'

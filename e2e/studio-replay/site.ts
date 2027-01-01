@@ -1,13 +1,6 @@
 /**
- * Starts the production build's standalone server (`pnpm build` first) on a
- * free localhost port, with a made-up environment that satisfies
- * src/instrumentation.ts's production checks and reaches nothing: the search
- * API address points at a closed localhost port, the docs corpus is the
- * fixture corpus (DOCS_CORPUS_DIR), the database is the reader's throwaway
- * one (account.ts), the caller key and the visitor token key are
- * made up, keys and
- * visitor limits are off, and no other variable (Sentry, analytics, the Studio harness) is set. The
- * standalone directory holds no env file, so the server reads none.
+ * Starts the production build's standalone server (`pnpm build` first). Its made-up environment
+ * satisfies src/instrumentation.ts's production checks and reaches no outside service.
  */
 import { spawn } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
@@ -24,7 +17,6 @@ const STANDALONE = path.join(BUILD, 'standalone');
 // Port 9 (discard) on localhost: nothing listens, so a call fails at once.
 const NOWHERE = 'http://127.0.0.1:9';
 const START_MS = 60_000;
-// The docs corpus src/instrumentation.ts requires in production: the fixture.
 const DOCS_CORPUS_DIR = path.join(ROOT, 'src', 'lib', 'docs', 'test', 'fixtures', 'corpus');
 
 const freePort = () =>
@@ -40,8 +32,7 @@ const freePort = () =>
         });
     });
 
-// The standalone server serves .next/static and public/ from beside it, as
-// deploy/Dockerfile copies them; links do the same for a local build.
+// The standalone server needs these beside it. deploy/Dockerfile copies them.
 const linkAssets = () => {
     const links: [string, string][] = [
         [path.join(STANDALONE, '.next', 'static'), path.join(BUILD, 'static')],
@@ -55,19 +46,15 @@ const linkAssets = () => {
     }
 };
 
-/** The key the site signs guest cookies and caller digests with. */
 export const CALLER_KEY = 'e2e-caller-key';
 
-/** A key the site signs visitor tokens with, for this run alone. */
 const signingKey = (): string =>
     JSON.stringify({
         ...generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' }),
         kid: 'e2e',
     });
 
-/** Settings of a site that runs as a Cloud Run service. A preload answers its
- *  metadata server with SERVICE_TOKEN, and sends each URL of `moved` to the
- *  address it maps to. */
+/** A preload answers the metadata server, and sends each URL of `moved` to its address. */
 export const serviceSettings = (moved: Record<string, string> = {}): Record<string, string> => {
     const preload = `const send = globalThis.fetch;
         const moved = ${JSON.stringify(moved)};
@@ -82,10 +69,7 @@ export const serviceSettings = (moved: Record<string, string> = {}): Record<stri
     };
 };
 
-/** Resolves with the site's origin and a `stop` once /studio answers 200.
- *  The site signs readers in against `database`'s sessions, signed with its
- *  `secret` (account.ts). `settings` adds to the environment or replaces
- *  parts of it. */
+/** `settings` adds to the environment or replaces parts of it. */
 export const startSite = async (
     database: {
         databaseUrl: string;

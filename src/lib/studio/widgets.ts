@@ -1,13 +1,7 @@
 /**
- * Studio-v1 components → canvas Widgets. A card draws the component the
- * platform resolved, which the frame's `payload` carries (see payload.ts):
- * a chart its series and points, a table its rows, a stat card its value,
- * period, unit and change. A payload without them (the
- * `stored_intent` shape, a scatter chart) falls back to a sketch from the
- * fact summary: each series' `first` / `last` over `window`.
- *
- * Every data card carries `ref`, the component revision it draws, `frame`,
- * the frame it draws from, and `data`, the values it shows, unrounded.
+ * Studio-v1 components to canvas widgets. A card draws the component the frame's `payload`
+ * resolves. A payload without one (the `stored_intent` shape, a scatter chart) falls back to a
+ * sketch from the fact summary: each series' `first` and `last` over `window`.
  */
 
 import type {
@@ -78,10 +72,6 @@ const structuredUnitText = (unit: StructuredUnit): string => {
     return [amount.join(' '), basis && `(${basis})`].filter(Boolean).join(' ');
 };
 
-// A payload unit as text: a plain label as it stands, a currency amount as
-// "USD millions (constant 2023)" or "NGN (constant 2024, donor prices)", a
-// composed unit as the info panel words it ("US Dollar per Total
-// population").
 const payloadUnitText = (unit: PayloadUnit | undefined): string | undefined => {
     if (unit === undefined || typeof unit === 'string') {
         return unit;
@@ -94,12 +84,9 @@ const payloadUnitText = (unit: PayloadUnit | undefined): string | undefined => {
     return structuredUnitText(unit) || undefined;
 };
 
-// The payload names the card's own title. Attribution backstops.
 const titleOf = (payload: Record<string, unknown>, facts: FactSummary): string =>
     payloadTitle(payload) ?? facts.series[0]?.label ?? facts.attribution.label;
 
-// The two periods the frame's numbers describe: the window's ends (or a
-// series' own change bounds when no window shipped).
 const periodsOf = (facts: FactSummary): string[] => {
     if (facts.window) {
         const { start, end } = facts.window;
@@ -129,8 +116,6 @@ const seriesValues = (facts: FactSummary, periods: string[]): SeriesEntry[] =>
                 : [series.first ?? null, series.last ?? null],
     }));
 
-// --- Data: the values a card shows -----------------------------------------
-
 const UNIT_COLUMN = { key: 'unit', label: 'Unit' };
 
 const SERIES_COLUMNS: CardData['columns'] = [
@@ -140,24 +125,19 @@ const SERIES_COLUMNS: CardData['columns'] = [
     UNIT_COLUMN,
 ];
 
-// A row of a card's values table.
 type ValueRow = CardData['rows'][number];
 
-/** Makes a card's values table from its values. Every table drawn from a
- *  payload's values is made here, a method of an object so a caller can
- *  count the tables made (`mock.method`). */
+/** A method of an object, so a test can count the tables made (`mock.method`). */
 export const valuesTable = {
     of: ({ columns, rows }: CardValues): CardData => ({ columns, rows: Array.from(rows) }),
 };
 
-// `rows`, made afresh each time they are iterated.
 const valuesOf = (columns: CardData['columns'], rows: () => Iterator<ValueRow>): CardValues => ({
     columns,
     rows: { [Symbol.iterator]: rows },
 });
 
-// A chart's valued points, one row each, series by series in payload order.
-// An entity-mode bar chart shows each series once, at the shared period.
+// A bar chart with one shared period shows each series once.
 function* chartRows(chart: PayloadChart): Generator<ValueRow> {
     for (const series of chart.series) {
         for (const point of series.points) {
@@ -179,8 +159,6 @@ function* chartRows(chart: PayloadChart): Generator<ValueRow> {
 const chartValues = (chart: PayloadChart): CardValues =>
     valuesOf(SERIES_COLUMNS, () => chartRows(chart));
 
-// A table's rows in its own columns, then each row's unit: a table can mix
-// stat_vars with different units. A status cell has no value.
 function* tableRows(table: PayloadTable): Generator<ValueRow> {
     for (const row of table.rows) {
         yield [
@@ -214,7 +192,6 @@ const tableData = (table: PayloadTable): CardData => valuesTable.of(tableValues(
 
 const statData = (stat: PayloadStat): CardData => valuesTable.of(statValues(stat));
 
-// The fact-summary sketch's values: each series' first and last over the window.
 const sketchData = (facts: FactSummary): CardData => {
     const periods = periodsOf(facts);
     const unit = payloadUnitText(asUnit(facts.unit)) ?? null;
@@ -229,18 +206,11 @@ const sketchData = (facts: FactSummary): CardData => {
     };
 };
 
-// --- Drawing ----------------------------------------------------------------
-
-// What a chart card plots: categories along the axis, one value per
-// category in each series.
 type Plot = Pick<ChartWidget, 'categories' | 'series'>;
 
-// A plot with the platform's own strings for the periods it covers, which
-// `categories` may show formatted.
+// `periods` are the platform's strings, which `categories` may show formatted.
 type PeriodPlot = Plot & { periods: string[] };
 
-// The fact-summary sketch: each series' first and last value over the
-// window. Null when the summary names no period.
 const sketchPlot = (facts: FactSummary): PeriodPlot | null => {
     const periods = periodsOf(facts);
 
@@ -249,9 +219,6 @@ const sketchPlot = (facts: FactSummary): PeriodPlot | null => {
         : null;
 };
 
-// The payload's resolved chart. An entity-mode bar chart draws one bar per
-// series, labelled by the series, at its one shared period; every other
-// chart draws each series across the periods its points cover.
 const payloadPlot = (chart: PayloadChart): PeriodPlot => {
     const { entityPeriod } = chart;
 
@@ -291,7 +258,6 @@ const payloadPlot = (chart: PayloadChart): PeriodPlot => {
     };
 };
 
-// A table card's cells: the sketch pivots periods down and series across.
 type Cells = Pick<TableWidget, 'columns' | 'rows' | 'namesColumn' | 'series'>;
 
 const sketchCells = (facts: FactSummary): Cells | null => {
@@ -322,10 +288,8 @@ const STATUS_LABELS: Record<string, string> = {
     not_applicable: 'Not applicable',
 };
 
-// The payload's resolved table, row for row, in its own column order. A
-// Unit column joins before Value when the rows mix units, as a table over
-// GDP and population does. A status row names its status in the Value cell.
-// The `stat_var` dimension is the column of variable names.
+// A Unit column joins before Value when the rows mix units. A status row names its status in the
+// Value cell. The `stat_var` dimension is the column of variable names.
 const payloadCells = (table: PayloadTable): Cells => {
     const units = table.rows.map((row) => payloadUnitText(row.unit));
     const columns =
@@ -368,9 +332,8 @@ const payloadCells = (table: PayloadTable): Cells => {
 
 type StatFields = Pick<KeyNumberWidget, 'value' | 'unit' | 'period' | 'change' | 'stat'>;
 
-// The headline the card face is drawn from, with its number and unit words
-// as text for the places that print them inline. `period` and `change` are
-// cleared so a redrawn card saved before `stat` keeps none of its old text.
+// `period` and `change` are cleared so a redrawn card saved before `stat` keeps none of its old
+// text.
 const statFields = (stat: StatValue): StatFields => ({
     stat,
     value: faceText(statFace(stat)),
@@ -382,15 +345,12 @@ const statFields = (stat: StatValue): StatFields => ({
 const payloadStatFields = ({ value, period, unit, change }: PayloadStat): StatFields =>
     statFields({ value, period, unit, change });
 
-// The `stored_intent` payload's stat card: the newest value the summary offers.
 const sketchStatFields = (facts: FactSummary): StatFields => {
     const series = facts.series[0];
     const value = series?.last ?? series?.first ?? null;
 
     return value != null ? statFields({ value, unit: asUnit(facts.unit) }) : { value: '—' };
 };
-
-// --- Widgets ----------------------------------------------------------------
 
 const refOf = (frame: CardRef): CardRef => ({
     component_id: frame.component_id,
@@ -467,15 +427,13 @@ const noteWidget = (frame: ComponentCreated): TextWidget => ({
     body: payloadNoteText(frame.payload) ?? '',
 });
 
-// The platform says so in as many words when it has no licence.
+// The platform says so in words when it has no licence.
 const licenceOf = (licence: string | null | undefined): string | null =>
     licence && !/not stated|^unknown$/i.test(licence.trim()) ? licence : null;
 
-/** What a created card cites. The platform's provenance from the resolved
- *  payload, the same one a revised card reads, when every payload source
- *  names its graph dcid in `ref`; otherwise the frame's own provenance, whose
- *  source ids are the dcids. Freshness the chosen provenance leaves null
- *  falls back to the frame's, field by field. */
+/** The resolved payload's provenance, the one a revised card reads, when every source in it names
+ *  its graph dcid in `ref`; otherwise the frame's, whose source ids are the dcids. Freshness the
+ *  chosen one leaves null falls back to the frame's, field by field. */
 const provenanceOf = (frame: ComponentCreated): PayloadProvenance => {
     const { citation, sources, freshness } = frame.provenance;
     const own: PayloadProvenance = {
@@ -484,7 +442,6 @@ const provenanceOf = (frame: ComponentCreated): PayloadProvenance => {
         dataThrough: freshness?.data_through ?? null,
         lastRefreshed: freshness?.last_refreshed ?? null,
         held: readHeld(freshness?.held),
-        // Only the resolved payload states its warnings by kind.
         leftOut: [],
         leftOutCodes: [],
     };
@@ -502,8 +459,8 @@ const provenanceOf = (frame: ComponentCreated): PayloadProvenance => {
     };
 };
 
-// The provenance of a described card's envelope, which holds lineage only:
-// its sources, freshness, warnings and citation live in the description.
+// A described card's provenance holds lineage only: its sources, freshness, warnings and citation
+// are in the description.
 const LINEAGE_ONLY: PayloadProvenance = {
     citation: null,
     sources: [],
@@ -514,12 +471,10 @@ const LINEAGE_ONLY: PayloadProvenance = {
     leftOutCodes: [],
 };
 
-// One line of a source card: "OECD CRS — OECD (CC BY 4.0)".
+// "OECD CRS — OECD (CC BY 4.0)".
 const sourceCardLine = (name: string, publisher: string | null, licence: string | null): string =>
     `${name}${publisher ? ` — ${publisher}` : ''} (${licence ?? 'licence not stated'})`;
 
-// A described source card's lines, from its description, which is its
-// source's document.
 const describedSourceLines = (description: Description): string[] => {
     const gaps = gapsOf(description);
 
@@ -532,8 +487,6 @@ const describedSourceLines = (description: Description): string[] => {
     );
 };
 
-/** A source card: one line per source, from its description when it carries
- *  one, else from provenance. */
 const sourceWidget = (
     frame: ComponentCreated,
     description: Description | undefined,
@@ -552,12 +505,9 @@ const sourceWidget = (
     };
 };
 
-// The unit the More Info panel names, from the fact summary.
 const infoUnit = (facts: FactSummary): string | null => unitDescription(asUnit(facts.unit));
 
-// A described card's sources, from its description: the card face, Download
-// Data and analytics name them as they name a legacy card's. A computed
-// version's inputs are what it read, no credit, and stay out.
+// A computed version's inputs are what it read, no credit, and stay out.
 const describedSources = (description: Description): CardSource[] =>
     description.sources
         .filter((source) => !isInputSource(source))
@@ -571,9 +521,7 @@ const describedSources = (description: Description): CardSource[] =>
 
 const PERIOD_GRAINS: ReadonlySet<unknown> = new Set(['year', 'month', 'day']);
 
-/** A card's period fields, from the period fields of its fact summary
- *  alone. A member outside its form is left out, and the window's two ends
- *  only together. */
+/** A member outside its form is left out, and the window's two ends are only kept together. */
 const periodInfoOf = (facts: FactSummary): CardPeriodInfo => {
     const {
         period_mode: mode,
@@ -607,7 +555,6 @@ const PERIOD_INFO_KEYS = [
     'periodGrain',
 ] as const satisfies readonly (keyof CardPeriodInfo)[];
 
-/** `info` without its period fields. */
 const withoutPeriod = (info: CardInfo): CardInfo => {
     const kept = { ...info };
 
@@ -618,13 +565,9 @@ const withoutPeriod = (info: CardInfo): CardInfo => {
     return kept;
 };
 
-/** The card's More Info payload: attribution, window and unit from the fact
- *  summary; the citation, freshness and what the data leaves out
- *  from provenance; and the stored description when the payload carries one.
- *  The sources come from the description on a described card. A legacy card
- *  takes them from provenance, and the panel fetches the graph's own name
- *  for each later, by the source's dcid: its `ref` where it has one, else
- *  its id. */
+/** The sources come from the description on a described card. A legacy card takes them from
+ *  provenance, and the panel fetches the graph's name for each later, by the source's dcid: its
+ *  `ref` where it has one, else its id. */
 const infoOf = (
     facts: FactSummary,
     provenance: PayloadProvenance,
@@ -662,7 +605,6 @@ const infoOf = (
     };
 };
 
-// `info` with `warnings`, those of the version it is of, in place of its own.
 const withWarnings = (info: CardInfo, warnings: unknown): CardInfo => {
     const stated = warningsOf(warnings);
     const next = { ...info };
@@ -679,8 +621,6 @@ const componentWidget = (
     switch (frame.type) {
         case 'stat_card':
             return statWidget(frame);
-        // Our chart atom draws lines and bars; a scatter reads acceptably as
-        // a line until a native scatter view lands.
         case 'line_chart':
         case 'bar_chart':
         case 'scatter_chart':
@@ -697,8 +637,6 @@ const componentWidget = (
     }
 };
 
-/** The plan step a frame's `created_from`, or a stored card, names, when it
- *  names both ids as non-empty strings. */
 export const planStepOf = (
     from: Pick<CreatedFrom, 'plan_version_id' | 'plan_step_id'> | null | undefined,
 ): PlanStepLink | null => {
@@ -710,7 +648,6 @@ export const planStepOf = (
         : null;
 };
 
-/** One created component → one canvas widget. */
 export const widgetFromComponent = (frame: ComponentCreated): Widget | null => {
     const description = describedBy(frameDescription(frame));
     const widget = componentWidget(frame, description);
@@ -718,7 +655,7 @@ export const widgetFromComponent = (frame: ComponentCreated): Widget | null => {
     const cardChanges = cardChangesOf(frame.card_changes);
 
     if (!widget || widget.kind === 'text') {
-        // A note carries no data of its own, so it gets no info panel.
+        // A note has no data, so it gets no info panel.
         return widget;
     }
 
@@ -735,8 +672,6 @@ export const widgetFromComponent = (frame: ComponentCreated): Widget | null => {
     };
 };
 
-// The held widget redrawn from a payload of its own kind; undefined when
-// the payload holds no resolved component of that kind.
 const redraw = (widget: Widget, payload: Record<string, unknown>): Widget | undefined => {
     switch (widget.kind) {
         case 'key_number': {
@@ -775,10 +710,8 @@ const redraw = (widget: Widget, payload: Record<string, unknown>): Widget | unde
             const table = payloadTable(payload);
             const held = { ...widget };
 
-            // The new cells carry their own `namesColumn` and `series`, or
-            // none. The previous revision's `namesColumn` would shorten the
-            // new table's places as if they were variable names, and a
-            // sketch's `series` would transpose the payload's dimension
+            // The previous revision's `namesColumn` would shorten the new table's places as if they
+            // were variable names, and a sketch's `series` would transpose the payload's dimension
             // columns and pad its years as values.
             delete held.namesColumn;
             delete held.series;
@@ -793,9 +726,6 @@ const redraw = (widget: Widget, payload: Record<string, unknown>): Widget | unde
     }
 };
 
-// The values of the component of `kind` that `payload` resolves, as
-// `redraw` draws them, or undefined for a note or a payload that resolves
-// none of that kind.
 const payloadValues = (
     kind: Widget['kind'],
     payload: Record<string, unknown>,
@@ -821,12 +751,8 @@ const payloadValues = (
     }
 };
 
-// The info of a card redrawn from `frame`, whose info was `info`: the
-// payload's own when it carries provenance or a description (a refused one
-// included), else `info` with the summary's unit and period fields. A v2
-// frame states all it knows of its revision, so a `comp_` card keeps nothing
-// of the last one: with no description on the frame it has none. Its
-// warnings are the frame's, so a frame that names none clears those it had.
+// A v2 frame states all it knows of its revision, so a `comp_` card keeps nothing of the last one.
+// A frame that names no warnings clears those the card had.
 const revisedInfo = (
     info: CardInfo | undefined,
     frame: ComponentRevised,
@@ -846,13 +772,7 @@ const revisedInfo = (
     return revised && withWarnings(revised, frame.warnings);
 };
 
-/**
- * What `reviseWidget` makes of `widget` under `frame`, for a reader that
- * needs no drawing and no values table: the card's info and its values,
- * with rows made on demand (`CardValues`). Null where the card it makes is a
- * note or holds no values. The values are what the card's `data` is made
- * from (`payloadValues`), and the info is the card's (`revisedInfo`).
- */
+/** As `reviseWidget`, for a reader that needs no drawing and no values table. */
 export const revisedValues = (
     widget: Widget,
     frame: ComponentRevised,
@@ -864,8 +784,6 @@ export const revisedValues = (
         return { info: revisedInfo(widget.info, frame, read), values };
     }
 
-    // `reviseWidget` leaves a card whose payload resolves nothing of its
-    // kind as it was.
     return widget.kind !== 'text' && widget.data
         ? { info: widget.info, values: widget.data }
         : null;
@@ -875,17 +793,12 @@ const retitle = (widget: Widget, title: string): Widget =>
     widget.kind === 'key_number' ? { ...widget, label: title } : { ...widget, title };
 
 /**
- * Apply a `component.revised` frame to the widget we hold. Only a payload
- * replaces what the card shows: its title, and its drawing, values and ref
- * when the payload resolves a component of the card's kind. A frame without
- * a payload leaves the card as it is; useChat then reads the revision by id
- * and applies its payload here. `read` is the payload's description as its
- * frame's reader took it; a caller that has read it passes it on.
+ * Applies a `component.revised` frame. Only a payload replaces what the card shows: a frame without
+ * one leaves the card as it is, and useChat then reads the revision by id and applies its payload
+ * here. `read` is the payload's description when the caller has already read it.
  *
- * A v2 frame, or a payload with provenance or a description, rebuilds the
- * card's info from its own facts. A refused description counts, so the card's More Info
- * falls back to the legacy panel over the new data and drops the previous
- * revision's description.
+ * A refused description counts as one, so More Info falls back to the legacy panel over the new
+ * data and drops the previous revision's description.
  */
 export const reviseWidget = (
     widget: Widget,
@@ -908,16 +821,14 @@ export const reviseWidget = (
 
     const drawnFrom = payloadFrameRef(payload) ?? redrawn.frame;
 
-    // `component.revised` carries no unit offer. The created card's offer
-    // holds while the redrawn frame reads the spec the offer describes and
-    // goes when it reads another, whose units the offer does not describe.
+    // `component.revised` has no unit offer. The created card's offer stays while the redrawn frame
+    // reads the spec the offer describes, and goes when it reads another.
     if (redrawn.unitChange && drawnFrom?.spec_id !== redrawn.unitChange.spec_id) {
         delete redrawn.unitChange;
     }
 
-    // A frame's `card_changes`, narrowed as the created frame's is, sets
-    // the years and places offer, and `null` removes it. Without the member
-    // the offer holds by the unit offer's rule.
+    // `null` removes the years and places offer. Without the member the offer stays by the unit
+    // offer's rule.
     const cardChanges =
         frame.card_changes === undefined ? undefined : cardChangesOf(frame.card_changes);
 

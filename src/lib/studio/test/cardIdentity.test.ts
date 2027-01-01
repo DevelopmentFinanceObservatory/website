@@ -9,7 +9,6 @@ import {
     successorsOf,
 } from '../cardIdentity.ts';
 
-// c1 was replaced by c2, and c2 by c3.
 const replaced = { c2: 'c1', c3: 'c2' };
 const cards = [
     { id: 'c3', turn: 1 },
@@ -29,8 +28,6 @@ test('a card stands for every card of its chain while the canvas holds it, and n
         );
     }
 
-    // A card the conversation no longer holds stands for nothing, and a card
-    // outside any chain stands for itself.
     assert.equal(currentCard('c1', [{ id: 'x', turn: 2 }], replaced, null), null);
     assert.equal(currentCard('x', cards, replaced, null)?.id, 'x');
 });
@@ -77,9 +74,7 @@ test('a card page stands for a chat card with facts on the canvas, and not for a
 
     assert.equal(cardPageStands('c3', held, canvasIds, replaced), true);
     assert.equal(cardPageStands('c1', held, canvasIds, replaced), true);
-    // A note the reader added is on the canvas only.
     assert.equal(cardPageStands('note', held, canvasIds, replaced), false);
-    // A note a save holds among the conversation's cards carries no facts.
     assert.equal(cardPageStands('saved-note', held, canvasIds, replaced), false);
     assert.equal(cardPageStands('c3', held, ['x'], replaced), false);
 });

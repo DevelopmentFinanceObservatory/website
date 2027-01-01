@@ -139,7 +139,6 @@ test('overviewOf runs groups oldest first and folds all but the newest three', (
     assert.equal(overviewOf(input({})).empty, true);
 });
 
-// Each row: a transcript, its Activity, and what the newest group then reads.
 const IRREGULAR: {
     name: string;
     extra: Partial<SessionInput>;
@@ -276,7 +275,6 @@ test('overviewOf shows stage rows only on the newest group while it has no reply
 
     assert.deepEqual(done.groups[0]?.stages, []);
 
-    // A failed row's note is its step's detail, else why the turn failed.
     const failedTurn = (summary?: string) =>
         overviewOf(
             input({
@@ -335,7 +333,6 @@ test('a removed card moves to the removed rows and out of its question', () => {
         view.removed.map((card) => card.id),
         ['a'],
     );
-    // The question still made two cards.
     assert.equal(view.groups[0]?.words, '2 cards');
 });
 
@@ -363,7 +360,6 @@ test('a unit change shows on its card row while it runs and when it is refused',
         state: 'refused',
         text: 'The card moved on.',
     });
-    // The newest group stays the question, which has its reply.
     assert.equal(runningView.groups[0]?.words, '1 card');
 });
 
@@ -447,7 +443,6 @@ test('the plan line and page read an approved plan, and a live plan waits for th
     });
     assert.equal(overviewOf(waiting).groups[0]?.words, 'Waiting for you');
     assert.equal(planPageOf(waiting, 1)?.steps[0]?.state, 'pending');
-    // A live plan's caveats are not yet the session's.
     assert.deepEqual(overviewOf(waiting).keep, []);
 });
 
@@ -548,15 +543,12 @@ test('a plan page reads each step from the activity lines that name it', () => {
 
     assert.deepEqual(states([line('s1', 'complete'), line('s2', 'running')]), ['done', 'running']);
     assert.deepEqual(states([line('s1', 'failed')]), ['failed', 'pending']);
-    // On a stopped turn skipped and open lines read skipped.
     assert.deepEqual(states([line('s1', 'skipped')], false), ['skipped', 'skipped']);
     assert.deepEqual(states([line('s1', 'complete'), line('s2', 'running')], false), [
         'done',
         'skipped',
     ]);
-    // A settled step reads running until a later step has a line.
     assert.deepEqual(states([line('s1', 'complete')]), ['running', 'pending']);
-    // A line of another plan version names no step of this plan.
     assert.deepEqual(states([line('s1', 'complete', 'pv0')]), ['pending', 'pending']);
 });
 
@@ -746,7 +738,6 @@ test('a described card gives the caveats, sources and dataset; a card without a 
         { measure: 'gross disbursements', source: 'OECD CRS', years: '2010 to 2024' },
         { measure: 'External debt stocks', source: 'World Bank IDS', years: '2010 to 2024' },
     ]);
-    // A computed figure lists every source it credits.
     assert.deepEqual(
         datasetsOf(
             input({
@@ -761,7 +752,6 @@ test('a described card gives the caveats, sources and dataset; a card without a 
     assert.equal(sourcePageOf(base, 'dcid:WorldBankIDS')?.licence, 'CC BY 4.0');
     assert.equal(pageTitleOf(base, { kind: 'source', id: 'gone' }), null);
 
-    // A card saved with one source by id and name keeps a source page.
     const single = input({
         widgets: [chart('s', 1, { sourceId: 'dcid:IMF', sourceName: 'IMF', licence: 'Open' })],
         canvasIds: ['s'],
@@ -769,9 +759,6 @@ test('a described card gives the caveats, sources and dataset; a card without a 
 
     assert.equal(sourcePageOf(single, 'dcid:IMF')?.licence, 'Open');
 
-    // Cards of one source in either canvas order give the same row. A shared
-    // coverage shows, differing ones leave the row's line off and give the
-    // source's page their span, and refresh dates span.
     const imf = (id: string, dataThrough: string, lastRefreshed: string | null) =>
         chart(id, 1, { sourceId: 'dcid:IMF', sourceName: 'IMF', dataThrough, lastRefreshed });
     const cases: [string, ReturnType<typeof imf>[], (string | null)[]][] = [
@@ -866,8 +853,6 @@ test('shortName uses the acronym only when it spells the words it follows', () =
 });
 
 test('a card a later question replaced stays in the question that first made it', () => {
-    // Turn 1 made `a`; turn 2 drew `a2` in its place, which keeps the turn
-    // that made the chain's first card as `madeIn`, saved with the card.
     const base = input({
         messages: [ask('Q1', 1), reply('One.'), ask('Q2', 2), reply('Changed it.')],
         widgets: [{ ...chart('a2', 2), madeIn: 1 }],
@@ -885,7 +870,6 @@ test('a card a later question replaced stays in the question that first made it'
     );
     assert.equal(view.groups[1]?.quiet, false);
     assert.equal(turnPageOf(base, 2)?.changed.length, 1);
-    // A card that replaced none shows under the turn it carries.
     assert.deepEqual(
         overviewOf({ ...base, widgets: [chart('a2', 2)] }).groups.map(
             (group) => group.cards.length,
@@ -895,7 +879,6 @@ test('a card a later question replaced stays in the question that first made it'
 });
 
 test('a question whose cards have all left the canvas says how many were removed', () => {
-    // Turn 2 redrew turn 1's card as a new card: nothing ties the two.
     const view = overviewOf(
         input({
             messages: [ask('Q1', 1), reply('One.'), ask('Q2', 2), reply('Redrawn.')],

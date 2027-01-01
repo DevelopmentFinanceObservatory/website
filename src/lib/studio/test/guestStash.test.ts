@@ -1,7 +1,4 @@
-/**
- * `guestStash.ts`: a guest's session survives the trip through sign-in,
- * is read back once, and every storage failure reads as nothing stashed.
- */
+/** A guest's session is read back once, and every storage failure reads as nothing stashed. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -15,7 +12,6 @@ import {
 
 import type { SavedConversation } from '@/lib/chat/history';
 
-/** A Storage over a Map, as `sessionStorage` behaves. */
 class MemoryStorage {
     items = new Map<string, string>();
 
@@ -127,14 +123,11 @@ test('a guest gets back only the session they put aside, once', () => {
     const storage = new MemoryStorage();
     const get = () => storage;
 
-    // A plain reload.
     stashGuestSession(get, saved);
     assert.equal(returnGuestSession(get), null);
 
     assert.equal(putGuestSessionAside(get, saved, pause), true);
 
-    // The page that leaves brings it up to date, and an empty Studio that
-    // unmounts leaves it there.
     const later = { ...saved, updatedAt: 2 };
 
     stashGuestSession(get, later);
@@ -178,7 +171,6 @@ test('a session put aside is dropped after its time', () => {
 
     for (const read of [returnGuestSession, takeGuestSession]) {
         putGuestSessionAside(get, saved, pause, 0);
-        // Leaving the page does not start the time again.
         stashGuestSession(get, saved, ASIDE_MS - 1);
 
         assert.equal(read(get, ASIDE_MS), null);

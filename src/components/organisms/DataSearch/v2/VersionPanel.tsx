@@ -30,12 +30,6 @@ import {
 } from '@/lib/search/v2/versionOpen';
 import { withdrawnLinkText } from '@/lib/search/withdrawn';
 
-/**
- * A definite part's version actions on the v2 answer: a download of each
- * file of its dataset's latest version (route 8, then route 11's 302 to
- * storage), and a copy of its permalink (`/data?spec=`), which opens the
- * dataset, edited or not, at its latest version.
- */
 export const PartVersionActions = ({ dataset }: { dataset: string }) => {
     const [state, setState] = useState<
         { phase: 'idle' } | { phase: 'loading' } | { phase: 'failed'; text: string }
@@ -207,12 +201,8 @@ const readShare = async (id: string, signal: AbortSignal): Promise<OpenedShare |
     return res.ok ? openedShareOf(await res.json(), id) : null;
 };
 
-/**
- * A share or dataset link opened on the `/v2` version path
- * (src/lib/search/v2/versionOpen): each part's version facts, its series,
- * its first rows and its files, or a line for one that did not open. The
- * parent keys it by the link, so another link mounts a fresh view.
- */
+/** A share or dataset link opened on the `/v2` version path. The parent keys it by the link, so
+ *  another link mounts a fresh view. */
 export const OpenedLinkView = ({
     link,
 }: {
@@ -222,8 +212,6 @@ export const OpenedLinkView = ({
     const [opened, setOpened] = useState<Opened>({ phase: 'loading' });
     const key = link.kind === 'share' ? `share:${link.id}` : JSON.stringify(link.targets);
 
-    // Reads the link's parts; the effect sets `opened` once the read ends,
-    // unless its signal aborted first.
     const open = useEffectEvent(async (signal: AbortSignal): Promise<Opened> => {
         try {
             const share = link.kind === 'share' ? await readShare(link.id, signal) : null;

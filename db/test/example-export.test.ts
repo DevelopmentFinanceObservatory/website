@@ -11,7 +11,6 @@ import {
     studioExamples,
 } from '../example-export.ts';
 
-// A dataset that holds `studio_examples` when `exists`, and records each call.
 const fakeDataset = (exists: boolean) => {
     const calls: unknown[][] = [];
 
@@ -35,7 +34,6 @@ const fakeDataset = (exists: boolean) => {
     };
 };
 
-// A lock that records when it is held.
 const recordingLock =
     (calls: unknown[][]) =>
     async <T>(work: () => Promise<T>) => {

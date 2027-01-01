@@ -7,22 +7,15 @@ import { searchApiBase } from '../src/lib/searchApi.ts';
 import { openPool } from '../scripts/open-pool.ts';
 import { backfillCardCites, readCiteRows } from './card-cite-backfill.ts';
 
-// Names each stored Library citation by the card it cites
-// (db/card-cite-backfill.ts). Bundled by `pnpm build:backfill-card-cites`.
+// Names each stored Library citation by the card it cites.
 //
-//   node db/backfill-card-cites.ts             # dry run: log what a write would do
-//   node db/backfill-card-cites.ts --write     # write the citations' card ids
+// node db/backfill-card-cites.ts # dry run: log what a write would do
+// node db/backfill-card-cites.ts --write # write the citations' card ids
 //
-// It reads the database as the runtime does, through WEBSITE_DB_* over the
-// Cloud SQL connector, or DATABASE_URL locally, and each artifact's share
-// from dfo-apis at SEARCH_API_BASE through `apisSiteFetch`, which adds the
-// runtime service account's ID token on Cloud Run. It exits 0 when no
-// artifact was left unnamed for a fault, 1 otherwise, and 2 on a usage
-// error. It reads no share, and exits 1, unless dfo-apis' Presentation API
-// health route answers at SEARCH_API_BASE (`CONTROL_PATH`).
+// Connects through WEBSITE_DB_* over the Cloud SQL connector, or DATABASE_URL locally, and reads
+// shares from dfo-apis at SEARCH_API_BASE. Exits 0 when no artifact was left unnamed for a fault, 1
+// otherwise, and 2 on a usage error.
 
-// How long the run waits for the pool to close, and then for its log lines
-// to reach the reader, before it exits.
 const CLOSE_MS = 5_000;
 const DRAIN_MS = 60_000;
 
@@ -54,8 +47,7 @@ const main = async (): Promise<0 | 1 | 2> => {
         return values.help ? 0 : 2;
     }
 
-    // The backfill is the site's own, made for no visitor, so it names no
-    // caller.
+    // The run is for no visitor, so it names no caller.
     const backend = { base: searchApiBase(), fetch: apisSiteFetch, nameCaller: () => {} };
     const { pool, close } = await openPool();
 
@@ -74,17 +66,14 @@ const main = async (): Promise<0 | 1 | 2> => {
     }
 };
 
-// Resolves once every line written to `stream` so far has been handed to
-// the reader: a write's callback runs after the writes queued before it.
+// A write's callback runs after the writes queued before it.
 const drained = (stream: NodeJS.WriteStream): Promise<void> =>
     new Promise((resolve) => {
         stream.write('', () => resolve());
     });
 
-// The command exits once the run ends and its lines are out, so a
-// connection or connector left open cannot hold the execution to its task
-// timeout. A pipe's writes can be asynchronous, so the exit waits for both
-// streams to drain, for at most DRAIN_MS.
+// Exits explicitly, so an open connection cannot hold the execution to its task timeout. Pipe
+// writes can be asynchronous, hence the drain.
 void main()
     .catch((error: unknown) => {
         console.error('ERROR:', error instanceof Error ? error.stack : error);

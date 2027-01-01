@@ -1,7 +1,3 @@
-/**
- * Explore's lists as rows for a CSV file: a scoped list as shown, and a
- * value list's members.
- */
 import { columnsByUse } from './lists.ts';
 import type { Model, ScopedList } from './model.ts';
 import { declarerWords, filterScopedList, GROUPS, membersHaveCodes, openColumns } from './model.ts';
@@ -9,15 +5,7 @@ import { patternGroups } from './sentence.ts';
 import { csvFileName } from './sheet.ts';
 import type { ProvenanceUsage } from './wire.ts';
 
-/**
- * The rows of a scoped list that the filter text keeps (filterScopedList),
- * group by group, under a header. The counts are the StatVar total, or one
- * column per dataset the list counts, in the table's order (columnsByUse),
- * headed by the dataset's label. Labels two columns share carry the words
- * for each dataset's origin, read by `origin` as a node's `declared_by`
- * with null for the DFO's, and labels two columns of one origin share
- * also carry the dataset's dcid.
- */
+/** Labels two columns share gain the datasets' origins, and within one origin their dcids. */
 export function scopedListTable(
     model: Model,
     list: ScopedList,
@@ -61,12 +49,7 @@ export function scopedListTable(
     return [['dcid', 'label', 'group', 'value_list', ...countHeads], ...rows];
 }
 
-/**
- * A value list's members in list order: dcid, label, classification code
- * when some member has one, the broader members of the same list, then one
- * column per open property any member carries (openColumns), headed by the
- * property's dcid. Several values in a cell are separated by semicolons.
- */
+/** Broader members are those of the same list. */
 export function valueListTable(model: Model, listId: string): readonly (readonly string[])[] {
     const members = model.members(listId);
     const inList = new Set(members);
@@ -85,17 +68,10 @@ export function valueListTable(model: Model, listId: string): readonly (readonly
     return [['dcid', 'label', ...(codes ? ['code'] : []), 'broader', ...fields], ...rows];
 }
 
-/** A value list's CSV file name from its label, ending `-partial.csv` when the list is partial. */
 export const valueListFileName = (model: Model, listId: string): string =>
     csvFileName(model.label(listId), { partial: !model.membersComplete(listId) });
 
-/**
- * A dataset's patterns, group by group as patternGroups orders them, most
- * StatVars first inside each: the split combination's number and its
- * constraint properties (`split`, joined with "; " in the order the panel
- * names them), each identity field by dcid, the StatVar count and the
- * examples. Other cells with several values separate them with semicolons.
- */
+/** `split` has the constraint properties in the order the panel names them. */
 export function patternTable(model: Model, datasetId: string): readonly (readonly string[])[] {
     const groups = patternGroups(model.dataset(datasetId)?.patterns ?? []);
     const rows = groups.flatMap((group, index) =>
@@ -133,6 +109,5 @@ export function patternTable(model: Model, datasetId: string): readonly (readonl
     ];
 }
 
-/** A dataset's patterns CSV file name from its label. */
 export const patternFileName = (model: Model, datasetId: string): string =>
     csvFileName(`${model.label(datasetId)} patterns`);

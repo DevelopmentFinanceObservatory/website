@@ -4,10 +4,8 @@ import styles from './ShareModal.module.scss';
 
 import Button from '@/components/atoms/Button/Button';
 
-/** Where a link's removal stands, once asked for. */
 export type RemoveState = 'busy' | 'refused' | 'failed';
 
-/** The question before a link is removed, with its two answers. */
 const RemoveQuestion = ({
     ref,
     keepRef,

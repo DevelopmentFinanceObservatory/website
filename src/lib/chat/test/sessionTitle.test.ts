@@ -1,7 +1,3 @@
-/**
- * `sessionTitle.ts`: a session's names once saved, shared, forked or kept
- * through a guest's sign-in, and what it shows.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -38,7 +34,6 @@ const save = (
 const reader = (text: string): SessionTitle => ({ typed: text });
 const harness = (text: string): SessionTitle => ({ written: text });
 
-// The ways a save is read back.
 const guestTrip = (saved: SavedConversation) => {
     const held = new Map<string, string>();
     const storage = () => ({
@@ -69,7 +64,6 @@ for (const [name, read] of Object.entries(READS)) {
             [{}, LONG],
             [harness('Health aid to Kenya'), QUESTION],
             [reader('My notes'), QUESTION],
-            // Typed out by the reader, the first question is a name too.
             [reader(QUESTION), QUESTION],
             [harness(QUESTION), QUESTION],
         ] as const) {
@@ -129,7 +123,6 @@ test('an unnamed session shows a placeholder until its first turn ends', () => {
         [running, 'New session'],
         [chat({ plan: plan(true) }), 'New session'],
         [chat({ clarify: {} as ChatState['clarify'] }), 'New session'],
-        // An answer to a pause continues the first turn.
         [
             chat({
                 thinking: true,
@@ -137,7 +130,6 @@ test('an unnamed session shows a placeholder until its first turn ends', () => {
             }),
             'New session',
         ],
-        // A refused first question, asked again.
         [
             chat({
                 thinking: true,

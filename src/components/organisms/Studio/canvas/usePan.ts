@@ -6,28 +6,20 @@ import { scrollerOf } from './board';
 import { cardPressAction } from './cardPress';
 
 /**
- * Grab-the-background panning. The empty sheet drags the view up and down,
- * and so do the cards wherever cardPress.ts says a press pans (touch on card
- * content, any card on a read-only canvas). The view eases
- * toward the grab point viscously while held, and glides out on decaying
- * momentum after release. `flyTo` scrolls smoothly to a board height,
- * killing any lingering glide first (its frame loop would fight the flight).
+ * Grab-the-background panning, and panning from the cards wherever cardPress.ts says a press pans.
+ * The view eases toward the grab point while held and glides on after release.
  */
 const PAN_FOLLOW = 0.25;
 const PAN_DECAY = 0.92;
 
 export const usePan = (boardRef: RefObject<HTMLDivElement | null>, column = false) => {
     const [panning, setPanning] = useState(false);
-    // Pointer + scroll offsets at pan start, the eased target while held,
-    // and the glide velocity after release.
     const startRef = useRef<{ y: number; top: number } | null>(null);
     const targetRef = useRef<number | null>(null);
     const velRef = useRef(0);
     const rafRef = useRef(0);
-    // Distinguishes a plain click on the sheet (→ test shockwave) from the
-    // tail end of a pan — and remembers whether the press landed on a card
-    // (pointer capture retargets the click to the board, so the click's own
-    // target can't tell).
+    // Tells a plain click on the sheet from the end of a pan, and whether the press landed on a
+    // card: pointer capture retargets the click to the board, so the click's target cannot tell.
     const movedRef = useRef(false);
     const fromCardRef = useRef(false);
 
@@ -65,8 +57,6 @@ export const usePan = (boardRef: RefObject<HTMLDivElement | null>, column = fals
     };
 
     const startPan = (event: React.PointerEvent<HTMLDivElement>) => {
-        // Interactive bits on the sheet (beacons, inputs) keep the pointer to
-        // themselves; on a card, the card's press decision rules.
         const card = cardPressAction(event, column);
 
         if (
@@ -80,10 +70,9 @@ export const usePan = (boardRef: RefObject<HTMLDivElement | null>, column = fals
 
         event.preventDefault();
 
-        // A press on a chart's canvas is NOT captured: capture would retarget
-        // the tap's `click` to the board and Chart.js would never see it (its
-        // touch tooltip rides on click). The pan still runs off the bubbling
-        // moves; it only loses the pointer if it leaves the board mid-pan.
+        // A press on a chart's canvas is not captured: capture would retarget the tap's `click` to
+        // the board, and Chart.js's touch tooltip relies on that click. The pan loses the pointer
+        // only if it leaves the board.
         if (!(event.target as HTMLElement).closest('canvas')) {
             event.currentTarget.setPointerCapture(event.pointerId);
         }
@@ -117,21 +106,19 @@ export const usePan = (boardRef: RefObject<HTMLDivElement | null>, column = fals
             return;
         }
 
-        // The frame loop keeps running on momentum until it dies down.
         startRef.current = null;
         targetRef.current = null;
         setPanning(false);
     };
 
-    // Kill a lingering glide (before a programmatic smooth scroll).
     const stopGlide = useCallback(() => {
         cancelAnimationFrame(rafRef.current);
         rafRef.current = 0;
         velRef.current = 0;
     }, []);
 
-    // Fly the view so that board height `cy` sits in the middle.
     const flyTo = (cy: number, viewHeight: number) => {
+        // A lingering glide's frame loop would fight the smooth scroll.
         stopGlide();
         scrollerOf(boardRef)?.scrollTo({ top: cy - viewHeight / 2, behavior: 'smooth' });
     };
@@ -144,8 +131,6 @@ export const usePan = (boardRef: RefObject<HTMLDivElement | null>, column = fals
         stopGlide,
         flyTo,
         isPanning: () => startRef.current !== null,
-        // For the board's click handler: was this a pan, and did it start on
-        // a card?
         panMoved: () => movedRef.current,
         panFromCard: () => fromCardRef.current,
     };

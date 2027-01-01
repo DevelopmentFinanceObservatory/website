@@ -3,12 +3,9 @@
 import { type RefObject, useEffect } from 'react';
 
 /**
- * Grows a textarea to its text in browsers without `field-sizing` (Safari
- * before 26.2, Firefox before 152), which keep it at its `rows`. The
- * stylesheet's `max-height` caps it. The text, a web font that loads
- * after mount and a window resize (the root font scales with the viewport)
- * each change the height, so each one re-measures. Browsers with
- * `field-sizing` skip it, since an inline height would override the CSS.
+ * For browsers without `field-sizing` (Safari before 26.2, Firefox before 152). A late web font and
+ * a window resize change the height too. Browsers with `field-sizing` skip it, since an inline
+ * height would override the CSS.
  */
 export function useGrowFallback(
     ref: RefObject<HTMLElement | null>,
@@ -26,8 +23,7 @@ export function useGrowFallback(
             return;
         }
 
-        // A hidden field measures 0, so it keeps `auto` (its `rows`) until
-        // the next measure finds it laid out.
+        // A hidden field measures 0, so it keeps `auto` until the next measure.
         const measure = () => {
             el.style.height = 'auto';
 

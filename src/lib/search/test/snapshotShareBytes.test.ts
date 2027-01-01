@@ -1,7 +1,6 @@
 /**
- * A snapshot share saved on the `/v2` version path, reopened on the download
- * path, which serves the zip of its version, or the kept bytes whose SHA-256
- * is the digest the share stored when the version omits its file.
+ * A reopened snapshot serves the zip of its version, or the kept bytes whose SHA-256 is the digest
+ * the share stored when the version omits its file.
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -24,7 +23,6 @@ const VERSION = `/v2/datasets/${SPEC}/versions/${CV}`;
 
 const sha256 = (bytes: string): string => createHash('sha256').update(bytes).digest('hex');
 
-// The version's stored files. The bundle is written after the capture.
 const BYTES: Record<string, string> = {
     csv: 'country,year,value\nKEN,2024,1\n',
     parquet: 'PAR1 frame PAR1',
@@ -34,8 +32,6 @@ const BYTES: Record<string, string> = {
 
 const storage = (format: string): string => `https://storage.test/${format}`;
 
-/** A dfo-apis double holding one version whose bundle is `bundle`. Every
- *  file link answers 302 to its storage URL, whose bytes `served` reads. */
 const fakeApi = () => {
     let bundle: 'pending' | 'stored' = 'pending';
     const formats = (): string[] =>
@@ -88,7 +84,6 @@ const fakeApi = () => {
 
     return {
         fetchImpl,
-        // The bytes dfo-apis keeps for a stored digest that the version's facts name no file for.
         exactFile: async ({ digest }: { digest: string }) => {
             const format = formats().find((name) => digest === `sha256:${sha256(BYTES[name]!)}`);
 
@@ -99,7 +94,6 @@ const fakeApi = () => {
         setBundle: (state: typeof bundle) => {
             bundle = state;
         },
-        // The bytes behind a storage URL.
         served: (location: string): string => {
             const format = formats().find((name) => location === storage(name));
 
@@ -121,8 +115,6 @@ const record = (payload: unknown): ShareRecord => ({
     createdAt: '2026-12-15T00:00:00Z',
 });
 
-/** The payload POST /api/share stored for a one-part snapshot of the file
- *  `artifact_digest` names; `version` is set on a capture from the /v2 path. */
 const saved = (artifact_digest: string, version?: string) => ({
     query: 'aid to Kenya',
     parts: [
@@ -144,8 +136,6 @@ const saved = (artifact_digest: string, version?: string) => ({
 
 const CSV_DIGEST = `sha256:${sha256(BYTES.csv!)}`;
 
-/** Reopens the stored `payload` and downloads it as the download route
- *  does, returning the bytes served. */
 const download = async (
     api: ReturnType<typeof fakeApi>,
     payload: unknown,
@@ -176,7 +166,6 @@ const download = async (
     return { bytes: api.served(answer.location), digest: target.artifactDigest };
 };
 
-// A part captured before `/v2` stored no `version`.
 const withoutVersion = (payload: { parts: Record<string, unknown>[] }) => ({
     ...payload,
     parts: payload.parts.map((part) => {

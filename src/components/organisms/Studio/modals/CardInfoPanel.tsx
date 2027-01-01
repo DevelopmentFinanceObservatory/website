@@ -34,12 +34,11 @@ import type { LiveCanvas } from '@/lib/studio/liveCards';
 
 type SourceDoc = { name: string | null; description: string | null; url: string | null };
 
-// The dcid the graph knows this source by is machine-shaped
-// ("WorldDevelopmentIndicators"); its own documentation has the real name
-// and a sentence about it.
+// The dcid the graph knows this source by is machine-shaped ("WorldDevelopmentIndicators"). Its
+// documentation has the real name and a sentence about it.
 const useSourceDoc = (dcid: string | null | undefined): SourceDoc | null => {
-    // Keyed by the source it was fetched for, so switching cards shows
-    // nothing rather than the previous card's source.
+    // Keyed by the source it was fetched for, so switching cards does not show the previous card's
+    // source.
     const [fetched, setFetched] = useState<{ dcid: string; doc: SourceDoc } | null>(null);
 
     useEffect(() => {
@@ -66,7 +65,6 @@ const useSourceDoc = (dcid: string | null | undefined): SourceDoc | null => {
     return fetched && fetched.dcid === dcid ? fetched.doc : null;
 };
 
-// Copies `value`, and shows a tick for a moment after.
 const CopyButton = ({ value, label }: { value: string; label: string }) => {
     const { copied, copy } = useCopied();
 
@@ -91,10 +89,8 @@ const CopyId = ({ value }: { value: string }) => (
     </span>
 );
 
-// One source the card cites, linked to its outside page or its page on this
-// site, then its licence and what else is known of it. A legacy source
-// (`lookup`) takes the graph's own name and link from its documentation once
-// the panel opens; a described source already holds both.
+// A legacy source (`lookup`) takes its name and link from its documentation once the panel opens. A
+// described source already has both.
 const SourceEntry = ({ source, open }: { source: PanelSource; open: boolean }) => {
     const doc = useSourceDoc(open ? source.lookup : null);
     const url = source.url ?? doc?.url ?? null;
@@ -119,8 +115,6 @@ const SourceEntry = ({ source, open }: { source: PanelSource; open: boolean }) =
     );
 };
 
-// One block of the legacy panel, with its label, its rows of a label and a
-// value, then its sentences.
 const InfoBlock = ({ block }: { block: PanelBlock }) => (
     <div className={styles.block} data-block={block.key}>
         {block.label && <p className={styles.fieldLabel}>{block.label}</p>}
@@ -148,9 +142,6 @@ const Items = ({ items }: { items: string[] }) => (
     </ul>
 );
 
-// The publisher's codes for the series holding a value the card shows,
-// beside its name, with the sentence Get Data says them in as their title.
-// Codes past those listed are counted after the chips.
 const TermCodes = ({ codes }: { codes: NonNullable<PanelTerm['codes']> }) => {
     const chips = sourceCodeChips(codes);
 
@@ -164,8 +155,6 @@ const TermCodes = ({ codes }: { codes: NonNullable<PanelTerm['codes']> }) => {
     );
 };
 
-// A value the card shows or is fixed to, by name. One with a definition
-// opens it in the house popup, on hover, click, tap or the keyboard.
 const TermName = ({ term }: { term: PanelTerm }) =>
     term.definition ? (
         <HoverPopup
@@ -199,9 +188,6 @@ const CITE_FORMS: Record<CiteForm, { label: string; copy: string }> = {
     full: { label: 'Reference list', copy: 'Copy full citation' },
 };
 
-// The citation in one form at a time, with a switch between them, then the
-// owner's offer to create a public snapshot link and what came of it: the
-// link (`madeLink`), or why there is none.
 const CiteBlock = ({
     cite,
     link,
@@ -274,8 +260,6 @@ const CiteBlock = ({
     );
 };
 
-// One step on the rail: its verb and object, and the step's sentence one
-// click away. The step that draws the card has a filled dot.
 const StepRow = ({ step }: { step: PanelStep }) => {
     const [open, setOpen] = useState(false);
     const label = (
@@ -341,11 +325,6 @@ const MadeBlock = ({ made }: { made: PanelMade }) => (
     </details>
 );
 
-// A described card's panel holds, in order, what a quotient or share card
-// divides by what, what the card shows and what its measure means, what to
-// keep in mind, its sources (with a computed card's inputs when no
-// calculation names them), how to cite it, its download, then how it was
-// made, collapsed.
 const DescribedPanel = ({
     view,
     download,
@@ -410,7 +389,6 @@ const DescribedPanel = ({
                             {view.sources.length > 1 ? 'Sources' : 'Source'}
                         </p>
                         <ul className={styles.sources}>
-                            {/* A described source holds its name and page, so there is nothing to look up. */}
                             {view.sources.map((source) => (
                                 <SourceEntry key={source.key} source={source} open={false} />
                             ))}
@@ -440,9 +418,6 @@ const DescribedPanel = ({
     </div>
 );
 
-// A card without a description shows how current its data is, the citation, every source, the years,
-// indicator count, unit and freshness, what the card's data leaves out, then
-// each indicator with its id and description.
 const LegacyPanel = ({
     view,
     open,
@@ -503,45 +478,27 @@ const LegacyPanel = ({
     </div>
 );
 
-/** The snapshot share a card is cited from: what its address names it by, and when the card's
- *  slot began to show the data it shows, an ISO timestamp. */
 export type CitedSnapshot = { id: string; servedAt?: string };
 
-/** The snapshot share page a card is shown on: the address the page names
- *  for citing it (`SharedView.citeAs`), and when the card's slot began to
- *  show the data it shows, an ISO timestamp. */
 export type CitedPage = { citeAs: string; servedAt?: string };
 
-// Where asking for a snapshot link to cite the card stands: being made, or
-// refused.
 export type CiteAsk = 'minting' | 'failed' | 'limited' | 'refused';
 
-// Where the owner's snapshot link for the citation stands: none asked for,
-// asked for (`CiteAsk`), or made (`CitedSnapshot`).
 type CiteLinkState = 'idle' | CiteAsk | CitedSnapshot;
 
-// The link of a snapshot share the owner made for the citation, read in the
-// browser, where the panel opens.
 const snapshotUrlOf = (shareId: string | undefined): string | null =>
     shareId && typeof window !== 'undefined'
         ? `${window.location.origin}/s/${encodeURIComponent(shareId)}`
         : null;
 
 /**
- * More Info, the back of the card. A card that carries a description shows
- * it as `DescribedPanel` lays it out, with no request. A card without one
- * shows the legacy panel. Download Data sits after the citation either way.
- * On a share whose slot draws the card (`shared`) it serves the rows that
- * slot serves. The card's
- * owner (`canShare`) can add a snapshot link to the citation, which
- * `onCiteLink` asks for and `citeLink` reports: being made, refused or made.
- * The caller keeps it, so the card keeps one link, and one request for it,
- * however often the panel opens on it. The full citation gives the day the
- * card's data was read. On a snapshot share (`snapshot`) it also names the
- * address the page gives for citing the share (`citeAs`), retrieved today.
- * With `autoFocus` focus moves into the panel when it opens; either way it
- * returns to the control that opened it, or to `returnFocus()` when that
- * control has left the page.
+ * More Info, the back of the card. On a share whose slot draws the card (`shared`), Download Data
+ * serves the rows that slot serves. The card's owner (`canShare`) can add a snapshot link to the
+ * citation, which `onCiteLink` asks for and `citeLink` reports. The caller keeps it, so the card
+ * has one link and one request for it, however often the panel opens.
+ *
+ * With `autoFocus` focus moves into the panel when it opens. Either way it returns to the control
+ * that opened it, or to `returnFocus()` when that control has left the page.
  */
 const CardInfoPanel = ({
     info,
@@ -560,25 +517,16 @@ const CardInfoPanel = ({
     returnFocus,
 }: {
     info: CardInfo | null;
-    // The card itself, for Download Data.
     widget: Widget | null;
     open: boolean;
     onOpenChange: (open: boolean) => void;
     shared?: SharedCardAddress | null;
-    // The snapshot share page the card is shown on.
     snapshot?: CitedPage;
-    // The live canvas the card is shown on, whose slot says how current its
-    // data is.
     live?: LiveCanvas;
-    // What a shared component says of a card whose data may not be the latest.
     staleLine?: string;
-    // The files of a shared component's card, in place of Download Data.
     files?: ReactNode;
     canShare?: boolean;
-    // Where the snapshot link to cite the card stands, when it was asked for.
     citeLink?: CitedSnapshot | CiteAsk;
-    // Asks for a snapshot of the card for its citation, whose progress and
-    // link come back as `citeLink`.
     onCiteLink?: () => void;
     autoFocus?: boolean;
     returnFocus?: () => HTMLElement | null | undefined;

@@ -17,23 +17,19 @@ import { stepCount } from '@/lib/studio/plan';
 import type { CardRow, ChangedLine, PlanLine, SourceRow, StageRow } from '@/lib/studio/sessionView';
 
 /**
- * Puts the card as it stands on the canvas on the clipboard as a PNG, drawn
- * as Download Image draws it (cardImageBlob). The write starts in the click
- * with the image still to come, since Safari refuses a clipboard write made
- * after an await.
+ * The write starts in the click with the image still to come, since Safari refuses a clipboard
+ * write made after an await.
  */
 const copyCardImage = (node: HTMLElement): Promise<void> =>
     navigator.clipboard.write([new ClipboardItem({ 'image/png': cardImageBlob(node) })]);
 
-/** A card's row: glyph and title open the card's page, which brings the
- *  card into view on the canvas, then two actions. The chevron is the same
- *  press for a pointer, so the title is the row's one stop for it. */
+/**
+ * The chevron does the same as the title for a pointer, so the title is the one focus stop for it.
+ */
 export const CardRowItem = ({ row, pointed = false }: { row: CardRow; pointed?: boolean }) => {
     const { canvas, panels, chat } = useStudioModel();
     const { show, fly } = usePanelNav();
     const widget = canvas.widgets.find((each) => each.id === row.id);
-    // A note has no page (cardPageStands), so its row flies to the note. The
-    // row's card is on the canvas, so the rule reads the chat's cards alone.
     const hasPage = cardPageStands(row.id, chat.widgets, [row.id], {});
     const open = () => {
         if (hasPage) show({ kind: 'card', id: row.id }, `more:${row.id}`);
@@ -123,8 +119,6 @@ export const CardRowItem = ({ row, pointed = false }: { row: CardRow; pointed?: 
     );
 };
 
-/** `Changed <title>` for each card a question changed that an earlier one
- *  made; a title on the canvas flies to the card. */
 export const ChangedLines = ({ lines }: { lines: ChangedLine[] }) => {
     const { fly } = usePanelNav();
 
@@ -151,7 +145,6 @@ export const ChangedLines = ({ lines }: { lines: ChangedLine[] }) => {
     ));
 };
 
-/** A question's progress, a row per stage. Rows are not buttons. */
 export const StageList = ({ stages, turn }: { stages: StageRow[]; turn: number }) => (
     <ol className={styles.stages} aria-label="Progress">
         {stages.map((stage) => (
@@ -172,8 +165,6 @@ export const StageList = ({ stages, turn }: { stages: StageRow[]; turn: number }
     </ol>
 );
 
-/** `Research plan · N steps` and its state; opens the plan's page. Pointer
- *  or focus on it lights the plan's cards on the canvas. */
 export const PlanLineButton = ({
     plan,
     pointed = false,
@@ -192,8 +183,8 @@ export const PlanLineButton = ({
         litNow.current = lit;
     });
 
-    // A line that leaves while its plan is lit fires no pointer leave or
-    // blur, so it puts the light out as it goes.
+    // A line that leaves while its plan is lit fires no pointer leave or blur, so it puts the light
+    // out as it goes.
     useEffect(
         () => () => {
             if (litNow.current) dispatch({ type: 'plan.light', turn: null });
@@ -212,7 +203,6 @@ export const PlanLineButton = ({
             onClick={() => show({ kind: 'plan', turn: plan.turn }, key)}
             onPointerEnter={() => light(true)}
             onPointerLeave={(event) => {
-                // A line that keeps focus keeps its cards lit.
                 if (document.activeElement !== event.currentTarget) light(false);
             }}
             onFocus={() => light(true)}
@@ -230,9 +220,6 @@ export const PlanLineButton = ({
     );
 };
 
-/** A source as a row: its name, then how far its data runs and its
- *  licence; opens the source's page, which resolves while a card on the
- *  canvas uses the source (sourcePageOf). */
 export const SourceRowButton = ({
     source,
 }: {

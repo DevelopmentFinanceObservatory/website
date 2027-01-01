@@ -1,7 +1,3 @@
-/**
- * `lists.ts` over the test documents: the first-N rule, datasets by use, and
- * the origin of a dataset and of a term, and the base terms list.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -111,7 +107,6 @@ test("a dataset's bars keep the filtered dataset past their head", () => {
 test('datasets come most StatVars first, then by label, whatever the document order', () => {
     const base = readUsage(baseUsageBody());
     const un = readUsage(unUsageBody());
-    // ECLAC has 4 StatVars, so give the base dataset 4 too, and list UN first.
     const tied = {
         ...base,
         provenances: base.provenances.map((p) => ({ ...p, stat_var_count: 4 })),
@@ -127,7 +122,6 @@ test("the start screen lists the DFO's datasets first, then the outside ones, ea
     const dfo = readUsage(usageBody());
     const un = readUsage(unUsageBody());
     const base = readUsage(baseUsageBody());
-    // The base dataset outnumbers every DFO dataset.
     const large = {
         ...base,
         provenances: base.provenances.map((p) => ({ ...p, stat_var_count: 5000 })),
@@ -140,7 +134,6 @@ test("the start screen lists the DFO's datasets first, then the outside ones, ea
         [BIRTHS, DAC1, DAC2A, CLIMATE, DAC2B, ECLAC],
     );
     assert.deepEqual(refs({ base: large, un }), [DAC1, DAC2A, CLIMATE, DAC2B, BIRTHS, ECLAC]);
-    // A DFO-only model keeps its own order.
     const dfoOnly = buildModel(schema, dfo);
     assert.equal(datasetsDfoFirst(dfoOnly, {}), datasetsByUse(dfoOnly));
 });
@@ -149,7 +142,6 @@ test('a dataset takes the origin of the usage document the model took it from', 
     const dfo = readUsage(usageBody());
     const base = readUsage(baseUsageBody());
     const un = readUsage(unUsageBody());
-    // A base document that also lists a DFO ref loses to the DFO document's entry in the model.
     const overlapping = { ...base, provenances: [...base.provenances, { ...dfo.provenances[0]! }] };
     const model = buildModel(schema, dfo, overlapping, un);
     const outside = landedUsage({
@@ -161,7 +153,6 @@ test('a dataset takes the origin of the usage document the model took it from', 
     assert.equal(originOf(DAC1), null);
     assert.equal(originOf(BIRTHS), 'base');
     assert.equal(originOf(ECLAC), 'un_system');
-    // An outside document still loading gives its datasets no origin.
     assert.equal(datasetOrigin(model.dataset(ECLAC)!, landedUsage({ base: null, un: null })), null);
 });
 
@@ -178,15 +169,12 @@ test("a term takes its schema node's origin, else the terms list's, else its usa
     };
     const sources = (terms: readonly SchemaTerm[]) => ({ usage: { base, un }, terms });
     assert.equal(termOrigin(model, sources([]), 'Person'), 'base');
-    // No terms list holds a UN series, so its usage document gives the origin.
     assert.equal(termOrigin(model, sources([]), SERIES), 'un_system');
     assert.equal(termOrigin(model, sources([]), 'gender'), 'base');
     assert.equal(termOrigin(model, sources([listed]), 'undata/AGE'), 'un_system');
-    // UN patterns name the base property `value`, and its terms list row names the declarer.
     const value: SchemaTerm = { ...listed, ref: 'value', label: 'Value', declared_by: 'base' };
     assert.equal(termOrigin(model, sources([]), 'value'), 'un_system');
     assert.equal(termOrigin(model, sources([value]), 'value'), 'base');
-    // Neither loaded yet.
     assert.equal(termOrigin(model, { usage: {}, terms: [] }, SERIES), null);
     assert.equal(termOrigin(model, sources([]), 'undata/AGE'), null);
 });
@@ -196,7 +184,6 @@ test('the start screen lists the kinds of thing without an outside tag first, ea
     const un = readUsage(unUsageBody());
     const model = buildModel(schema, readUsage(usageBody()), base, un);
     const origin = (id: string) => termOrigin(model, { usage: { base, un }, terms: [] }, id);
-    // Most used last, so the outside kinds come before the DFO's.
     const kinds = [...model.populationTypes()].reverse();
     assert.deepEqual(
         kindsDfoFirst(kinds, origin).map((kind) => kind.classId),
@@ -207,7 +194,6 @@ test('the start screen lists the kinds of thing without an outside tag first, ea
 });
 
 test('a list past the ceiling shows its first matches and counts them all', () => {
-    // As many ids as the property `value` is used with across the UN System's series.
     const ids = Array.from({ length: 1_700 }, (_, index) => `undata/SERIES-${index}`);
     const all = firstMatches(ids);
     assert.equal(all.hits.length, LIST_CEILING);
@@ -224,7 +210,6 @@ test('a list past the ceiling shows its first matches and counts them all', () =
 });
 
 test('an open list past the ceiling shows the first 60, and a closed one its head', () => {
-    // As many split combinations as WHO's patterns form.
     const groups = Array.from({ length: 230 }, (_, index) => index);
     const open = listOnShow(groups, { open: true });
     assert.equal(open.shown.hits.length, LIST_CEILING);

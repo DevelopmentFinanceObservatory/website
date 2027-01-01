@@ -1,14 +1,11 @@
-// The browser's event names, in their own module (no db or server-only
-// imports) so src/lib/test/events-browser.test.ts can run it under plain node.
+// No db or server-only imports, so a test can run it under plain node.
 
 import { LAYOUT_EVENT_NAMES } from './studioLayoutEvents.ts';
 import type { EventName } from './track.ts';
 
 /**
- * The names the site's own pages send through POST /api/events
- * (src/lib/events/client.ts). The route refuses every other name, so an
- * event the server records itself cannot arrive through it with unchecked
- * props.
+ * The names POST /api/events takes. It refuses every other name, so an event the server records
+ * itself cannot arrive through it with unchecked props.
  */
 export const BROWSER_EVENT_NAMES = [
     'search.query',

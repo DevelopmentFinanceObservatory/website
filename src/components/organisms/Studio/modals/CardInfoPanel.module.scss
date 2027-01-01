@@ -2,8 +2,6 @@
 @use "mixins" as *;
 @use "../canvas/cards/shared" as *;
 
-// Identifiers (dataset ids, content versions, dcids) run longer than the
-// drawer is wide; they break anywhere rather than overflow it.
 .panel {
     @include flex(column, flex-start, stretch);
 
@@ -11,14 +9,11 @@
     overflow-wrap: anywhere;
 }
 
-// A block's rows (Years, Indicators): mono label left, mono value right, one hairline
-// between the rows.
 .rows {
     @include flex(column, flex-start, stretch);
 }
 
 .row {
-    // Two halves: the label left, the value starting at the midline.
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: rem(20);
@@ -48,8 +43,6 @@
     letter-spacing: 0.01em;
 }
 
-// One indicator: the name as the disclosure, its id and description in a
-// grey card underneath. Collapsed ones sit on a hairline.
 .indicator {
     border-top: 1px solid var(--color-net-mid);
 }
@@ -99,7 +92,6 @@
     border-radius: rem(10);
 }
 
-// "ID" / "Description" inside the card: the same weight as the name above.
 .fieldLabel {
     @include font-size(14px, 1.2);
 
@@ -125,9 +117,6 @@
     font-family: var(--font-dm-mono);
     color: var(--color-charcoal);
     letter-spacing: -0.02em;
-
-    // A dcid runs long (Amount_EconomicActivity_…); one line, the rest on
-    // hover, and Copy takes the whole thing either way.
     white-space: nowrap;
     text-overflow: ellipsis;
 }
@@ -162,8 +151,6 @@
     letter-spacing: -0.01em;
 }
 
-// One block: its label over its rows, then its sentences (what the data
-// leaves out, the steps, the caveats).
 .block {
     @include flex(column, flex-start, stretch);
 
@@ -184,7 +171,6 @@
     list-style: none;
 }
 
-// A described card's title, over its citation.
 .title {
     @include font-size(16px, 1.3);
 
@@ -194,7 +180,6 @@
     letter-spacing: -0.01em;
 }
 
-// A live card's line under the title: it is drawn from current data.
 .live {
     @include font-size(11px, 1.3);
 
@@ -204,7 +189,6 @@
     letter-spacing: -0.02em;
 }
 
-// The citation: its label over the text, which wraps, with Copy beside it.
 .citation {
     @include flex(column, flex-start, stretch);
 
@@ -220,7 +204,6 @@
     color: var(--color-charcoal);
 }
 
-// Every source the card cites, one per hairline-separated entry.
 .sources {
     @include flex(column, flex-start, stretch);
 
@@ -254,8 +237,6 @@
     }
 }
 
-// The external-link mark after a source's name: a text-sized arrow, sitting
-// on the line.
 .source .sourceIcon {
     display: inline-block;
     width: 1.1em;
@@ -272,7 +253,6 @@
     letter-spacing: -0.02em;
 }
 
-// A described card's measure line, its name in bold and then its definition.
 .measure {
     @include font-size(14px, 1.4);
 
@@ -286,9 +266,6 @@
     }
 }
 
-// The publisher's codes: a sentence under the measure, or the codes alone
-// beside each value the card shows, each in the mono chip Get Data's "About
-// this answer" sets them in.
 .codes {
     @include font-size(13px, 1.6);
 
@@ -327,8 +304,6 @@
     border-radius: rem(4);
 }
 
-// The "Shows" and "Within" blocks hold a label over the values by name, on
-// a hairline under the rows.
 .termBlock {
     @include flex(column, flex-start, stretch);
 
@@ -356,8 +331,6 @@
     letter-spacing: 0.01em;
 }
 
-// A value with a definition has a dotted underline and an info mark, and
-// opens the definition beneath.
 .term {
     display: inline;
     padding: 0;
@@ -378,10 +351,8 @@
     color: var(--color-stone);
 }
 
-// The definition, in the house popup's shell (the card chrome's source
-// popup), set as prose. It sits above the More Info drawer. A definition
-// can run to 4,096 characters, so the popup keeps to the room Radix finds
-// beside its trigger and scrolls, and a long word breaks.
+// A definition can run to 4,096 characters, so the popup keeps to the room Radix finds beside its
+// trigger and scrolls.
 .definition {
     @include font-size(12px, 1.4);
     @include popup-motion;
@@ -398,15 +369,13 @@
     background-color: var(--color-popup);
     border-radius: rem(4);
 
-    // Pinning focuses the popup, so a keyboard user sees where the arrow keys
-    // scroll.
+    // Pinning focuses the popup, so a keyboard user sees where the arrow keys scroll.
     &:focus-visible {
         outline: 1px solid var(--color-charcoal);
         outline-offset: 2px;
     }
 }
 
-// A computed card's line over its inputs.
 .from {
     @include font-size(13px, 1.4);
 
@@ -415,7 +384,6 @@
     color: var(--color-charcoal);
 }
 
-// The citation in two forms, each with Copy, then how to get a link to cite.
 .cite {
     @include flex(column, flex-start, stretch);
 
@@ -436,7 +404,6 @@
     letter-spacing: -0.02em;
 }
 
-// "Cite as" left, the Short / Reference list switch right.
 .citeHead {
     @include flex(row, space-between, center);
 
@@ -474,8 +441,6 @@
     }
 }
 
-// The owner's offer to add a snapshot link, set in the hint's type and
-// underlined as a link.
 .addLink {
     padding: 0;
     font: inherit;
@@ -494,7 +459,6 @@
     }
 }
 
-// The public link made for the citation, in full.
 .madeLinkUrl {
     color: var(--color-charcoal);
     text-decoration: underline;
@@ -502,8 +466,6 @@
     text-underline-offset: 0.2em;
 }
 
-// A quotient card's calculation, first under the title: its numerator over
-// its denominator on a grey card.
 .formula {
     @include flex(column, flex-start, stretch);
 
@@ -541,8 +503,6 @@
     }
 }
 
-// Inside "How this card was made" sit the steps, the gaps that change how to
-// read them, then the source's page.
 .made {
     @include flex(column, flex-start, stretch);
 
@@ -569,9 +529,6 @@
     vertical-align: -0.2em;
 }
 
-// The card's steps as the planner's dot rail (PlanModal): each step a hollow
-// dot, a line from under it to the next, and the step that draws the card a
-// filled dot.
 .rail {
     @include flex(column, flex-start, stretch);
 

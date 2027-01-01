@@ -1,7 +1,3 @@
-/**
- * `nextPath.ts`: the post-sign-in target is a path on this site. Every form
- * a browser would resolve to another host falls back to /studio.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

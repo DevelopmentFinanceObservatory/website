@@ -1,7 +1,5 @@
 import type { PlaceOptionsRead } from './studioClient';
 
-/** Which list a places read is for: the conversation, the card and its
- *  revision, and the card's role. */
 export type PlaceListAt = {
     conversation: string;
     componentId: string;
@@ -9,31 +7,22 @@ export type PlaceListAt = {
     role: string;
 };
 
-// A read callers share: the read, how many callers wait on it, and the
-// control that stops it once none does.
 type Read = { read: Promise<PlaceOptionsRead>; callers: number; stop: AbortController };
 
-// One card's reads, all for one conversation and one revision of the card.
 type CardReads = { conversation: string; revision: number; roles: Map<string, Read> };
 
 export type PlaceLists = {
-    /** The list `at` names. Callers share one read per list, and each passes
-     *  `signal` to leave it: its own promise then rejects, and the read stops
-     *  once every caller has left. A caller with a signal also rejects when
-     *  the store stops the read, whatever the read answers later. A read that
-     *  failed is forgotten, so the next call reads again. */
+    /** `signal` takes one caller off: its promise rejects, and the read stops once every caller has
+     *  left. A caller with a signal also rejects when the store stops the read. A read that failed
+     *  is forgotten, so the next call reads again. */
     read: (at: PlaceListAt, signal?: AbortSignal) => Promise<PlaceOptionsRead>;
-    /** Forgets card `componentId`'s lists and stops their reads. */
     drop: (componentId: string) => void;
-    /** Forgets every list and stops every read. */
     clear: () => void;
 };
 
 /**
- * The places lists a page has read, through `run`. A card holds lists for one
- * conversation and one revision: a read for another conversation or revision
- * of the card forgets the card's lists and stops their reads first, so a list
- * is never served for a revision it was not read for.
+ * A read for another conversation or revision of a card first forgets its lists and stops their
+ * reads.
  */
 export const placeLists = (
     run: (at: PlaceListAt, signal: AbortSignal) => Promise<PlaceOptionsRead>,
@@ -107,8 +96,6 @@ export const placeLists = (
 
         return new Promise((resolve, reject) => {
             let left = false;
-            // Each caller counts once, whether the read ends or it leaves
-            // first; returns whether this call ended it.
             const settle = (): boolean => {
                 if (left) return false;
 

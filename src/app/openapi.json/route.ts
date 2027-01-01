@@ -4,9 +4,7 @@ import { forward } from '@/lib/proxy/forward';
 import { rewriteOpenApi } from '@/lib/proxy/openapi';
 import { searchApiBase } from '@/lib/searchApi';
 
-// dfo-apis's `/v2` contract, cut to the paths this host serves and addressed
-// to it (src/lib/proxy/openapi). The contract as dfo-apis serves it is at
-// /v2/openapi.json (src/app/v2).
+// Cut to the paths this host serves. /v2/openapi.json has the contract as dfo-apis serves it.
 export const GET = (req: NextRequest) =>
     forward(req, {
         surface: 'api',

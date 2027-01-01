@@ -9,8 +9,6 @@ import { pickablePlaces, placeMatches } from '@/lib/studio/cardChange';
 import type { PlaceOptionsRead } from '@/lib/studio/studioClient';
 import type { PlaceOption } from '@/lib/studio/wire';
 
-// The places list as the picker holds it while it loads, once it has it, and
-// when the read failed.
 type List =
     | { state: 'loading' }
     | { state: 'ready'; options: PlaceOption[]; truncated: boolean }
@@ -23,20 +21,8 @@ const listOf = (read: PlaceOptionsRead): List =>
 
 const FAILED = 'The other places could not be loaded.';
 
-// How long the filter waits after the last keystroke before it announces the
-// number of places that match.
 const ANNOUNCE_AFTER_MS = 500;
 
-/**
- * The places picker's choices: a filter field over a scrolling list of the
- * places role `role` of the card can show, as checkboxes, or as radios when
- * the role takes one place. The places the card shows come first. The list
- * loads when the picker opens (`chat.placeOptions`, read once per card
- * revision and role); until it does, the picker lists the places the card
- * shows and a quiet loading row. At least one place stays chosen, and at
- * most `max`: once that many are ticked, the others wait and a line says how
- * many the card can show.
- */
 const PlacesPick = ({
     componentId,
     role,
@@ -51,11 +37,8 @@ const PlacesPick = ({
     role: string;
     label: string;
     multiple: boolean;
-    /** The most places the card can show for the role. */
     max: number;
-    /** The places the card shows now. */
     shown: PlaceOption[];
-    /** The places the reader has ticked. */
     picked: PlaceOption[];
     onChange: (places: PlaceOption[]) => void;
 }) => {
@@ -68,12 +51,11 @@ const PlacesPick = ({
     const id = useId();
     const listId = `${id}-list`;
 
-    // The read stops when the picker closes or its card changes; a read
-    // stopped that way ends in silence. The store also stops the card's reads
-    // when the harness announces a new revision (`lists.drop` in useChat),
-    // and the card may keep its old revision when that revision's payload
-    // does not come, so the picker reads again, at the announced revision.
-    // Any other rejection shows as a failed read the reader can try again.
+    // A read stopped because the picker closed or its card changed ends in silence. The store also
+    // stops the card's reads when the harness announces a new revision (`lists.drop` in useChat),
+    // and the card may keep its old revision when that revision's payload does not come, so the
+    // picker reads again, at the announced revision. Any other rejection shows as a failed read the
+    // reader can try again.
     useEffect(() => {
         const stop = new AbortController();
 
@@ -104,10 +86,9 @@ const PlacesPick = ({
         return () => stop.abort();
     }, [read, componentId, role, attempt, announce]);
 
-    // The places the card shows lead the list, then those the reader has
-    // ticked since the picker opened, in the order they were ticked. The rest
-    // follow in the service's order. A tick or an untick moves nothing once a
-    // place has joined the lead, so the row under the pointer stays.
+    // The places the card shows lead the list, then those the reader has ticked since the picker
+    // opened. A tick or an untick moves nothing once a place has joined the lead, so the row under
+    // the pointer stays.
     const [ticked, setTicked] = useState<PlaceOption[]>([]);
     const isPicked = (place: PlaceOption) => picked.some((other) => other.id === place.id);
     const places = pickablePlaces(
@@ -118,7 +99,6 @@ const PlacesPick = ({
     const count = matching.length;
     const full = multiple && picked.length >= max;
 
-    // The match count, once the reader pauses typing.
     useEffect(() => {
         if (filter.trim() === '' || list.state !== 'ready') return;
 
@@ -167,8 +147,6 @@ const PlacesPick = ({
             >
                 {matching.map((place) => {
                     const checked = isPicked(place);
-                    // The last ticked place stays ticked, and an unticked
-                    // one waits while the card shows all it can.
                     const locked = multiple && (checked ? picked.length === 1 : full);
 
                     return (

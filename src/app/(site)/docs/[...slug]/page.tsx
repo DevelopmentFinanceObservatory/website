@@ -17,9 +17,7 @@ import { requestOrigin } from '@/lib/requestOrigin';
 
 type DocsPageProps = { params: Promise<{ slug: string[] }> };
 
-// The corpus is the version the docs bucket's pointer names at request time
-// (docsCorpus), so every page renders per request; a path the live version
-// neither holds nor redirects is a 404.
+// The docs bucket's pointer names the corpus version at request time.
 export const dynamic = 'force-dynamic';
 
 export const generateMetadata = async ({ params }: DocsPageProps): Promise<Metadata> => {
@@ -50,7 +48,6 @@ const DocsPage = async ({ params }: DocsPageProps) => {
 
     const nav = docsNavTree(corpus, heldApiReference()?.folder);
 
-    // Fumadocs holds the page in its own <main>.
     return (
         <>
             <JsonLd data={docsStructuredData(corpus, page)} />

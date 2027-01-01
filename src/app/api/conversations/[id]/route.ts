@@ -29,9 +29,6 @@ const parsed = (text: string): ConversationSave | null => {
 
 type Params = { params: Promise<{ id: string }> };
 
-// GET    /api/conversations/:id → the full saved document
-// PUT    /api/conversations/:id → save (insert, or write what the page changed)
-// DELETE /api/conversations/:id
 export const GET = async (_request: Request, { params }: Params) => {
     const user = await getUser();
 

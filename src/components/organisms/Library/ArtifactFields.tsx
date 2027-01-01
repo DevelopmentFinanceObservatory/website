@@ -25,23 +25,11 @@ import {
 import type { Refusals } from '@/lib/library/fields';
 import { type ArtifactText, LIMITS } from '@/lib/library/publish';
 
-/**
- * The fields a publisher writes about a Library artifact: title,
- * description, topics, and the optional text section. The Studio's Publish
- * tab and the artifact page's Edit dialog both show them, with their own
- * fields (`children`) between the topics and the text section. The Publish
- * tab also shows its URL field (`address`) under the title.
- *
- * The topics are the Library's own list, read on mount. A publisher picks
- * from them, and adds one through the "+" beside them.
- */
-
 const AddTopic = ({
     onAdded,
     onRefused,
 }: {
     onAdded: (topics: string[], label: string) => void;
-    // The add was refused, so the list may hold a topic this page lacks.
     onRefused: () => void;
 }) => {
     const [open, setOpen] = useState(false);
@@ -129,7 +117,6 @@ const AddTopic = ({
     );
 };
 
-// Where each field shows, under its input.
 const HINTS: Record<EvergreenField, string> = {
     title: 'Heads the page, the Library list and link previews.',
     description: 'Shown under the title, in the Library list and in link previews.',
@@ -137,8 +124,7 @@ const HINTS: Record<EvergreenField, string> = {
     content: 'The text section below the artifact, under the content title.',
 };
 
-// The line above the fields. A snapshot's text is not held to the evergreen
-// rule, since its data stays as published.
+// A snapshot's text is not held to the evergreen rule, since its data stays as published.
 const RULE: Record<ArtifactMode, string> = {
     live: 'Say what the data measures and how to read it. Leave the numbers to the chart, which refreshes after publication.',
     snapshot:
@@ -146,8 +132,7 @@ const RULE: Record<ArtifactMode, string> = {
 };
 const FIELD_ORDER: readonly EvergreenField[] = ['title', 'description', 'contentTitle', 'content'];
 
-/** The refused sentences of one field, under it. `fix` is given to the first
- *  refused field only, so the line shows once. */
+/** `fix` is given to the first refused field only, so the line shows once. */
 const FieldRefusals = ({
     id,
     errors,
@@ -187,16 +172,11 @@ const FieldRefusals = ({
 
 type ArtifactFieldsProps = {
     value: ArtifactText;
-    // A state setter, called with updaters so a change made while a request
-    // is out is kept.
+    // Called with updaters, so that a change made while a request is out is kept.
     onChange: Dispatch<SetStateAction<ArtifactText>>;
-    // Shown under the title.
     address?: ReactNode;
     children?: ReactNode;
-    // The evergreen refusal of the last try, shown under the fields it names
-    // while they hold what was sent.
     refusals?: Refusals | null;
-    // Whether the artifact follows its data, which decides the rule line.
     mode?: ArtifactMode;
 };
 
@@ -209,7 +189,6 @@ const ArtifactFields = ({
     mode = 'live',
 }: ArtifactFieldsProps) => {
     const ids = useId();
-    // Null until the list arrives.
     const [topics, setTopics] = useState<string[] | null>(null);
     const [topicsError, setTopicsError] = useState<string | null>(null);
 
@@ -237,7 +216,6 @@ const ArtifactFields = ({
     const reload = () =>
         void loadTopics().then((answer) => answer.ok && setTopics(answer.value.topics));
     const set = (patch: Partial<ArtifactText>) => onChange((current) => ({ ...current, ...patch }));
-    // The refusals that still hold, as the field holds what was sent.
     const standing = (field: EvergreenField) =>
         refusals && sameField(refusals.submitted, value, field)
             ? {
@@ -249,7 +227,6 @@ const ArtifactFields = ({
               }
             : { errors: [], warnings: [], limits: [] };
     const fixField = FIELD_ORDER.find((field) => standing(field).errors.length > 0);
-    // What a field shows and sets for its refusals.
     const refused = (field: EvergreenField) => {
         const { errors, warnings, limits } = standing(field);
         const invalid = errors.length > 0 || limits.length > 0;
@@ -350,7 +327,6 @@ const ArtifactFields = ({
                             onRefused={reload}
                             onAdded={(next, label) => {
                                 setTopics(next);
-                                // The topic as the list holds it, picked.
                                 const added = next.find(
                                     (topic) => topic.toLowerCase() === label.toLowerCase(),
                                 );

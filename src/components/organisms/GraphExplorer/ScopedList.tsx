@@ -36,7 +36,6 @@ const GROUP_TITLES: Record<Group, string> = {
     unused: 'Defined, not yet used by a dataset',
 };
 
-/** A dot for nothing, read aloud as "none". */
 const None = () => (
     <>
         <span className={styles.none} aria-hidden="true">
@@ -48,7 +47,6 @@ const None = () => (
 
 const Count = ({ n }: { n: number }) => (n === 0 ? <None /> : <>{count(n)}</>);
 
-/** The value lists a property draws from, their size, and how many members one dataset uses. */
 const ValueListCell = ({ row }: { row: ScopedRow }) => {
     if (row.valueList === null) return <None />;
     const { lists, members, complete } = row.valueList;
@@ -72,34 +70,19 @@ const ValueListCell = ({ row }: { row: ScopedRow }) => {
 
 type ScopedListProps = {
     scope: ListScope;
-    /** The dataset filter, already checked against the full model's datasets. */
     show: DatasetFilter;
-    /**
-     * The model a class the DFO document does not declare lists from: its
-     * node view's, over every usage document loaded. The scoped model's
-     * otherwise.
-     */
+    /** The model a class the DFO document does not declare lists from: its node view's, over every
+     *  usage document loaded. The scoped model's otherwise. */
     classModel?: Model;
-    /** What the list's listings leave out (classListGaps). None for a list the DFO document holds whole. */
     gaps?: readonly ListGap[];
-    /** The title, which takes focus when a retried node view lands. */
     headingRef?: React.Ref<HTMLHeadingElement>;
 };
 
-/**
- * The properties of one class, or every property the DFO declares,
- * grouped by what they do in a StatVar. Each row has the label, the dcid,
- * the value list it draws from and its StatVar count. The Show pills narrow
- * the count to one dataset (dimming the rows it does not use) or give each
- * dataset of the model the rows come from its own column, most StatVars
- * first, the first few on show with "All N". A class the DFO document
- * declares lists from the scoped model, so its columns follow the switches.
- * Any other class's list is that term's own view, so its rows, columns
- * and Show pills cover every usage document loaded, whatever the switches
- * say, and a line under the title says what its node view leaves out,
- * which also names the CSV file `-partial`. A chosen dataset the switches
- * leave out is counted from the full model, since the reader named it.
- */
+/** The properties of one class, or every property the DFO declares. A class the DFO document
+ *  declares lists from the scoped model, so its columns follow the switches. Any other class's list
+ *  covers every usage document loaded. Where its node view leaves something out, the CSV file name
+ *  ends in `-partial`. A chosen dataset the switches leave out is counted from the full model,
+ *  since the reader named it. */
 const ScopedList = ({ scope, show, classModel, gaps = [], headingRef }: ScopedListProps) => {
     const scoped = useModel();
     const full = useFullModel();

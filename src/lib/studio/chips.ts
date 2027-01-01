@@ -1,10 +1,6 @@
-/**
- * The chips a `suggestions` frame offers after an answer: prompt follow-ups,
- * sent as the user's next message, and `apply_choice` chips, which switch a
- * scope choice of the answer's readings, or how its flow is counted, in one
- * turn. Also what the transcript shows when the harness refuses a chip that
- * no longer applies.
- */
+/** The chips a `suggestions` frame offers after an answer: prompt follow-ups, sent as the user's
+ *  next message, and `apply_choice` chips, which switch a scope choice of the answer's readings, or
+ *  how its flow is counted, in one turn. */
 
 import type { ChatMessage } from '@/components/organisms/Studio/hooks/useChat';
 
@@ -13,9 +9,6 @@ import type { ApplyChoiceSuggestion, StudioFrame } from './wire';
 
 type SuggestionItems = Extract<StudioFrame, { event: 'suggestions' }>['items'];
 
-/** The frame's items split by kind: prompt follow-ups (their prompts, as
- *  sent) and `apply_choice` chips, each in frame order. An item of another
- *  kind is left out. */
 export const splitSuggestions = (
     items: SuggestionItems,
 ): { followups: string[]; chips: ApplyChoiceSuggestion[] } => {
@@ -35,34 +28,24 @@ export const splitSuggestions = (
     return { followups, chips };
 };
 
-/** A count chip or count row switches how a source's flow is counted
- *  ("net disbursements"), and its `choice_id` ends in `:count`. Any other
- *  choice with options is a scope choice. */
 export const isCountChoice = (choiceId: string): boolean => choiceId.endsWith(':count');
 
-/**
- * What a chip says, and what the transcript shows once it is clicked: the
- * switch it makes, "Switch to gross disbursements, current USD", or for a
- * count chip "Count as net disbursements". The harness sends the option's
- * bare label, which on its own reads as the basis of the answer above it.
- */
+/** The harness sends the option's bare label, which on its own reads as the basis of the answer
+ *  above it. */
 export const chipAction = (chip: ApplyChoiceSuggestion): string =>
     isCountChoice(chip.choice_id) ? `Count as ${chip.label}` : `Switch to ${chip.label}`;
 
-/** The chat line while a clicked chip's turn runs. */
 export const chipLine = (chip: ApplyChoiceSuggestion): string =>
     isCountChoice(chip.choice_id) ? `Counting as ${chip.label}` : `Switching to ${chip.label}`;
 
-/** What tells chips apart: the reading, the choice and the option. */
 export const chipKey = (chip: ApplyChoiceSuggestion): string =>
     `${chip.spec_id} ${chip.choice_id} ${chip.option_id}`;
 
 const sameChip = (a: ApplyChoiceSuggestion, b: ApplyChoiceSuggestion): boolean =>
     chipKey(a) === chipKey(b);
 
-/** The transcript of a conversation restored without its harness session,
- *  such as a fork of a share: its chips go, since the harness holds none of
- *  the answers that offered them. */
+/** For a conversation restored without its harness session, such as a fork of a share, since the
+ *  harness has none of the answers that offered the chips. */
 export const withoutChips = (messages: ChatMessage[]): ChatMessage[] =>
     messages.map((message) => {
         if (message.role !== 'bot' || !message.chips) {
@@ -76,19 +59,14 @@ export const withoutChips = (messages: ChatMessage[]): ChatMessage[] =>
         return rest;
     });
 
-/** The `detail` of the harness's refusal of a chip (422 with pointer
- *  `/apply_choice`), or null for any other refusal. */
 export const chipRefusalDetail = (refusal: StreamRefusal): string | null =>
     refusal.status === 422 && refusal.error?.pointer === '/apply_choice'
         ? refusal.error.detail
         : null;
 
-/**
- * The transcript after the harness refused `chip`: the reply the click
- * opened says why, and carries the answer's other chips and follow-ups, so
- * the user can still pick one. `messages` ends with the clicked chip's action
- * and its empty reply; the answer that offered the chip comes before them.
- */
+/** The reply the click opened says why the chip was refused, and takes the answer's other chips and
+ *  follow-ups, so the user can pick another. `messages` must end with the clicked chip's action and
+ *  its empty reply. */
 export const withRefusedChip = (
     messages: ChatMessage[],
     chip: ApplyChoiceSuggestion,

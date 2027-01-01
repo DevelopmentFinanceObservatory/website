@@ -1,10 +1,8 @@
-// Checks the files the site copies from the apis repository against the commit
-// src/lib/proxy/contract-source.json names. Without an option it checks that
-// the commit is a full hash. With --upstream it reads GitHub through `gh` and
-// checks that the branch holds the commit, that each copy holds the same JSON
-// as the file at that commit, and that the proxy codes match the branch's own.
+// Checks the files copied from the apis repository against the commit
+// src/lib/proxy/contract-source.json names. Without an option it checks only that the commit is a
+// full hash. With --upstream it reads GitHub through `gh`.
 //
-//   node scripts/check-contract-copies.mjs [--upstream main|v2]
+// node scripts/check-contract-copies.mjs [--upstream main|v2]
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
@@ -12,12 +10,10 @@ import { isDeepStrictEqual } from 'node:util';
 const SOURCE = 'src/lib/proxy/contract-source.json';
 const PROXY_CODES = 'src/lib/proxy/proxy-codes.json';
 
-// apis keeps the client contract in one of two directories, by revision.
 const clientContract = (file) =>
     ['contract/client', 'packages/client-contract/src/dfo_client_contract'].map(
         (directory) => `${directory}/${file}`,
     );
-// Each copy, with the paths apis may keep the file at.
 const COPIES = {
     [PROXY_CODES]: clientContract('proxy-codes.json'),
     'src/lib/proxy/route-tombstones.json': clientContract('route-tombstones.json'),
@@ -35,8 +31,7 @@ const api = (resource, ...options) =>
         { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] },
     );
 
-// The file comes as a base64 blob, because `gh api` replaces the escaped control
-// characters in a JSON body, which the contract's patterns hold.
+// As base64, because `gh api` replaces escaped control characters, which the patterns have.
 const readUpstream = ([path, ...others], ref) => {
     try {
         const { sha } = JSON.parse(api(`contents/${path}?ref=${ref}`));
@@ -50,8 +45,8 @@ const readUpstream = ([path, ...others], ref) => {
     }
 };
 
-// A commit can exist through a pull request after a squash drops it from the
-// branch, so the branch's history is checked before the files.
+// A squash can drop a commit that GitHub still serves through its pull request, so the branch's
+// history is checked before the files.
 const upstreamFailures = (commit, branch) => {
     const status = api(`compare/${commit}...${branch}?per_page=1`, '--jq', '.status').trim();
     if (!['ahead', 'identical'].includes(status)) return [`apis ${branch} does not hold ${commit}`];

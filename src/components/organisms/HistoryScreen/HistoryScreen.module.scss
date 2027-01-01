@@ -2,8 +2,6 @@
 @use "mixins" as *;
 @use "breakpoints" as *;
 
-// One screen where it fits (five rows a page keep the list within a normal
-// viewport); on short screens the page simply scrolls.
 .section {
     position: relative;
     display: flex;
@@ -11,9 +9,6 @@
     min-height: 100dvh;
 }
 
-// The grid ground spans the whole section (it grows with the content) and
-// clips its own drifting tiles — the section itself never scrolls; the page
-// does, and only when it must.
 .canvas {
     position: absolute;
     inset: 0;
@@ -26,14 +21,9 @@
     z-index: 2;
 }
 
-// Anchored to the top (doubled selector: it must beat the landing stage's
-// vertical centring whatever the stylesheet order), tight paddings — a
-// shorter result list never moves the search box, and the whole thing fits
-// the viewport.
-// Centred on the PAGE like the sign-in screen: the stage is pulled up under
-// the fixed bar (rem(60)) so its centring box spans the full viewport, with
-// symmetric padding that clears the bar when the content is tall (doubled
-// selector: it must beat the landing stage's own rules whatever the order).
+// The stage is pulled up under the fixed bar (`rem(60)`) to centre on the page, with symmetric
+// padding that clears the bar when the content is tall. The doubled selector must beat the landing
+// stage's rules whatever the stylesheet order.
 .stage.stage {
     justify-content: center;
     min-height: 0;
@@ -57,12 +47,9 @@
     max-width: rem(560);
 }
 
-// The landing prompt shell, tightened for search: no landing margin, a
-// quiet icon on the right (or the clear X while there's a query).
 .search {
     margin-bottom: rem(10);
 
-    // We draw our own clear button.
     input::-webkit-search-cancel-button,
     input::-webkit-search-decoration {
         appearance: none;
@@ -126,8 +113,6 @@
     text-align: left;
 }
 
-// One conversation: title + meta on the left (the whole thing opens it), the
-// arrow and Remove on the right.
 .row {
     @include flex(row, space-between, center);
 
@@ -137,8 +122,7 @@
     border: 1px solid var(--color-sage-light);
     border-radius: rem(10);
 
-    // Entrance: fade + rise, staggered by --i (rows remount per result set /
-    // page, so the entrance plays every time the list changes).
+    // Rows remount per result set and page, so the entrance plays every time the list changes.
     animation: row-in 0.5s $ease-out both;
     animation-delay: calc(var(--i, 0) * 0.07s);
     transition:
@@ -162,7 +146,6 @@
     opacity: 0.5;
 }
 
-// While fetching: the five-row footprint (rows + gaps), spinner centred.
 .loading {
     @include flex(row, center, center);
 
@@ -224,7 +207,6 @@
     gap: rem(4);
 }
 
-// The prompt's submit square, reused as "open".
 .open {
     @include flex(row, center, center);
 
@@ -247,7 +229,6 @@
     }
 }
 
-// Remove: quiet bordered pill; the confirmation lives in the panel.
 .remove {
     @include flex(row, center, center);
     @include font-size(11px, 1);
@@ -276,8 +257,6 @@
     }
 }
 
-// The Remove panel: what goes, and the one red action (the dark button's
-// shape, in red — same as Delete account).
 .confirm {
     @include flex(column, flex-start, stretch);
 
@@ -319,11 +298,8 @@
 }
 
 @include breakpoint(phone) {
-    // No vertical centring on a phone: the stage starts where the Studio
-    // landing's "Create a Canvas" sits and the page scrolls normally past the
-    // list.
-    // (Fixed bar, so the stage starts at the viewport top: rem(160) puts the
-    // eyebrow on the Studio landing's line.)
+    // No vertical centring on a phone. The bar is fixed, so the stage starts at the viewport top,
+    // and `rem(160)` puts the eyebrow on the Studio landing's line.
     .stage.stage {
         justify-content: flex-start;
         margin-top: 0;

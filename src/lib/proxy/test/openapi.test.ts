@@ -1,8 +1,6 @@
 /**
- * `openapi.ts`: the site's /openapi.json keeps the /v2 paths and the citation
- * links at their own addresses, drops every other path and the schemas only
- * those used, and drops `servers`, so a client calls the host that served it. Anything but a 200 JSON document passes through
- * untouched.
+ * `servers` is dropped, so a client calls the host that served the document. Anything but a 200
+ * JSON document passes through untouched.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -94,9 +92,7 @@ test('publicOpenApi: declares the optional API key as bearer and X-API-Key', () 
 
     assert.deepEqual(header, { type: 'apiKey', in: 'header', name: 'X-API-Key' });
     assert.equal(typeof description, 'string');
-    // Optional: the empty requirement comes first.
     assert.deepEqual(out.security, [{}, { ApiKeyBearer: [] }, { ApiKeyHeader: [] }]);
-    // The document's own schemes and security stay.
     const own: Record<string, unknown> & typeof DOCUMENT = structuredClone(DOCUMENT);
 
     Object.assign(own.components, { securitySchemes: { Mine: { type: 'http', scheme: 'basic' } } });

@@ -25,7 +25,6 @@
     white-space: nowrap;
 }
 
-// One group for the origin switches. A floated legend lays out inline beside its checkboxes.
 .switches {
     display: flex;
     flex-wrap: wrap;
@@ -68,7 +67,6 @@
     }
 }
 
-// The terms list's progress or failure takes a line of its own under the bar.
 .terms {
     @include font-size(13px, 1.3);
 
@@ -80,7 +78,6 @@
     color: var(--color-stone);
 }
 
-// A zero basis keeps the text beside the spinner, wrapping within its own box.
 .termsText {
     flex: 1 1 0;
     min-width: 0;

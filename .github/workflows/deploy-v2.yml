@@ -1,17 +1,9 @@
 name: Deploy v2
 
-# Deploys each push to v2 to the `v2` GitHub Environment, which targets the
-# v2-fin-observatory GCP project, once ci.yml has passed on its tree. ci.yml
-# runs here unless scripts/passed-tree.mjs finds that it passed on the same
-# tree on the merged pull request. The deploy steps live in
-# build-migrate-deploy.yml, which deploy.yml and deploy-prod.yml also run.
+# The repository variable DEPLOY_V2 switches the deploy on (deploy/README.md, "v2
+# environment"). Unset, a push to v2 skips the deploy with a green run.
 #
-# The repository variable DEPLOY_V2 switches the deploy on. A repository
-# admin sets it to `true` once the v2 environment, its vars and its secrets
-# exist (deploy/README.md, v2 environment). While it is unset or anything
-# else, a push to v2 skips the deploy with a green run.
-#
-# There is no workflow_dispatch: a manual run could start from another
+# There is no workflow_dispatch, because a manual run could start from another
 # branch.
 
 on:
@@ -43,7 +35,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/passed-tree.mjs
 
-  # ci.yml runs with the contents: read grant above and needs no secrets.
   # A lookup that failed or was skipped runs it too.
   ci:
     needs: [passed_tree]
@@ -52,8 +43,7 @@ jobs:
       && !(needs.passed_tree.result == 'success' && needs.passed_tree.outputs.passed == 'true')
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] a ./ call runs the workflow at the caller's own commit
 
-  # The one check in ci.yml that reads more than the tree: the v2 branch of
-  # the apis repository. It runs on every push, whether or not ci.yml does.
+  # ci.yml's one check that reads more than the tree, so it runs on every push.
   contract_copies:
     runs-on: ubuntu-latest
     steps:
@@ -66,10 +56,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/check-contract-copies.mjs --upstream v2
 
-  # A push that skips CI overtakes an older push still in CI. The older
-  # commit stops here, before it joins the deploy queue: there it would
-  # replace the newer commit's waiting deploy. A tip that cannot be read
-  # fails the job, and nothing deploys.
+  # A push that skips CI overtakes an older push still in CI. The older commit stops
+  # here, before it would replace the newer one's waiting deploy.
   tip:
     needs: [passed_tree, ci, contract_copies]
     if: >-
@@ -97,10 +85,8 @@ jobs:
             echo "current=false" >> "$GITHUB_OUTPUT"
           fi
 
-  # The condition names every result it relies on: a skipped ci.yml counts
-  # only when the lookup found the passed tree. "Re-run failed jobs" keeps the
-  # earlier answer of `tip`, so the attempts must match: "Re-run all jobs" asks
-  # for the tip again.
+  # A skipped ci.yml counts only when the lookup found the passed tree. "Re-run
+  # failed jobs" keeps the earlier answer of `tip`, so the attempts must match.
   deploy:
     needs: [passed_tree, ci, contract_copies, tip]
     if: >-
@@ -112,9 +98,8 @@ jobs:
       && (needs.ci.result == 'success'
         || (needs.ci.result == 'skipped'
           && needs.passed_tree.result == 'success' && needs.passed_tree.outputs.passed == 'true'))
-    # One deploy runs at a time, and a newer push replaces a deploy still
-    # waiting. The concurrency sits on this job so CI runs without waiting on
-    # a deploy.
+    # On this job, so that CI runs without waiting on a deploy. A newer push replaces
+    # a deploy still waiting.
     concurrency:
       group: deploy-${{ github.ref }}
       cancel-in-progress: false

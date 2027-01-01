@@ -1,14 +1,10 @@
 /**
  * Turns saved Studio streams into a replay fixture on stdout:
  *
- *   node e2e/studio-replay/fromStream.ts <name> <question> <turn.sse> [<interrupt.sse> ...]
+ * node e2e/studio-replay/fromStream.ts <name> <question> <turn.sse> [<interrupt.sse> ...]
  *
- * Each file is one response body of the harness, as `curl -N` saves it: the
- * first answers the question's POST /api/studio/turn, each later one the
- * POST /api/studio/interrupt sent at the pause before it. Keep-alive
- * comments are dropped. A later segment needs its `act` (how the reader
- * answers the pause) and `expect` (the interrupt's members) added by hand;
- * docs/development.md, "Studio replay test", has the rest.
+ * Each file is one response body of the harness, as `curl -N` saves it. A later segment needs its
+ * `act` and `expect` added by hand (docs/development.md, "Studio replay test").
  */
 import { readFileSync } from 'node:fs';
 
@@ -34,7 +30,6 @@ const framesOf = (file: string): Frame[] =>
                 .join('\n'),
         )
         .filter(Boolean)
-        // Each data payload is one harness frame.
         .map((data) => JSON.parse(data) as Frame);
 
 const fixture: Scenario = {

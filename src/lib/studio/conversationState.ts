@@ -48,21 +48,14 @@ import type {
     StudioFrame,
 } from './wire.ts';
 
-/**
- * A reopened conversation against the harness's copy of it (GET
- * /api/studio/state). The page's saved snapshot owns the layout, the text
- * cards, the titles and the transcript of the turns it holds; the harness
- * owns each turn's status, the open pause, the turns the snapshot never got,
- * and the canvas manifest. Turns are matched on the harness's turn index,
- * which each prompt carries (`harnessTurn`, see transcript.ts promptTurns).
- */
+/** A reopened conversation against the harness's copy of it. The page's save owns the layout, the
+ *  text cards, the titles and the transcript of its turns. The harness owns each turn's status, the
+ *  open pause, the turns the save never got, and the canvas manifest. Turns are matched on the
+ *  harness's turn index (`harnessTurn`). */
 
-/**
- * The state read after `since` with every closed turn up to `closed_total`.
- * Each read returns at most 3, so it reads again from the last one it got
- * until it holds them all. The turn, pause and manifest are the last read's.
- * A read's StateRefusal is the answer, and any other failed read is null.
- */
+/** Each read returns at most 3 closed turns, so it reads again until it has them all. The turn,
+ *  pause and manifest are the last read's. A read's `StateRefusal` is the answer, and any other
+ *  failed read is null. */
 export const readConversation = async (
     conversationId: string,
     since: number,
@@ -94,8 +87,8 @@ export const readConversation = async (
 
         answer = next;
 
-        // A read that returns nothing new ends the paging, so a read that
-        // disagrees with its own total cannot loop.
+        // A read that returns nothing new ends the paging, so a read that disagrees with its own
+        // total cannot loop.
         if (fresh.length === 0) {
             break;
         }
@@ -106,16 +99,11 @@ export const readConversation = async (
     return { ...answer, closed_since: closed };
 };
 
-/** Whether `read` finds the latest turn open, paused or running. */
 export const isOpenTurn = (read: ConversationRead): boolean =>
     read.turn?.status === 'paused' || read.turn?.status === 'running';
 
-/**
- * The cards the harness session's turns drew, from a state read of every
- * closed turn since turn 0: each closed turn's `component_ids`, and while
- * the latest turn is paused or running, `openCards`, the cards the page
- * holds from that turn, since a read lists no open turn's cards.
- */
+/** `read` must have every closed turn since turn 0. A read lists no open turn's cards, so the page
+ *  passes its own as `openCards`. */
 export const producedCards = (read: ConversationRead, openCards: Iterable<string>): Set<string> => {
     return new Set([
         ...read.closed_since.flatMap((turn) => turn.component_ids),
@@ -127,7 +115,6 @@ const CLOSED_NOTES: Record<string, string> = {
     cancelled: STOPPED_NOTE,
 };
 
-/** The text a closed turn shows: its reply, else a note on how it ended. */
 export const closedReply = (turn: ClosedTurn): string => {
     if (turn.reply) {
         return turn.reply;
@@ -140,27 +127,19 @@ export const closedReply = (turn: ClosedTurn): string => {
     return turn.new_question ? NEW_QUESTION_NOTE : '';
 };
 
-/** The prompt a page shows for a turn the harness recorded as `recorded`:
- *  the message after the recap a session's first turn opens with after a
- *  fork or a left session (forkRecap), else the recorded text. */
 export const recordedPromptText = (recorded: string): string => afterRecap(recorded) ?? recorded;
 
 export type ClosedMerge = {
     messages: ChatMessage[];
-    // The turns appended, oldest first.
     appended: ClosedTurn[];
 };
 
 /**
- * The transcript with the harness's closed turns merged in, each keyed on
- * its turn index (ensureTurn). A turn the page lacks is added as its user
- * message, less any recap (recordedPromptText), and reply, its prompt stamped with the next free page turn from
- * `nextTurn` on, in turn order. A turn the page holds takes the harness's
- * reply when it closed cleanly with one, since that is the text its
- * `message.complete` sent, which a page saved mid-stream holds only part of.
- * A turn that closed with an error keeps the page's text unless its reply is
- * empty, so a stopped turn keeps its note. Merging the same turns again
- * changes nothing.
+ * The transcript with the harness's closed turns merged in, by turn index. An added prompt is
+ * stamped with the next free page turn from `nextTurn`.
+ * A turn the page has takes the harness's reply when it closed cleanly, since a page saved
+ * mid-stream has only part of it. One that closed with an error keeps the page's text unless that
+ * is empty, so a stopped turn keeps its note. Merging the same turns again changes nothing.
  */
 export const mergeClosedTurns = (
     messages: ChatMessage[],
@@ -203,18 +182,12 @@ export const mergeClosedTurns = (
 };
 
 /**
- * The question the harness's latest turn was ended by (a change to its plan
- * that asked something else), while the page still owes it as the next
- * turn. That holds while the latest turn the harness holds is the one that
- * asked it, the page holds no prompt the harness admitted as a later turn
- * (`harnessTurn`), and the turn's reply does not already offer it as a
- * follow-up (withFollowup). `tried` says the page sent it once and the
- * harness never admitted it: a refused send, which the meter gave back, a
- * send that never reached the harness, or one stopped while it waited. Such
- * a question is offered for the user to send and is not sent again on its own.
- * A fork's inherited prompts answer another session's turns. Returns the
- * turn's index and the text, or null, and null also for a read whose latest
- * turn `closed_since` does not hold.
+ * The question that ended the harness's latest turn (a change to its plan that asked something
+ * else), while the page still owes it as the next turn. Null once the page has a later turn's
+ * prompt, the reply already offers it as a follow-up, or `closed_since` lacks the latest turn.
+ * `tried` says the page sent it once and the harness never admitted it. Such a question is offered
+ * for the user to send and is not sent again on its own. A fork's inherited prompts answer another
+ * session's turns, so they do not count.
  */
 export const owedNewQuestion = (
     read: ConversationRead,
@@ -258,17 +231,13 @@ export const owedNewQuestion = (
     };
 };
 
-// How long to wait before reading again when a live lease or a refused
-// resume states no time, and the least a refused resume waits.
 const DEFAULT_WAIT_SECONDS = 2;
 
-// The refused resumes carryOnTurn takes before it gives up on the turn.
 export const RESUME_ATTEMPTS = 5;
 
-// The seconds to wait after a refused resume before reading the state again.
-// A 409 (another stream took the turn, or it paused or closed meanwhile) or a
-// 503 `transient_unavailable` waits the time it names and at least
-// DEFAULT_WAIT_SECONDS. Null for any other refusal, which is final.
+// The seconds to wait after a refused resume before reading the state again: for a 409 (another
+// stream took the turn, or it paused or closed meanwhile) or a 503 `transient_unavailable`. Null
+// for any other refusal, which is final.
 const resumeRetryAfter = (refusal: StreamRefusal): number | null => {
     const transient =
         refusal.status === 409 ||
@@ -279,15 +248,10 @@ const resumeRetryAfter = (refusal: StreamRefusal): number | null => {
         : null;
 };
 
-/**
- * Send harness turn `turnIndex`'s new question with `send`, which names that
- * turn as the one the request follows (`after_turn`). A request the harness
- * answers busy waits the time it names, which `handlers.onBusyWait` hears
- * (whileBusy), and is sent again. One it refuses `turn_moved` (isTurnMoved)
- * found a later turn begun, by another page that sent the question or by
- * this page's own earlier send, so it is not sent again and `onMoved` hears
- * it. Two pages that owe the same question therefore begin one turn.
- */
+/** Sends harness turn `turnIndex`'s new question as the request that follows it (`after_turn`). A
+ *  busy answer waits the time it names and is sent again. `turn_moved` means a later turn has
+ *  begun, from another page or this page's earlier send, so it is not sent again and `onMoved`
+ *  hears it. Two pages that owe the same question therefore begin one turn. */
 export const sendNewQuestion = async ({
     turnIndex,
     send,
@@ -307,7 +271,6 @@ export const sendNewQuestion = async ({
     let converted = false;
 
     for (;;) {
-        // Set by the refusal handler during `send`.
         let wait: number | null = null;
         let moved = false;
 
@@ -347,22 +310,15 @@ export const sendNewQuestion = async ({
     }
 };
 
-/** A transcript after a refused send left it, and how many refunded
- *  prompts left with the send (withMovedQuestion). */
 export type MovedQuestion = { messages: ChatMessage[]; refunds: number };
 
 /**
- * The transcript once harness turn `turnIndex`'s new question `text` was
- * refused `turn_moved` (sendNewQuestion). A page that reads the harness's
- * state (`readsState`) takes the send off the transcript
- * (withoutUnsentQuestion) and reads in the turn that went ahead. A page
- * that cannot, a guest's, whose state read the proxy refuses, offers the
- * question on the turn's reply for the user to send (withOfferedQuestion),
- * so it stays on screen.
- * The site's meter gave the refused send's prompt, the latest, back. A
- * guest's meter counts refunded prompts in the transcript and cannot see
- * one that left it, so `refunds` counts the prompts that left refunded, that
- * one included. A prompt that stays is marked refunded.
+ * The transcript after `turn_moved` refused the new question. A page that reads the harness's state
+ * (`readsState`) drops the send and reads in the turn that went ahead. A guest's page cannot, so it
+ * offers the question on the turn's reply, where it stays on screen.
+ * The site's meter gave the refused prompt back. A guest's meter counts refunded prompts in the
+ * transcript and cannot see one that left it, so `refunds` counts those, that one included. A
+ * prompt that stays is marked refunded.
  */
 export const withMovedQuestion = (
     messages: ChatMessage[],
@@ -391,10 +347,6 @@ export const withMovedQuestion = (
     };
 };
 
-/** The transcript with harness turn `turnIndex`'s new question `text`
- *  offered for the user to send (withOfferedQuestion), and how many
- *  refunded prompts left with the sends it drops, for a guest's meter,
- *  which counts refunds on the transcript. */
 export const withQuestionOffered = (
     messages: ChatMessage[],
     turnIndex: number,
@@ -408,13 +360,9 @@ export const withQuestionOffered = (
     return { messages: kept, refunds };
 };
 
-/**
- * The transcript once a state read owes harness turn `turnIndex`'s new
- * question `text` (owedNewQuestion) and the page asks it as the next turn:
- * any unsent send of it leaves (withoutUnsentQuestion), and a turn the page
- * held (`held`) closes its plan card on its own reply (withNewQuestion at
- * turnReplyAt), so a later unsent prompt's reply is left as it is.
- */
+/** The transcript when the page asks the owed question as its next turn: any unsent send of it
+ *  leaves. A turn the page had (`held`) closes its plan card on its own reply, so a later unsent
+ *  prompt's reply is left as it is. */
 export const withOwedQuestion = (
     messages: ChatMessage[],
     turnIndex: number,
@@ -426,12 +374,10 @@ export const withOwedQuestion = (
     return held ? withNewQuestion(kept, text, turnReplyAt(kept, turnIndex)) : kept;
 };
 
-// An approval's key: its turn and its plan's revision. Two turns can approve
-// plans of the same content, and so the same revision.
+// Two turns can approve plans of the same content, and so the same revision, so the key has both.
 const approvalKey = (turnIndex: number | null, revision: string): string =>
     `${turnIndex ?? '?'}:${revision}`;
 
-/** The keys of harness turn `turnIndex`'s approvals. */
 export const turnApprovalKeys = (
     turnIndex: number,
     approved: readonly PlanApproved[] | null | undefined,
@@ -440,9 +386,6 @@ export const turnApprovalKeys = (
         frame.revision ? [approvalKey(turnIndex, frame.revision)] : [],
     );
 
-/** The keys of the approved plans the transcript holds, each the turn whose
- *  reply carries it and the plan's revision, which a repeated
- *  `plan.approved` is told apart by. */
 export const approvalKeys = (messages: readonly ChatMessage[]): Set<string> => {
     const turns = promptTurns(messages);
     const keys = new Set<string>();
@@ -459,13 +402,9 @@ export const approvalKeys = (messages: readonly ChatMessage[]): Set<string> => {
     return keys;
 };
 
-/**
- * The plan a `plan.approved` frame of harness turn `turnIndex` brings, or
- * null for one that turn's reply already took (`held`, which then holds it):
- * a resume and an `/interrupt` retry whose approval the run already took
- * both open with the frames of the plans the turn approved. A frame without a
- * revision is always taken.
- */
+/** Null for a plan that turn's reply already took (`held`, to which a new one is added): a resume
+ *  and an `/interrupt` retry both open with the frames of the plans the turn approved. A frame
+ *  without a revision is always taken. */
 export const takeApproval = (
     frame: PlanApproved,
     turnIndex: number | null,
@@ -484,13 +423,9 @@ export const takeApproval = (
     return approvedFromFrame(frame);
 };
 
-/**
- * The transcript with harness turn `turnIndex`'s approvals from a state read
- * (`turn.approved`, `closed_since[].approved`): the latest one the turn's
- * reply does not hold (`held`) rides on that reply, as the stream's frame
- * would have put it. Every one of the turn's approvals then counts as held.
- * Unchanged when the page holds them all, or holds no reply of that turn.
- */
+/** Puts the latest approval of a state read that the page lacks (`held`) on that turn's reply, as
+ *  the stream's frame would have, and counts all the turn's approvals as held. Unchanged when the
+ *  page has them all, or has no reply of that turn. */
 export const withTurnApprovals = (
     messages: ChatMessage[],
     turnIndex: number,
@@ -520,13 +455,6 @@ export const withTurnApprovals = (
         : messages;
 };
 
-/**
- * The page turn each card a read's closed turns made is filed under, by
- * component id: the stamp (`turn`) of the prompt that holds the harness
- * turn, whether the page held that turn or the read appended it. A card of
- * a turn the transcript does not hold, or whose prompt has no stamp, is
- * left out.
- */
 export const cardTurns = (
     messages: readonly ChatMessage[],
     closed: readonly ClosedTurn[],
@@ -550,8 +478,6 @@ export const cardTurns = (
     return filed;
 };
 
-/** The stored cards of a read's closed turns (`cards`), by component id,
- *  the latest turn's where two turns changed one card. */
 export const storedCards = (closed: readonly ClosedTurn[]): Map<string, StoredCard> =>
     new Map(
         [...closed]
@@ -560,13 +486,9 @@ export const storedCards = (closed: readonly ClosedTurn[]): Map<string, StoredCa
             .map((card) => [card.component_id, card] as const),
     );
 
-/**
- * The cards whose slots card `id` takes in turn, oldest first, as their
- * frames' `replaces` would have named them: the card the page holds
- * (`held`) that its stored card's `replaces` reaches through `stored`, then
- * each card between that the page does not hold, as when another tab changed
- * a card's unit twice. Empty when the chain reaches no held card.
- */
+/** The cards whose places card `id` takes in turn, oldest first: the card the page has (`held`)
+ *  that the chain of `replaces` reaches, then each between that the page lacks, as when another tab
+ *  changed a card's unit twice. Empty when the chain reaches no card the page has. */
 export const storedReplacements = (
     id: string,
     stored: ReadonlyMap<string, StoredCard>,
@@ -588,8 +510,6 @@ export const storedReplacements = (
     return [];
 };
 
-/** The replacement map entries of `chain` (oldest first, the card last):
- *  each card's id to the id of the card before it. */
 export const replacementLinks = (chain: readonly string[]): Record<string, string> =>
     Object.fromEntries(
         chain.flatMap((to, at) => {
@@ -599,16 +519,10 @@ export const replacementLinks = (chain: readonly string[]): Record<string, strin
         }),
     );
 
-/**
- * `cards` once `card` arrives in the slots of `chain` (storedReplacements),
- * each replacement placed in turn as its own `component.created` frame would
- * have placed it (placeCard): a card between, which the page never drew,
- * stands in with `card`'s shape and its own stored card's offers (`stored`),
- * filed under its turn (`turnOf`, else `card`'s). A card change turn
- * (`changes`) keeps the slot's turn and joins its history, and a question
- * that drew one starts it afresh, so the last card sits under the question
- * that drew the latest of the chain and lists every change since.
- */
+/** `cards` once `card` arrives at the end of `chain`. Each replacement is placed in turn as its own
+ *  `component.created` frame would have placed it, and a card between, which the page never drew,
+ *  stands in with `card`'s shape and its own stored offers. The last card is then under the
+ *  question that drew the latest of the chain and lists every change since. */
 export const placeReplacing = <
     TCard extends Widget & { turn: number; madeIn?: number } & CardHistory,
 >(
@@ -653,16 +567,11 @@ export const placeReplacing = <
 };
 
 /**
- * `widgets` with the cards `ids`, which the page drew from a read before
- * their turn closed and so without their stored cards, brought to what
- * their frames would have drawn once a read carries those cards (`stored`):
- * a card with no unit offer, no offer of years and places, or no plan step
- * takes its stored card's, and a card that replaced a card the page holds off
- * the canvas (`onCanvas` lacks it, storedReplacements) takes that card's
- * slot through each replacement between (placeReplacing, with the page turn
- * of each card, `turnOf`, and the card change turns, `changes`).
- * `replaced` lists each chain, old card first and the card last, so the
- * canvas moves the old card's settings. The same array when nothing changed.
+ * Cards (`ids`) drawn from a read before their turn closed lack their stored cards. Once a read has
+ * those (`stored`), each takes the unit offer, offers of years and places, or plan step it lacks,
+ * and a card that replaced one off the canvas takes that card's place.
+ * `replaced` lists each chain, old card first, so the canvas moves the old card's settings. The
+ * same array when nothing changed.
  */
 export const reconcileStoredCards = <
     TWidget extends Widget & { turn: number; madeIn?: number } & CardHistory,
@@ -721,16 +630,10 @@ export const reconcileStoredCards = <
     return { widgets: next, replaced };
 };
 
-/**
- * Draw the cards a state read's manifest names that the page lacks
- * (cardsToRead): each is read (`read`), dropped when a newer revision
- * arrived meanwhile (`held`) or the page moved on (`isCurrent`), and handed
- * to `onDrawn`. Each card drawn, one the page never saw or one a missed turn
- * revised, is also kept on a legacy canvas (`keep`), as a streamed card is,
- * so a save made before the legacy canvas is taken holds it as shown.
- * `inFlight` holds the reads under way, by id and revision, so overlapping
- * reads ask for each card once.
- */
+/** Draws the cards a manifest names that the page lacks. A read is dropped when a newer revision
+ *  arrived meanwhile (`held`) or the page moved on (`isCurrent`). Each card drawn is kept on a
+ *  legacy canvas too (`keep`), so a save made before that canvas is taken has it as shown.
+ *  `inFlight` keeps overlapping reads from asking for a card twice. */
 export const drawManifestCards = async ({
     manifest,
     held,
@@ -778,11 +681,8 @@ export const drawManifestCards = async ({
     );
 };
 
-/**
- * The cards a canvas manifest names that the page must read to draw: one it
- * never saw (`seen` lacks it), such as a card another tab's turn made, and
- * one it holds at an older revision than the manifest's (`held`).
- */
+/** A card the page never saw, such as one another tab's turn made, or has at an older revision than
+ *  the manifest's. */
 export const cardsToRead = (
     manifest: CompositionManifest,
     held: ReadonlyMap<string, number>,
@@ -798,9 +698,8 @@ export const cardsToRead = (
         return revision !== undefined && block.revision > revision;
     });
 
-// A component read's provenance in the shape a created frame carries, from
-// the resolved payload's envelope. The card's info panel prefers the
-// envelope's own provenance where its sources name their graph refs.
+// In the shape a created frame has. The card's info panel prefers the envelope's own provenance
+// where its sources name their graph refs.
 const provenanceOfRead = (read: ComponentRead): Provenance => {
     const provenance = asRecord(read.payload['provenance']);
     const list = (key: string) => {
@@ -826,15 +725,10 @@ const provenanceOfRead = (read: ComponentRead): Provenance => {
     };
 };
 
-/**
- * A manifest card drawn from its component read: a card the page never saw
- * as the widget its `component.created` frame would have drawn, with the
- * unit offer its stored card (`stored`, a state read's) keeps, and a card
- * the page holds (`held`) redrawn at the read's revision as a
- * `component.revised` frame with its payload would. dfo-apis' fact summary
- * becomes the stream's (factsOf). Null for a card of a type the canvas does
- * not draw, or a read outside the platform's shape.
- */
+/** A card the page never saw is drawn as its `component.created` frame would have drawn it, with
+ *  the offer of its stored card (`stored`), and a card the page has (`held`) as a
+ *  `component.revised` frame would redraw it. Null for a type the canvas does not draw, or a read
+ *  outside the platform's shape. */
 export const widgetFromRead = (
     block: CompositionBlock,
     read: ComponentRead,
@@ -887,13 +781,9 @@ export const widgetFromRead = (
     }
 };
 
-/**
- * What the page does about the harness's latest turn: show its pause through
- * the stream's own handlers (`pause`), carry on a running turn nobody holds
- * (`resume`), read again after `seconds` while another stream holds it
- * (`wait`), or nothing for a closed turn or one never opened (`none`). A
- * pause stored without its frames cannot be shown, so it is `none`.
- */
+/** What the page does about the harness's latest turn. `resume` is for a running turn nobody has,
+ *  and `wait` while another stream has it. A pause stored without its frames cannot be shown, so it
+ *  is `none`. */
 export type AttachStep =
     | { kind: 'none' }
     | { kind: 'pause'; turnIndex: number; frames: StudioFrame[] }
@@ -926,34 +816,21 @@ export const attachStep = (read: ConversationRead): AttachStep => {
     return { kind: 'none' };
 };
 
-// The ending of a turn carried on from the state once the harness has closed
-// it. The reply comes from the state read (mergeClosedTurns).
 const CLOSED_FRAME: StudioFrame = { event: 'done', seq: -1, trace_id: '', composition: null };
 
 /**
- * Carry on the harness's open turn from `first` as one stream into
- * `handlers`: resume a running turn nobody holds (`resume`), wait while
- * another stream holds it, show a pause by its frames, and end with a `done`
- * once the harness has closed it. `onCarry` hears whether this page carries
- * the turn itself: true once the harness grants a resume (its turn index or
- * first frame), and false when it refuses one and before each wait while
- * another stream holds the turn. A resume refused 409
- * (the turn was taken or paused meanwhile) or 503 `transient_unavailable`
- * reads the state again, after the wait the refusal names and at least
- * DEFAULT_WAIT_SECONDS. Each read is asked with `since()`. A read whose open
- * turn is later than the one this stream carries (another tab closed this
- * turn and began the next) goes to `onRead`, which merges it, ends this turn
- * with a `done` and goes to `onNextTurn`, which carries the later turn on
- * under handlers of its own. A read that finds this turn closed and no later
- * turn open yet ends the stream with a `done`. A read whose latest turn is
- * earlier than this one, or that holds no turn, comes from a session the
- * harness began afresh under the same id: it is not merged, and goes to
- * `handlers.onSessionGone`, which ends the turn (the stream rejects without
- * one). Any other refused resume, and a read refused as a StateRefusal
- * (the session is gone, or a guest must sign in), goes to
- * `handlers.onRefusal` and ends the turn when it deals with it. Rejects when
- * that refusal is not dealt with, a resume is refused RESUME_ATTEMPTS times,
- * or a read fails, and with an AbortError when `signal` aborts.
+ * Carries on the harness's open turn from `first` as one stream into `handlers`, until a pause or a
+ * `done`. `onCarry` hears true once the harness grants a resume, and false when it refuses one and
+ * before each wait.
+ * A resume refused 409 or 503 `transient_unavailable` reads the state again after a wait. A read
+ * with a later open turn goes to `onRead`, ends this turn with a `done`, and goes to `onNextTurn`,
+ * which carries the later turn on under its own handlers.
+ * A read whose latest turn is earlier than this one, or that has no turn, comes from a session the
+ * harness began afresh under the same id. It is not merged, and goes to `handlers.onSessionGone`,
+ * which ends the turn.
+ * Any other refused resume, and a `StateRefusal`, goes to `handlers.onRefusal`. Rejects when a
+ * refusal is not dealt with, when `onSessionGone` is missing, after `RESUME_ATTEMPTS` refused
+ * resumes, or when a read fails, and with an `AbortError` when `signal` aborts.
  */
 export const carryOnTurn = async ({
     conversationId,
@@ -1000,9 +877,7 @@ export const carryOnTurn = async ({
         }
 
         if (step.kind === 'resume') {
-            // Set by the refusal handler during the request.
             let refused: StreamRefusal | null = null;
-            // Set once the harness grants the resume.
             let granted = false;
             const grant = () => {
                 if (!granted) {

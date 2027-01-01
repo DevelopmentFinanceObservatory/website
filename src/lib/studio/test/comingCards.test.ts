@@ -51,7 +51,6 @@ test('an announced card holds a place from its running line until a card names i
             ['s1.1', 'line_chart', 'Official aid to Ethiopia by donor', 2, 's1'],
         ],
     );
-    // The same line again adds nothing, and another line's close leaves it.
     assert.equal(after([line, step('complete', 's9')], announced), announced);
     assert.deepEqual(ids(after([created], announced)), ['s1.1']);
 
@@ -65,7 +64,6 @@ test('an announced card holds a place from its running line until a card names i
         assert.deepEqual(ids(after([end], announced)), [], end.event);
     }
 
-    // A stream that drops ends them too.
     assert.deepEqual(ids(comingEnded(announced)), []);
     assert.equal(comingEnded(NO_COMING), NO_COMING);
 });
@@ -102,7 +100,6 @@ test('an announced entry of another type, or without an id or a title, is droppe
     assert.deepEqual(comingEntriesOf(null), []);
 });
 
-// The harness's second running frame of the open line s3, expecting a line chart.
 const expecting = read<ActivityStepFrame>('event-25-activity-step-expected-cards.json');
 const search = { ...step('running', 's8'), tool: 'search' } as ActivityStepFrame;
 const afterIn = after;
@@ -117,7 +114,6 @@ test('expected cards are outlined by the kinds the page knows, beside no other p
         ).announced.map(({ id, type, title, expected: guess }) => [id, type, title, guess]);
 
     assert.deepEqual(outlined([{ type: 'line_chart' }]), [['expected.0', 'line_chart', '', true]]);
-    // In order, with a kind the page does not know dropped, and three at most.
     assert.deepEqual(
         outlined(
             ['bar_chart', 'pie', 'table', 'stat_card', 'line_chart'].map((type) => ({
@@ -135,7 +131,6 @@ test('expected cards are outlined by the kinds the page knows, beside no other p
         assert.deepEqual(outlined(value), [], String(value));
     }
 
-    // Sent again, beside announced cards or while a plan runs, it adds nothing.
     const held = expected();
     const announced = after([line]);
 
@@ -168,9 +163,6 @@ test('an expected card outlives its line and ends at the first announced batch, 
         assert.deepEqual(ids(after([frame], held)), [], frame.event);
     }
 
-    // A turn that announced or created a card takes no other, sent again once
-    // its line has closed, and neither does one the reader stopped. The next
-    // turn does.
     for (const settled of [
         after([line, step('complete')], held),
         after([created], held),
@@ -194,7 +186,6 @@ test('the tools the first turn opens on keep its expected card when one is a sea
 
     assert.deepEqual(sought(held), [false]);
 
-    // A line with no tool decides nothing, and nor does one that only closes.
     for (const frame of [tool(null), tool('recall', 'complete'), tool('search', 'failed')]) {
         assert.equal(after([frame], held), held);
     }
@@ -206,14 +197,11 @@ test('the tools the first turn opens on keep its expected card when one is a sea
         assert.equal(after([tool('search'), tool('recall'), tool('fetch')], looking), looking);
     }
 
-    // The datasets a question brings come as a line that only closes, which
-    // ends no opening, also beside a tool that runs.
     const seeds = { ...step('complete', 's7'), tool: 'receive_seeds' } as ActivityStepFrame;
 
     assert.deepEqual(sought(after([seeds, tool('fetch')], held)), [true]);
     assert.deepEqual(sought(after([tool('recall'), seeds, tool('fetch')], held)), [true]);
 
-    // Run together, they keep it wherever the search stands among them.
     for (const name of ['recall', 'sources']) {
         const opening = after([tool(name)], held);
 
@@ -234,7 +222,6 @@ test('the tools the first turn opens on keep its expected card when one is a sea
         const ended = after([tool(name, 'complete')], opening);
 
         assert.deepEqual(ids(ended), [], name);
-        // Neither the field sent again nor a later search brings it back.
         assert.deepEqual(ids(after([tool('search'), expecting], ended)), [], name);
         assert.deepEqual(ids(after([line], ended)), ['s1.0', 's1.1'], name);
         assert.deepEqual(
@@ -264,7 +251,6 @@ test('a later turn outlines its expected cards at its first search or fetch, wha
         }
     }
 
-    // A card, a stop, a running plan or the next turn leaves nothing for a later search.
     assert.deepEqual(shown([expecting, created, search]), []);
     assert.deepEqual(ids(after([search], comingStopped(after([expecting]), 2))), []);
     assert.deepEqual(shown([expecting, read('event-16-plan-approved.json'), search]), []);
@@ -293,7 +279,6 @@ test('a pause ends a guess, and a continuation that sends its own is outlined', 
             assert.deepEqual(outlined(after([bars, search], paused, turn)), [['bar_chart', true]]);
         }
 
-        // Also where the turn had looked for data, or had opened on another tool.
         for (const opened of [[search], recalled]) {
             const paused = after([expecting, ...opened, pause], NO_COMING, 1);
 
@@ -301,7 +286,6 @@ test('a pause ends a guess, and a continuation that sends its own is outlined', 
         }
     }
 
-    // A turn the reader stopped outlines nothing, whatever its stream still sends.
     const stopped = after(
         [read('event-14-elicitation-questions.json'), bars, search],
         comingStopped(after([expecting]), 2),
@@ -358,15 +342,12 @@ test('a running plan shows its answering step as planned until the turn’s firs
         );
 
     assert.ok(drawingAt > 1);
-    // From the approval until the drawing line there is one planned place for s4.
     assert.deepEqual(shown(at(1)), [['planned:plan_replay_gates_g7/s4', null]]);
     assert.deepEqual(shown(at(drawingAt)), [['planned:plan_replay_gates_g7/s4', null]]);
-    // The drawing line's cards replace it, with no plan-id match.
     assert.deepEqual(shown(at(drawingAt + 1)), [
         ['s8.0', 'line_chart'],
         ['s8.1', 'line_chart'],
     ]);
-    // Its line closes, and the stream's `done` ends the run.
     assert.deepEqual(shown(at(drawingAt + 2)), []);
     assert.deepEqual(shown(at(frames.length)), []);
 });
@@ -425,7 +406,6 @@ test('a planned card carries the kind its turn was first expected to draw, which
 
     assert.deepEqual(guessOf(offered, { steps }), [[null, 'line_chart']]);
     assert.deepEqual(guessOf(approved, null)[0], [null, 'line_chart']);
-    // Another turn's guess says nothing about this plan.
     assert.deepEqual(guessOf(comingAfter(after([expecting]), proposed, 3), { steps }), [
         [null, undefined],
     ]);
@@ -442,6 +422,5 @@ test('a saved card names no placeholder', () => {
 
     assert.deepEqual(JSON.parse(JSON.stringify(savedCards(cards))), [{ id: 'c1', turn: 2 }, other]);
     assert.equal(savedCards([other]).length, 1);
-    // The live card keeps it.
     assert.equal(landed.placeholderId, 's1.0');
 });

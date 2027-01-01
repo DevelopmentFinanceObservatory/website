@@ -164,8 +164,6 @@ test('each card question anchors its turn to the card it was asked about', () =>
 
     assert.deepEqual(anchorsOf(messages), { 2: 'cmp_a' });
 
-    // A card question queued while a turn ran joins the transcript later,
-    // under its own turn.
     const queued = [
         ...messages,
         ask('Show it as a table', 4, { card: { title: 'Aid to Chad' }, cardId: 'cmp_b' }),
@@ -176,8 +174,6 @@ test('each card question anchors its turn to the card it was asked about', () =>
 
 test('the turn being answered is the newest prompt while the chat thinks', () => {
     const first = [ask('Aid to Kenya', 1), reply('')];
-    // A question queued behind the first joins as the first ends, with the
-    // chat thinking throughout.
     const queued = [
         ...first.slice(0, 1),
         reply('Kenya received US$2bn.'),
@@ -194,7 +190,6 @@ test('the turn being answered is the newest prompt while the chat thinks', () =>
     assert.equal(answeringTurn(queued, true), 2);
     assert.equal(answeringTurn(queued, false), null);
     assert.equal(answeringTurn(change, true), null);
-    // A clarification answer continues the turn its prompt opened.
     const answered = [
         ...first.slice(0, 1),
         { role: 'user', text: 'Gross disbursements', answer: true } as ChatMessage,

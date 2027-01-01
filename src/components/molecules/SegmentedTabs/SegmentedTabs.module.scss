@@ -11,9 +11,6 @@
     border-radius: rem(24);
 }
 
-// Single measured indicator sliding from tab to tab.
-// Same organic feel as the nav indicator: position glides on a soft-out
-// curve while the width lands with a slight overshoot.
 .indicator {
     position: absolute;
     top: 0;
@@ -42,8 +39,7 @@
     }
 }
 
-// The optional count trails the label, dimmed (inherits the active/inactive
-// colour so it flips with the tab).
+// Inherits the active/inactive colour so it flips with the tab.
 .count {
     margin-left: rem(6);
     opacity: 0.6;
@@ -71,7 +67,7 @@
     }
 }
 
-// Phone: a taller pill with bigger type — a thumb target, not a mouse one.
+// Phone: a taller pill with bigger type, for a thumb.
 @include breakpoint(phone) {
     .pill {
         height: rem(28);

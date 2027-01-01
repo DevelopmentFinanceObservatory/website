@@ -1,8 +1,3 @@
-/**
- * The page blocks' plain Markdown forms (the twin and the llms files), the
- * tab groups that persist a reader's choice, and the Open menu's assistant
- * links.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -16,12 +11,10 @@ test('a tab set reads as each label in bold, then its content', () => {
             'Intro.\n\n:::tabs\n\n::tab{label="Claude"}\n\nOpen Claude.\n\n::tab{label="ChatGPT"}\n\nOpen ChatGPT.\n\n:::\n\nAfter.\n',
             'Intro.\n\n**Claude**\n\nOpen Claude.\n\n**ChatGPT**\n\nOpen ChatGPT.\n\nAfter.\n',
         ],
-        // Inside a list item, the indentation stays with the content.
         [
             '1. Install.\n\n   :::tabs\n\n   ::tab{label="uv"}\n\n   Run uv.\n\n   ::tab{label="pip"}\n\n   Run pip.\n\n   :::\n',
             '1. Install.\n\n   **uv**\n\n   Run uv.\n\n   **pip**\n\n   Run pip.\n\n',
         ],
-        // Unclosed: the lines stay as text, as the page shows them.
         [':::tabs\n\n::tab{label="uv"}\n\nRun uv.\n', ':::tabs\n\n::tab{label="uv"}\n\nRun uv.\n'],
     ];
 
@@ -63,8 +56,6 @@ test('tab sets from one group share a persisted choice, keyed by their labels', 
         [['Live data', 'Snapshot'], undefined],
         [['Claude API', 'Python MCP client'], undefined],
         [['Claude Code', 'Codex'], 'dfo-docs-tabs:assistant', ['claude-code', 'codex']],
-        // A label that gives no value, or the value of another, falls back to
-        // index values and stores no choice.
         [['Claude', ''], undefined, ['0', '1']],
         [['Claude Code', 'claude  code'], undefined, ['0', '1']],
     ];

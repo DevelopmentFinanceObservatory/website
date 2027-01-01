@@ -14,23 +14,16 @@ import { track, userWho } from '@/lib/events/track';
 import { createSearchVersionShare } from '@/lib/search/createVersionShare';
 import { isVersionShareBody, readVersionShareRequest } from '@/lib/search/versionShare';
 
-// Whether asking again can succeed after a failed dataset read: the
-// error's own `retryable`, which is the platform's or a failed identity
-// token's (apisAuth), or true for a call the platform never answered, which
-// `fetch` rejects as a TypeError with a cause or a TimeoutError.
+// The error's `retryable`, or true for a call never answered, which `fetch` rejects as a TypeError
+// with a cause or a TimeoutError.
 const isRetryable = (error: Error & { retryable?: unknown }): boolean =>
     error.retryable === true ||
     error.name === 'TimeoutError' ||
     (error instanceof TypeError && error.cause !== undefined);
 
-// POST /api/share { kind: 'search', mode, query, parts } → { id }
-// A search result's link: dataset references only, no numbers. The search
-// page is public, so an account is optional here. A signed-in sharer's
-// write token is kept. A guest's share stays as made.
-// A v2 answer's share (`identity_version: 2`, versionShare.ts) names each
-// part's dataset and the `cv_` its chart was drawn from. dfo-apis composes its payload from them.
-// A body without that member comes from a page loaded before the v2 search,
-// and answers 410 `route_removed`.
+// Dataset references only, no numbers. A signed-in sharer's write token is kept, and a guest's
+// share stays as made. A body without `identity_version: 2` comes from a page loaded before the v2
+// search and answers 410 `route_removed`.
 const shareSearch = async (body: unknown, headers: Headers) => {
     if (!isVersionShareBody(body)) {
         return problem({
@@ -58,8 +51,7 @@ const shareSearch = async (body: unknown, headers: Headers) => {
             return sharesRefusal(error);
         }
 
-        // A part's route 8 read failed: say which refusal, and store no link
-        // that cannot open. The log names the datasets and the cause.
+        // Stores no link that cannot open.
         const { message, cause } = error as Error;
         const { code } = error as { code?: unknown };
         // A code of the API's, and no other error's words.
@@ -82,14 +74,12 @@ const shareSearch = async (body: unknown, headers: Headers) => {
                 ? 'The data platform could not take this result right now. Try again in a minute.'
                 : 'The data platform could not capture this result.',
             retryable,
-            // The platform's own code, which the share box words for the
-            // viewer.
+            // The platform's code, which the share box words for the viewer.
             extra: { upstream_code: refused ?? 'platform_refused' },
         });
     }
 
     // Recorded after the response, so the link does not wait on analytics.
-    // A signed-in sharer's request also writes its account line (logAccount).
     after(() =>
         Promise.all([
             track(
@@ -108,8 +98,7 @@ const shareSearch = async (body: unknown, headers: Headers) => {
 const MAX_LINKS = 100;
 
 // GET /api/share?id=<id>&id=<id>… → { links: [{ id, shareCode?, mode? }] }
-// Which of these shares are in force and the signed-in caller's to remove
-// (DELETE /api/share/<id>), for the Share dialog's list of a conversation's links.
+// Which of these shares are in force and the signed-in caller's to remove.
 export const GET = async (request: NextRequest) => {
     const user = await getUser();
 
@@ -133,9 +122,8 @@ export const GET = async (request: NextRequest) => {
     }
 };
 
-// The moment a new snapshot is of: the share row's `createdAt`, since its
-// slots begin to show their frames when it is made. Null when the row
-// cannot be read; the answer then gives no date and the share stands.
+// A snapshot's slots begin to show their frames when it is made. Null when the row cannot be read,
+// and the share stands.
 const snapshotServedAt = async (id: string): Promise<string | null> => {
     try {
         return (await getShare(id))?.createdAt ?? null;
@@ -149,27 +137,12 @@ const snapshotServedAt = async (id: string): Promise<string | null> => {
     }
 };
 
-// POST /api/share { kind, conversation, cardId?, mode? } → { id, title, servedAt? }
-// A pruned copy of what the caller is looking at, made in dfo-apis
-// (src/lib/chat/sharePayload, src/lib/chat/apisShares) under a short public
-// id. An account is optional. A signed-in sharer's write token is kept, so
-// they can switch the share to a snapshot or remove it later. A guest's
-// share, live or snapshot, stays as made. dfo-apis counts shares per
-// network address (429 `share_limit`).
-// `mode` is 'live' or 'snapshot' for a canvas or a card and 'snapshot' for a
-// conversation. A request that names none stores a snapshot. A live share is
-// checked before it is made (`liveCardsRefusal`), so none is left behind
-// when its cards fail: 400 `live_cards_blocked` names a data card it shows
-// that names no component revision, or one that cannot follow newer data,
-// and 400 `live_too_many_cards` gives the cap.
-// A snapshot canvas or conversation share whose frames dfo-apis can no
-// longer pin is made with every card stored (`makeStudioShare`).
-// A snapshot's answer adds `servedAt`, the moment it was made, which the
-// card's citation gives as "snapshot of" where the day its data was read is
-// not known (`snapshotServedAt`).
-// The answer adds `shareCode` when the share's address shows a code in place of
-// its `id`, which every write to the share takes.
-// Every refusal is a problem document (src/lib/proxy/problem).
+// POST /api/share { kind, conversation, cardId?, mode? } → { id, title, servedAt?, shareCode? }
+// A signed-in sharer's write token is kept, and a guest's share stays as made. A request that names
+// no `mode` stores a snapshot. A live share is checked before it is made, so none is left behind
+// when its cards fail. A snapshot whose frames dfo-apis can no longer pin is made with every card
+// stored. `shareCode` is the code the share's address shows, while every write to the share takes
+// `id`.
 export const POST = async (request: NextRequest) => {
     const body: unknown = await readShareJson(request.body);
 
@@ -209,7 +182,6 @@ export const POST = async (request: NextRequest) => {
     }
 
     // Recorded after the response, so the link does not wait on analytics.
-    // A signed-in sharer's request also writes its account line (logAccount).
     after(() =>
         Promise.all([
             track(

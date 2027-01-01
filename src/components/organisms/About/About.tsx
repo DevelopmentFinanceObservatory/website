@@ -10,27 +10,18 @@ import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 import { revealIndex, useReveal } from '@/hooks/useReveal';
 
 /**
- * About DFO — the project's own one-pager, rebuilt inside the app.
- *
- * The copy and the staircase layout come from the standalone landing at
- * developmentfinance.org: numbered steps, a narrow
- * column that sits right of centre, and stat panels that step further left
- * the deeper they go. The page keeps that structure and the house
- * typography; the standalone site's own chrome (its rail, footer and
- * newsletter) is dropped, because this page renders inside the app's header
- * and footer, which already carry the same contact and attribution.
+ * From the standalone landing at developmentfinance.org, without its rail, footer and newsletter.
  */
 const About = () => {
     const sectionRef = useReveal<HTMLElement>();
     const textHostRef = useRef<HTMLDivElement>(null);
     const textCanvasRef = useRef<HTMLCanvasElement>(null);
     const bodyRef = useRef<HTMLDivElement>(null);
-    // The rule's own, lagging position — see trackScroll.
+    // The rule's lagging position (see trackScroll).
     const fillRef = useRef(0);
     const reducedMotion = usePrefersReducedMotion();
 
-    // Both fields run their own rAF loop; the starters hand back the stop.
-    // Nothing starts at all when the reader asked for less motion.
+    // Nothing starts when the reader asked for less motion.
     useEffect(() => {
         if (reducedMotion) {
             return;
@@ -40,19 +31,11 @@ const About = () => {
             return;
         }
 
-        // The web shows only while the prose is on screen (trackScroll hides it
-        // once the prose has passed), so the prose is what the loop watches.
+        // The web shows only while the prose is on screen, so the prose is what the loop watches.
         return startTextNet(textHostRef.current, textCanvasRef.current, bodyRef.current);
     }, [reducedMotion]);
 
-    /**
-     * Both the web and the rule belong to the prose, not to the page: they
-     * start where the hero ends. The rule is pinned to the prose block's own
-     * rect (so it spans exactly that), and the web is pushed a whole hero
-     * down and slides up as the hero scrolls away — the landing's own
-     * behaviour. Once the prose has passed, the web is hidden so it never
-     * shows through the footer.
-     */
+    /** The web and the rule start where the hero ends. The web hides before the footer. */
     const trackScroll = useCallback(() => {
         const section = sectionRef.current;
         const body = bodyRef.current;
@@ -70,10 +53,7 @@ const About = () => {
         const target =
             travel <= 0 ? 1 : Math.min(Math.max((viewport / 2 - rect.top) / travel, 0), 1);
 
-        // The fill LAGS the scroll rather than tracking it exactly — the
-        // landing scrubs it, so the line keeps catching up for a beat after
-        // the reader stops. An exponential ease each frame is that, without a
-        // tween library.
+        // Lags the scroll, so the line keeps catching up after the reader stops.
         fillRef.current += (target - fillRef.current) * 0.06;
 
         if (Math.abs(target - fillRef.current) < 0.0005) {
@@ -85,8 +65,7 @@ const About = () => {
         section.style.setProperty('--about-rule-height', `${rect.height}px`);
 
         if (net) {
-            // The prose starts where the hero ends, so its own offset IS the
-            // hero's height — no second measurement needed.
+            // The prose starts where the hero ends, so its offset is the hero's height.
             const heroHeight = body.offsetTop || viewport;
             const revealed = Math.min(Math.max(window.scrollY / heroHeight, 0), 1);
 
@@ -95,9 +74,7 @@ const About = () => {
         }
     }, [sectionRef]);
 
-    // Driven by its own frame loop rather than by scroll events: the fill
-    // keeps easing toward its target after the reader stops, which is the
-    // lag the landing gets from a scrubbed tween.
+    // Not scroll events, since the fill keeps easing after the reader stops.
     useEffect(() => {
         let frame = 0;
 
@@ -113,9 +90,6 @@ const About = () => {
 
     return (
         <section ref={sectionRef} className={styles.section}>
-            {/* The house hero, same as the homepage's — only the copy
-                differs. Structure, entrance and the particle mosaic all come
-                from that module rather than a second copy of them. */}
             <Hero
                 lines={['A shared platform', 'for development', 'finance data']}
                 phoneLines={['A shared', 'platform for', 'development', 'finance data']}
@@ -125,13 +99,10 @@ const About = () => {
                 titleId="about-title"
             />
 
-            {/* The web sits behind the prose and stays put while the page
-                scrolls past it, exactly as on the landing. */}
             <div ref={textHostRef} className={styles.textNet} aria-hidden="true">
                 <canvas ref={textCanvasRef} className={styles.textNetCanvas} />
             </div>
 
-            {/* The rule that runs the height of the page, filling as it goes. */}
             <div className={styles.rule} aria-hidden="true" />
 
             <div id="about-body" ref={bodyRef} className={styles.body}>
@@ -200,8 +171,6 @@ const About = () => {
                     </p>
                 </article>
 
-                {/* The staircase: each panel steps further left than the
-                    column above it, so the numbers walk out into the margin. */}
                 <div className={styles.panelGroup} data-reveal-group="trigger">
                     <article className={styles.panel} data-reveal style={revealIndex(0)}>
                         <span className={styles.stepSmall}>03/A</span>

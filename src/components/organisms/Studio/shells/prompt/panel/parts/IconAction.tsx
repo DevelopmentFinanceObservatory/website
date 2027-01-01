@@ -8,29 +8,20 @@ import Icon, { type IconProps } from '@/components/atoms/Icon/Icon';
 
 type IconActionProps = {
     icon: IconProps['name'];
-    /** What the action does, such as `Download data`. */
     label: string;
-    /** What it acts on, such as the card's title; joins the accessible name. */
+    /** What it acts on, such as the card's title. It joins the accessible name. */
     subject?: string;
-    /** Runs the action. A result of `false`, or a rejection, is a failure. */
+    /** A result of `false`, or a rejection, is a failure. */
     onAction: () => unknown;
-    /** The words of the done state, such as `Data downloaded`. Without them
-     *  a success shows nothing. */
     doneLabel?: string;
-    /** The words of the failed state; `<label> failed` without them. */
     failLabel?: string;
-    /** The wide form shows the label beside the icon. */
     wide?: boolean;
-    /** A shorter word the wide form shows in place of the label, such as
-     *  `Data`. The label stays the accessible name. */
+    /**
+     * A shorter word the wide form shows in place of the label, which stays the accessible name.
+     */
     text?: string;
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'children'>;
 
-/**
- * A 24 px icon button. When the action ends it shows a check and its done
- * words, or a cross and its failure words, for CONFIRM_MS, and announces
- * them.
- */
 export const IconAction = ({
     icon,
     label,

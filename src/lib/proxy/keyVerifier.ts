@@ -7,41 +7,21 @@ import { boundedCache } from '../boundedCache.ts';
 import { hasKeyPrefix } from './apiKey.ts';
 
 /**
- * Looks an API key up for the platform proxy (src/lib/proxy/forward). The
- * key store is the `apikey` table of the `@better-auth/api-key` plugin, in
- * the website's Postgres, and the plugin's own `verifyApiKey` is not used
- * here: it writes to the key's row on every call and reports a database
- * outage as an invalid key. This reads the row itself, keyed by the plugin's
- * own hash of the key (`defaultKeyHasher`: base64url SHA-256), joined to the
- * owning account's limits (`user.api_rate_limit`, `user.api_daily_limit`),
- * and checks `enabled` and `expires_at` itself.
+ * Looks an API key up for the platform proxy. The `@better-auth/api-key` plugin's `verifyApiKey` is
+ * not used: it writes to the key's row on every call and reports a database outage as an invalid
+ * key. This reads the row itself by the plugin's hash of the key, and checks `enabled` and
+ * `expires_at`. On `unavailable` the proxy fails open.
  *
- * The answer is one of three, so the proxy can tell a bad key from a store it
- * cannot reach:
- *   valid        the key's public id, its account, the account's own
- *                per-minute limit and daily quota (each null for the
- *                deployment default), the key's own daily cap (null for
- *                none) and when the key expires
- *   invalid      no such key, disabled, or expired
- *   unavailable  the read threw or timed out; the proxy fails open
+ * A valid verdict is cached for CACHE_VALID_MS from the read, never extended and never past the
+ * key's expiry, so a key deleted or a limit lowered takes effect within that time even while the
+ * store is down. An unavailable answer is not cached.
  *
- * A small in-process cache keeps the common call off the database. A valid
- * entry lives CACHE_VALID_MS from the read, never extended, and never past
- * the key's own expiry, so a key deleted or an account limit lowered takes
- * effect on an instance within that time even while the store is down. An
- * invalid entry lives CACHE_INVALID_MS. An unavailable answer is not cached.
- * Neither the key nor its hash leaves this module except as the cache key
- * (hash only, in memory). A failed read or write logs only its error code.
+ * Neither the key nor its hash leaves this module, and a failed read or write logs only its error
+ * code.
  *
- * A lookup that finds a valid key also records its use: `apikey.last_request`
- * is set to the time of the lookup, which the key pages show as "last used".
- * It is written only on a cache miss, so at most about once per cache
- * lifetime per key per instance, and not on every call, which would put a
- * write on the request path. The write is fire and forget on the same pool:
- * the verdict does not wait for it, and a failed or slow write is logged at
- * most (the key's public id is not in the line) and changes nothing. An
- * invalid or unavailable answer writes nothing. The shown time is therefore
- * approximate, up to a cache lifetime behind the last call.
+ * A lookup of a valid key also sets `apikey.last_request`, which the key pages show as "last used".
+ * Only a cache miss writes it, to keep writes off the request path, so the time shown is up to a
+ * cache lifetime old.
  */
 export type KeyVerdict =
     | {
@@ -49,11 +29,8 @@ export type KeyVerdict =
           // The plugin's `apikey.id`, the public name of the key in logs.
           keyId: string;
           accountId: string;
-          // The account's own calls per window, or null for the default.
           rateLimit: number | null;
-          // The account's own API calls per UTC day, or null for the default.
           accountDailyLimit: number | null;
-          // The key's own cap on API calls per UTC day, or null for none.
           dailyLimit: number | null;
           expiresAt: Date | null;
       }
@@ -67,10 +44,7 @@ export const CACHE_INVALID_MS = 30_000;
 const CACHE_MAX_ENTRIES = 5_000;
 
 /**
- * The cache lifetimes from API_KEY_CACHE_S: a whole number of seconds for a
- * valid verdict, with an invalid one kept no longer than its own default.
- * 0 turns the cache off, so a change to a key's limits applies on its next
- * call. Unset or not a whole number keeps the defaults.
+ * From API_KEY_CACHE_S. 0 turns the cache off, and anything but a whole number keeps the defaults.
  */
 export const cacheLifetimes = (
     value: string | undefined,
@@ -87,7 +61,6 @@ export const cacheLifetimes = (
     };
 };
 
-/** Reads only; the pool behind it is src/lib/db's keyDb. */
 export type KeyDb = Pick<NodePgDatabase, 'select' | 'update'>;
 
 type Row = {
@@ -100,11 +73,7 @@ type Row = {
     dailyLimit: number | null;
 };
 
-/**
- * What went wrong, as a code and nothing more: the first `code` down the
- * error's cause chain (Postgres's SQLSTATE, Node's ECONNREFUSED), else its
- * name.
- */
+/** A code and nothing more: the first `code` down the cause chain, else the error's name. */
 export const errorCode = (error: unknown): string => {
     for (let e: unknown = error, depth = 0; e && depth < 5; depth += 1) {
         const code = (e as { code?: unknown }).code;
@@ -119,27 +88,18 @@ export const errorCode = (error: unknown): string => {
     return error instanceof Error ? error.name : typeof error;
 };
 
-/** A positive whole number is an account's or key's own limit; anything else is the default. */
 const ownLimit = (value: number | null): number | null =>
     typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : null;
 
 export type KeyVerifier = {
-    /** The verdict for `key`: from the cache, else one read of the key store. */
     verify(key: string): Promise<KeyVerdict>;
-    /**
-     * The cached verdict for `key` when it is a valid one, which answers
-     * without a lookup, and undefined otherwise.
-     */
     cachedValid(key: string): Promise<ValidKey | undefined>;
-    /** How many verdicts are cached, valid and invalid together. */
     cacheSize(): number;
 };
 
 export type KeyStore = KeyVerifier & {
     /**
-     * The verdict for a key by its hash, always from the key store: dfo-apis
-     * keeps the answer itself, so a cached one would add its age to the time a
-     * revoked key keeps working.
+     * Never from the cache, whose age would add to the time dfo-apis keeps a revoked key working.
      */
     lookup(hash: string): Promise<KeyVerdict>;
 };
@@ -166,7 +126,7 @@ export const createKeyVerifier = (
     // One read per hash at a time: callers arriving during it share it.
     const reading = new Map<string, Promise<KeyVerdict>>();
 
-    // Records the key's use. Never throws, and nothing waits on it.
+    // Never throws, and nothing waits on it.
     const touch = (keyId: string): void => {
         void (async () => {
             try {
@@ -244,7 +204,7 @@ export const createKeyVerifier = (
         },
         lookup: read,
         async verify(key) {
-            // Nothing of ours is shaped otherwise, so there is nothing to look up.
+            // No key of ours has another shape, so there is nothing to look up.
             if (!hasKeyPrefix(key)) {
                 return { kind: 'invalid' };
             }

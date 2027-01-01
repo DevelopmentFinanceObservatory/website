@@ -1,7 +1,3 @@
-/**
- * The 16,000-character cap on an amendment or a free-text answer: what the
- * field counts, when it shows the count, and how a harness 422 is read.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -32,7 +28,6 @@ test('interruptTextCount: the count shows from 1,000 short of the limit and bloc
 });
 
 test('interruptTextCount: an astral character counts once, as the harness counts', () => {
-    // 8,001 emoji are 16,002 UTF-16 units and 8,001 code points.
     assert.deepEqual(interruptTextCount('😀'.repeat(8_001)), {
         count: 8_001,
         show: false,

@@ -1,9 +1,3 @@
-/**
- * `emailSignInOptions.ts` on a real Better Auth with an in-memory database,
- * driven through its HTTP handler as the /api/auth route drives it: which
- * paths answer, what a send has to pass, and how a code signs in. Turnstile
- * is a local stub; mail and the send caps are fakes.
- */
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -20,7 +14,6 @@ import { CODE_SIGN_IN_PATH, SEND_CODE_PATH, emailSignInOptions } from '../emailS
 const BASE = 'http://localhost:3000';
 const SECRET = 'a-test-secret-long-enough-for-better-auth';
 
-// Turnstile's siteverify. The token 'pass' passes and any other fails.
 const siteVerify = createServer((request, response) => {
     let body = '';
 
@@ -154,7 +147,6 @@ test('a code reaches the inbox, is stored encrypted, and signs in once', async (
     assert.equal((await send('Ana@One.org')).status, 200);
     assert.equal(sent.length, 1);
     assert.equal(sent[0]!.to, 'ana@one.org');
-    // The inbox and the client's network.
     assert.equal(counted[0]!.length, 2);
 
     const code = codeIn(sent[0]!);

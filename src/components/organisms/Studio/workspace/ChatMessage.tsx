@@ -17,14 +17,9 @@ import type { ApplyChoiceSuggestion } from '@/lib/studio/wire';
 
 type ChatMessageProps = {
     message: ChatMessageData;
-    // Set on the reply a stream writes into. Carries the words streamed in
-    // since the transcript's last commit.
     stream?: ReplyStream;
-    // Is this the transcript's last entry (follow-ups show there only).
     isLast: boolean;
-    // The bot turn's cards (already filtered to this turn).
     turnWidgets: TurnWidget[];
-    // Which turn this answer is — the feedback box keys its vote on it.
     turn: number;
     titles: Record<string, string>;
     views: Record<string, CardView>;
@@ -34,12 +29,10 @@ type ChatMessageProps = {
     onRemove: (id: string) => void;
     onFollowup: (text: string) => void;
     onApplyChoice: (chip: ApplyChoiceSuggestion) => void;
-    // A shared (read-only) transcript: chips without actions, no follow-ups.
     readOnly: boolean;
     gather?: GatherAction;
 };
 
-// A wide GFM table scrolls inside its own wrapper instead of widening the thread.
 const markdownComponents: Components = {
     table: ({ children }) => (
         <div className={styles.tableScroll}>
@@ -48,12 +41,6 @@ const markdownComponents: Components = {
     ),
 };
 
-/**
- * One transcript entry: a user bubble, or a bot turn — markdown, the cards
- * it put on the whiteboard as chips, the plan the user approved for it, and
- * (on the latest turn) the suggested follow-ups and the chips that switch a
- * scope choice of the answer.
- */
 const ChatMessage = ({
     message,
     stream,
@@ -84,9 +71,8 @@ const ChatMessage = ({
         );
     }
 
-    // An empty bot turn shows nothing. The live line renders below the
-    // transcript, and a turn that ended on a clarify leaves an empty bot
-    // message behind.
+    // An empty bot turn shows nothing. The live line renders below the transcript, and a turn that
+    // ended on a clarify leaves an empty bot message behind.
     const followups = message.followups ?? [];
     const chips = message.chips ?? [];
 
@@ -103,11 +89,7 @@ const ChatMessage = ({
                     </ReactMarkdown>
                 </div>
             )}
-            {/* Rate the answer (and copy it): a shared sheet is somebody
-                else's conversation, so it reads without the actions. */}
             {text && !readOnly && <MessageFeedback text={text} id={String(turn)} />}
-            {/* The cards this turn put on the whiteboard, with their on-canvas
-                state (a share lists them without the actions). */}
             <WidgetChips
                 widgets={turnWidgets}
                 titles={titles}
@@ -119,10 +101,7 @@ const ChatMessage = ({
                 readOnly={readOnly}
                 gather={gather}
             />
-            {/* The plan the user approved for this answer, to read again. */}
             {message.plan && <ApprovedPlanPill plan={message.plan} />}
-            {/* Follow-ups belong to the CURRENT turn only — once a newer turn
-                exists they're stale, so drop them. */}
             {isLast && !readOnly && (followups.length > 0 || chips.length > 0) && (
                 <div className={styles.followups}>
                     {followups.map((followup) => (

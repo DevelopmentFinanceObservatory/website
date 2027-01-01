@@ -12,15 +12,10 @@ import { isDocsPath, markdownTwinPath, prefersMarkdown } from '@/lib/proxy/markd
 import { issueVisitorCookie, secureCookieFor } from '@/lib/proxy/visitor';
 import { variantRedirect } from '@/lib/studio/variant';
 
-/** A Graph Explorer request carries its path and query (withRequestPath). */
 const graphExplorer = (request: NextRequest) =>
     NextResponse.next({ request: { headers: withRequestPath(request.headers, request.nextUrl) } });
 
-/**
- * `X-Robots-Tag` on a /data response the page's metadata keeps out of
- * search (dataPageRobots): a version link or a search share. The header
- * holds whatever the render does, redirects and errors included.
- */
+/** Set whatever the render does, redirects and errors included. */
 const dataPage = (request: NextRequest) => {
     const response = NextResponse.next();
 
@@ -32,13 +27,9 @@ const dataPage = (request: NextRequest) => {
 };
 
 /**
- * A docs page answers HTML or its Markdown twin by `Accept`, and the proxy
- * adds `Vary: Accept`. A GET or HEAD that prefers `text/markdown` is
- * rewritten to the twin's URL (markdownTwinPath); that answer keeps the
- * `Vary` and is `private, no-store`, so no cache serves it for the page.
- * The HTML answer carries Next's own `Vary` list, which replaces the proxy's,
- * and Next's `no-store`, so no shared cache keeps it either. With no docs
- * corpus set, a corpus page answers 503 (docsUnconfiguredResponse).
+ * A docs page answers HTML or its Markdown twin by `Accept`. The Markdown answer keeps the `Vary:
+ * Accept` set here and is `private, no-store`, so no cache serves it for the page. The HTML answer
+ * has Next's `Vary` list, which replaces this one, and Next's `no-store`.
  */
 const docsPage = (request: NextRequest) => {
     const twin = markdownTwinPath(request.nextUrl.pathname);
@@ -67,11 +58,6 @@ const docsPage = (request: NextRequest) => {
 
 const DATA_PATH = '/data';
 
-/**
- * A Studio page carrying `?studio=prompt|classic` answers 307 to itself
- * without the parameter and sets the session cookie the page reads
- * (variantRedirect).
- */
 const layoutVariant = (request: NextRequest) => {
     const { pathname, search } = request.nextUrl;
     const redirect = variantRedirect(pathname, search, {
@@ -84,8 +70,7 @@ const layoutVariant = (request: NextRequest) => {
 
     const response = NextResponse.redirect(new URL(redirect.location, request.nextUrl), 307);
 
-    // The answer carries one visitor's cookie choice, so no shared cache
-    // may keep it.
+    // The answer has one visitor's cookie choice, so no shared cache may keep it.
     response.headers.set('Cache-Control', 'private, no-store');
 
     if (redirect.cookie) {
@@ -119,24 +104,14 @@ const pageResponse = (request: NextRequest, served: URL | null) => {
     return pathname === DATA_PATH ? dataPage(request) : NextResponse.next();
 };
 
-/**
- * The share reads the matcher adds to the pages: embeds, the CSV file and
- * the card routes. They are files and frames that a shared cache may keep,
- * so they get no visitor cookie.
- */
+/** Files and frames that a shared cache may keep, so they get no visitor cookie. */
 const SHARE_READ = /^\/(?:embed\/|api\/|s\/[^/]+\/data\.csv$)/;
 
-/**
- * Every page request, document load or RSC fetch, gets its Studio layout
- * redirect, Graph Explorer, docs or /data handling, then a `dfo_v`
- * visitor cookie when one is due (issueVisitorCookie). A share read
- * (SHARE_READ) passes through as it came. A request that names a component
- * page by its code is served by the page's id, at the address asked for.
- */
+/** A component page named by its code is served by the page's id, at the address asked for. */
 export const proxy = async (request: NextRequest) => {
     const backend: SharesBackend = {
-        // Read by a share's path alone, so every other page is served by a
-        // local server without SEARCH_API_BASE, which this throws on.
+        // Read by a share's path alone, so every other page is served by a local server without
+        // SEARCH_API_BASE, which this throws on.
         get base() {
             return searchApiBase();
         },
@@ -180,13 +155,11 @@ export const proxy = async (request: NextRequest) => {
 };
 
 /**
- * Pages only: the first entry skips /api, /v, /v2, /mcp, /openapi.json, /codes,
- * /embed and /prototypes (served by the prototypes Worker), each as a whole
- * path segment, so /apiary or /codes-of-conduct would still match. It also
- * skips Next's own files and any path ending in a file extension of either
- * case. /data and /graph-explorer are listed on their own as well, so their
- * handling never rests on the first entry. The share entries include legacy
- * embeds, downloads and slot reads the first entry skips.
+ * Pages only: the first entry skips each name as a whole path segment, so /apiary or
+ * /codes-of-conduct would still match, and any path ending in a file extension of either case. The
+ * prototypes Worker serves /prototypes. /data and /graph-explorer are listed as well, so their
+ * handling never rests on the first entry. The share entries include legacy embeds, downloads and
+ * slot reads the first entry skips.
  */
 export const config = {
     matcher: [

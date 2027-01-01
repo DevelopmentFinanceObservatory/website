@@ -1,23 +1,14 @@
 /**
- * A card's description, as the platform stores it in the card payload's
- * `description`: the reader's five questions in five blocks (`about`,
- * `sources`, `freshness`, `steps`, `cite`), with `caveats`, `gaps` and
- * `built_from` beside them. A live render adds `rendering: "live"` and the
- * frame it drew on. The types mirror dfo-spec-kit's
- * `dfo_descriptions/schemas/description.schema.json`.
+ * A card's description, as the platform stores it in the card payload's `description`. The types
+ * mirror dfo-spec-kit's `dfo_descriptions/schemas/description.schema.json`.
  *
- * A member that may be `null` reads two ways: `null` with its dotted path in
- * `gaps` is unknown, and `null` with no gap is one the data declares none
- * of. An absent member is one the description does not speak to.
+ * A member that may be `null` reads two ways: `null` with its dotted path in `gaps` is unknown, and
+ * `null` with no gap is one the data declares none of. An absent member is one the description does
+ * not speak to.
  *
- * `readDescription` reads an untyped payload member into these types. It
- * refuses a value missing a required block or holding a rendering without
- * its frame, and says why. A list holding a malformed entry does not read:
- * a required list refuses the description, and an optional one is left
- * out, as is a drawn dimension's `values` whose length or refs disagree
- * with its `count`. A list is never compacted, so the gap paths that name its entries by
- * position (`sources.1.licence`) still address them. The panel never
- * renders a shape it does not know.
+ * A required list with a malformed entry refuses the description, and an optional one is left out.
+ * A list is never compacted, so the gap paths that name its entries by position
+ * (`sources.1.licence`) still address them.
  */
 
 import { asRecord } from '../asRecord.ts';
@@ -25,21 +16,14 @@ import type { SourceCode } from '../sourceCodes.ts';
 
 export type Ref = { ref: string; label: string; at_mint?: true };
 
-/** A reference with the definition of what it names, absent when the graph
- *  holds none. */
 export type DefinedRef = Ref & { definition?: string };
 
-/** A publisher's code for a series (World Bank `DT.TDS.DEGG.CD`): the
- *  provenance issuing it, and `exact` when the code names the whole of what
- *  lists it, the card or the drawn value. */
+/** `exact` when the code names the whole of what lists it, the card or the drawn value. */
 export type DescriptionSourceCode = SourceCode & { exact?: true };
 
-/** A value a card draws, with the codes of the drawn variables that hold
- *  it, absent when none has one. */
 export type DrawnValue = DefinedRef & { source_codes?: DescriptionSourceCode[] };
 
-/** A computed version's input. Its `id` is `null` when the input's version
- *  is known by content version and label alone. */
+/** `id` is `null` when the input's version is known by content version and label alone. */
 export type InputRef = {
     id: string | null;
     content_version: string;
@@ -48,10 +32,8 @@ export type InputRef = {
 
 export type CitedInput = Omit<InputRef, 'label'> & { label?: string };
 
-/** A unit by dcid (`ref`), by ISO 4217 code (`currency`), or both, or by its
- *  label alone, which a card's rows give where the data declares none, with
- *  its price basis and, for constant prices, the base year and whose prices
- *  deflated it (`donor`, `recipient` or `national`) where the record says. */
+/** By dcid (`ref`), ISO 4217 code (`currency`), both, or its label alone where the data declares
+ *  neither. */
 export type SimpleUnit = {
     ref?: string;
     currency?: string;
@@ -62,8 +44,6 @@ export type SimpleUnit = {
     deflation_basis?: string;
 };
 
-/** A composed unit's side that counts a variable, such as the population in
- *  a per-capita denominator. */
 export type VariableSide = { stat_var: string; label: string; at_mint?: true };
 
 export type UnitSide = SimpleUnit | VariableSide;
@@ -93,9 +73,6 @@ export type OpenDimension = {
     values?: string;
 };
 
-/** What a card draws against what its version holds. A dimension lists the
- *  values the card draws (`values`) only when it lists every one, as `count`
- *  entries with distinct refs. The reader leaves out a list that does not. */
 export type Drawn = {
     dimensions?: { property: Ref; count: number | null; of?: number; values?: DrawnValue[] }[];
     series?: number;
@@ -115,9 +92,7 @@ export type About = {
     source_codes?: DescriptionSourceCode[];
 };
 
-/** A source used, or a computed version's input. Publisher and licence are
- *  as recorded at mint. `documentation` is the API route of the source's
- *  document. An input whose id is unknown has a `null` ref. */
+/** Publisher and licence are as recorded at mint. An input whose id is unknown has a `null` ref. */
 export type DescriptionSource = {
     ref: string | null;
     label: string;
@@ -144,9 +119,7 @@ export type DescriptionFreshness = {
     inputs?: InputRef[];
 };
 
-/** A step as served: the composer's sentence for it, and of its record the
- *  parts the panel reads, the input a step retrieves or selects from
- *  (`input`) and the steps a quotient divides (`inputs`, by step id). */
+/** The parts of a served step that the panel reads. */
 export type ServedStep = {
     id: string;
     op: string;
@@ -155,11 +128,8 @@ export type ServedStep = {
     inputs?: { numerator: string; denominator: string };
 };
 
-/** A fact about the data, naming what it applies to, with the composer's
- *  sentence for it. The panel shows every caveat by its `text`, whatever
- *  its kind. The card face states those whose `severity` is not `info` in
- *  full (`faceTextOf`). A description stored before caveats had one states
- *  no severity. */
+/** The card face states in full the caveats whose `severity` is not `info`. A caveat stored before
+ *  severities states none. */
 export type Caveat = {
     kind: string;
     text: string;
@@ -180,15 +150,12 @@ export type Cite = {
     data?: string;
     component_id?: string;
     revision?: number;
-    /** What a calculation read. A v2 input whose name is unknown has no label. */
     inputs?: CitedInput[];
 };
 
 export type Description = {
     describes: Describes;
     title: string;
-    /** The sentence that says what the card shows; absent when the description
-     *  has none. */
     lead?: string | null;
     about: About;
     sources: DescriptionSource[];
@@ -204,7 +171,6 @@ export type Description = {
 
 type UnknownRecord = Record<string, unknown>;
 
-// Reads a value, or reports it malformed.
 type Reader<T> = (value: unknown) => T | undefined;
 
 const asText: Reader<string> = (value) =>
@@ -216,8 +182,6 @@ const asCount: Reader<number> = (value) =>
 const asAtMint = (record: UnknownRecord): { at_mint?: true } =>
     record['at_mint'] === true ? { at_mint: true } : {};
 
-// The member under `key` when it reads, else nothing: an absent or
-// malformed optional member leaves the key out.
 const optional = <K extends string, T>(
     record: UnknownRecord,
     key: K,
@@ -225,7 +189,6 @@ const optional = <K extends string, T>(
 ): { [P in K]?: T } => {
     const value = read(record[key]);
 
-    // A computed key widens to an index signature; it is exactly `key`.
     return value === undefined ? {} : ({ [key]: value } as { [P in K]?: T });
 };
 
@@ -235,8 +198,6 @@ const orNull =
     (value) =>
         value === null ? null : read(value);
 
-// A list whose every entry reads; undefined when the value is no list or
-// an entry is malformed.
 const listOf =
     <T>(read: Reader<T>): Reader<T[]> =>
     (value) => {
@@ -434,9 +395,6 @@ const asOpenDimension: Reader<OpenDimension> = (value) => {
     };
 };
 
-// A drawn dimension's values when they list every value it counts, as `count`
-// entries with distinct refs. A list that disagrees with its count would
-// show part of the values as all of them, so it does not read.
 const valuesCounted =
     (count: number | null): Reader<DrawnValue[]> =>
     (value) => {
@@ -543,7 +501,6 @@ const asFreshness: Reader<DescriptionFreshness> = (value) => {
         : undefined;
 };
 
-// A quotient step's sides, each the id of the step it reads.
 const asQuotientSides: Reader<{ numerator: string; denominator: string }> = (value) => {
     const record = asRecord(value);
     const numerator = asText(record?.['numerator']);
@@ -620,15 +577,12 @@ const asBuiltFrom: Reader<Description['built_from']> = (value) => {
 
 type AllRead<T> = { [K in keyof T]: Exclude<T[K], undefined> };
 
-// The blocks when every one reads, else the names of those that do not.
 const allRead = <T extends Record<string, unknown>>(blocks: T): AllRead<T> | string[] => {
     const unread = Object.keys(blocks).filter((key) => blocks[key] === undefined);
 
-    // Every value is defined, which is what `AllRead<T>` says.
     return unread.length > 0 ? unread : (blocks as AllRead<T>);
 };
 
-// A live rendering and its frame, which the schema requires together.
 const asRendering = (record: UnknownRecord): { rendering?: 'live'; frame?: Version } | string => {
     const { rendering, frame } = record;
 
@@ -649,9 +603,6 @@ const asRendering = (record: UnknownRecord): { rendering?: 'live'; frame?: Versi
     return { rendering, frame: version };
 };
 
-/** A description read from an untyped value, or why it is refused: the
- *  required blocks that are missing or malformed, or a rendering without
- *  its frame. */
 export const readDescription = (
     value: unknown,
 ): { description: Description } | { refused: string } => {

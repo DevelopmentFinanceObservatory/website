@@ -1,7 +1,6 @@
 /**
- * A reopened conversation against the harness's state read: closed turns
- * merge in once, a pause comes back as its card, and a running turn nobody
- * holds is resumed.
+ * Closed turns merge in once, a pause comes back as its card, and a running turn nobody has open is
+ * resumed.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -134,7 +133,6 @@ test('mergeClosedTurns appends a closed turn newer than the snapshot once', () =
         [2],
     );
 
-    // A second read of the same turns, from the merged transcript, adds nothing.
     const again = mergeClosedTurns(first.messages, [closed(1), closed(2)], 3);
 
     assert.equal(again.messages, first.messages);
@@ -176,20 +174,15 @@ test("a held turn that closed cleanly takes the harness's reply, which the page 
         harnessTurn: 1,
         turn: 1,
     };
-    // Saved while the answer streamed: the deltas so far.
     const truncated: ChatMessage[] = [prompt, { role: 'bot', text: 'ODA to Kenya rose from' }];
 
-    // The read covers the page's latest turn, the one that streamed.
     assert.equal(readSince(truncated), 0);
 
     const { messages } = mergeClosedTurns(truncated, [RECORDED_CLOSED], 2);
 
     assert.deepEqual(messages, [prompt, { role: 'bot', text: RECORDED_CLOSED.reply }]);
-    // Merging the same turn again changes nothing.
     assert.equal(mergeClosedTurns(messages, [RECORDED_CLOSED], 2).messages, messages);
 
-    // A turn that closed with an error keeps the page's text, so a stopped
-    // turn keeps its note, and fills only an empty reply.
     const stopped = { ...RECORDED_CLOSED, reply: 'ODA to Kenya', error: 'cancelled' };
     const noted: ChatMessage[] = [prompt, { role: 'bot', text: '_Stopped._' }];
 
@@ -199,7 +192,6 @@ test("a held turn that closed cleanly takes the harness's reply, which the page 
         { role: 'bot', text: 'ODA to Kenya' },
     ]);
 
-    // A turn whose stream sent no reply (`reply_shown: false`) changes nothing.
     assert.equal(
         mergeClosedTurns(truncated, [{ ...RECORDED_CLOSED, reply: '' }], 2).messages,
         truncated,
@@ -226,11 +218,8 @@ test('heldTurns counts only the turns the harness confirmed', () => {
         { role: 'user', text: 'c', turn: 3 },
     ];
 
-    // No prompt names its turn, so the transcript holds none.
     assert.equal(heldTurns(messages), 0);
 
-    // A stream names the turn of the prompt it was opened for, which a
-    // prompt saved before its stream named one does not count on from.
     const keyed = withHarnessTurn(messages, 1, 7);
 
     assert.equal(heldTurns(keyed), 7);
@@ -249,8 +238,6 @@ test('a stream keys the prompt it was opened for, and never moves a confirmed tu
         { role: 'bot', text: '' },
     ];
 
-    // Page turn 2's stream names harness turn 2: the prompt it carries
-    // takes it, not the last prompt.
     const keyed = withHarnessTurn(messages, 2, 2);
 
     assert.deepEqual(
@@ -260,10 +247,7 @@ test('a stream keys the prompt it was opened for, and never moves a confirmed tu
             [2, 2],
         ],
     );
-    // A resume of turn 1 that page turn 3's stream carried leaves turn 1
-    // where it is.
     assert.equal(withHarnessTurn(keyed, 3, 1), keyed);
-    // A prompt that holds a turn is not relabelled.
     assert.equal(withHarnessTurn(keyed, 2, 5), keyed);
 });
 
@@ -284,11 +268,8 @@ test('a new turn the harness numbers from 1 again keys its prompt once the page 
     assert.deepEqual([...promptTurns(keyed)], [[4, 1]]);
     assert.ok(keyed.slice(0, 4).every((message) => message.inherited));
     assert.equal(keyed[4]?.inherited, undefined);
-    // The new session's turn 2 is held by no prompt, so a state read's
-    // closed turn 2 is not taken for the old turn 2.
     assert.equal(turnReplyAt(keyed, 2), -1);
 
-    // Left with no turn of its own, the whole transcript is inherited.
     assert.equal(heldTurns(withSessionLeft(messages)), 0);
 });
 
@@ -375,7 +356,6 @@ test('attaching to an open turn the snapshot never held shows its prompt', () =>
         { role: 'user', text: 'question 2', harnessTurn: 2, turn: 2 },
         { role: 'bot', text: '' },
     ]);
-    // The stream that carries it on writes into that reply, the last message.
     assert.equal(ensureTurn(messages, 2, 'question 2', 3), messages);
 });
 
@@ -394,7 +374,6 @@ test('attachStep decides from the turn status and the lease', () => {
             }),
             { kind: 'pause', turnIndex: 2, frames: [PLAN] },
         ],
-        // A pause stored before its frames were kept cannot be shown.
         [
             readOf({
                 turn: turnState({ status: 'paused' }),
@@ -410,10 +389,9 @@ test('attachStep decides from the turn status and the lease', () => {
     }
 });
 
-// A carryOnTurn run with recorded calls: `resumes` answers each resume in
-// turn (frames, or a refusal), `reads` each state read, and `onRefusal`
-// stands for the stream's own refusal handler. `merged` collects the reads
-// merged, also for a run that rejects.
+// `resumes` answers each resume in turn (frames, or a refusal), `reads` each state read, and
+// `onRefusal` stands for the stream's refusal handler. `merged` collects the reads merged, also for
+// a run that rejects.
 const run = async (
     first: AttachStep,
     {
@@ -433,7 +411,6 @@ const run = async (
     const frames: StudioFrame[] = [];
     const calls: string[] = [];
     const handedOn: ConversationRead[] = [];
-    // Whether this page carried the turn itself, as onCarry heard it.
     const claimed: boolean[] = [];
 
     await carryOnTurn({
@@ -476,7 +453,6 @@ test('carryOnTurn resumes a running turn nobody holds and streams it', async () 
     );
 
     assert.deepEqual(calls, ['resume conv 2']);
-    // The page carries the turn from the resume on.
     assert.deepEqual(claimed, [true]);
     assert.deepEqual(
         frames.map((frame) => frame.event),
@@ -519,7 +495,6 @@ test('carryOnTurn waits out a held turn, then shows the pause it reached', async
     assert.deepEqual(calls, ['resume conv 2', 'sleep 7000', 'read conv 1']);
     assert.deepEqual(merged, [paused]);
     assert.deepEqual(frames, [PLAN]);
-    // The refused resume left the turn another stream's.
     assert.deepEqual(claimed, [false]);
 });
 
@@ -530,7 +505,6 @@ test('carryOnTurn ends its turn once the harness closed it, and hands on a later
             readOf({ turn: turnState({ status: 'done' }), closed_since: [closed(2)] }),
             false,
         ],
-        // Another tab closed turn 2 and began turn 3 while this page waited.
         [
             'next turn held by the other tab',
             readOf({
@@ -552,9 +526,7 @@ test('carryOnTurn ends its turn once the harness closed it, and hands on a later
             { reads: [next] },
         );
 
-        // Turn 2's reply comes from the read, and its stream ends there.
         assert.deepEqual(calls, ['sleep 3000', 'read conv 1'], label);
-        // It only waits on another stream's turn.
         assert.deepEqual(claimed, [false], label);
         assert.deepEqual(merged, [next], label);
         assert.deepEqual(
@@ -584,7 +556,6 @@ test('carryOnTurn hands a read of a session the harness began afresh to the stre
         assert.deepEqual(frames, [], label);
         assert.deepEqual(merged, [], label);
 
-        // A stream with no handler for it rejects.
         await assert.rejects(
             run({ kind: 'wait', turnIndex: 2, seconds: 3 }, { reads: [restarted] }),
             label,
@@ -639,7 +610,6 @@ test('carryOnTurn hands a refusal it does not retry to the stream, which ends th
         });
     }
 
-    // A refusal the stream does not deal with ends the turn failed.
     await assert.rejects(run({ kind: 'resume', turnIndex: 2 }, { resumes: [gone] }));
 });
 
@@ -669,7 +639,6 @@ test('carryOnTurn waits after any refused resume it may retry, and gives up afte
         { resumes: [conflict, unavailable], reads: [running, closedRead] },
     );
 
-    // A 409 naming no wait waits the default; a 503 the time it names.
     assert.deepEqual(calls, [
         'resume conv 2',
         'sleep 2000',
@@ -679,7 +648,6 @@ test('carryOnTurn waits after any refused resume it may retry, and gives up afte
         'read conv 1',
     ]);
 
-    // A turn refused on every resume ends failed after a bounded number.
     let resumes = 0;
 
     await assert.rejects(
@@ -716,15 +684,12 @@ test("owedNewQuestion sends a latest turn's new question once, while no turn fol
 
     assert.deepEqual(owedNewQuestion(read, upTo(2)), owed);
     assert.deepEqual(owedNewQuestion(read, upTo(3)), owed);
-    // The page holds a later turn, or the harness opened one.
     assert.equal(owedNewQuestion(read, upTo(4)), null);
     assert.equal(
         owedNewQuestion({ ...read, turn: turnState({ index: 4, status: 'running' }) }, upTo(3)),
         null,
     );
     assert.equal(owedNewQuestion({ ...read, closed_since: [closed(3)] }, upTo(3)), null);
-    // A send of it the harness refused, which the meter gave back, or one it
-    // never admitted, was tried: the page offers it rather than send it.
     for (const unsent of [
         { role: 'user', text: 'ODA to Ghana', refunded: true, fromNewQuestion: 3 },
         { role: 'user', text: 'ODA to Ghana', fromNewQuestion: 3 },
@@ -735,7 +700,6 @@ test("owedNewQuestion sends a latest turn's new question once, while no turn fol
         });
     }
 
-    // Once offered on the turn's reply, it is the user's to send.
     const offered: ChatMessage[] = [
         { role: 'user', text: 'question 3', harnessTurn: 3 },
         { role: 'bot', text: NEW_QUESTION_NOTE, followups: ['ODA to Ghana'] },
@@ -760,13 +724,10 @@ test("a moved new question leaves the transcript for a page that reads state, an
         { role: 'bot', text: '' },
     ];
 
-    // The state read brings in the turn that went ahead. The meter gave the
-    // send's prompt back, so it leaves as a refund.
     assert.deepEqual(withMovedQuestion(messages, 3, 'ODA to Ghana', true), {
         messages: messages.slice(0, 2),
         refunds: 1,
     });
-    // A guest reads no state, so the question stays for the user to send.
     const { messages: guest, refunds } = withMovedQuestion(messages, 3, 'ODA to Ghana', false);
 
     assert.equal(refunds, 1);
@@ -781,8 +742,6 @@ test("a moved new question leaves the transcript for a page that reads state, an
     ]);
     assert.equal(offeredQuestionTurn(guest, 'ODA to Ghana'), 3);
 
-    // An earlier refused send of the question, refunded already, leaves with
-    // it, so the meter hears both refunds.
     const resent: ChatMessage[] = [
         ...messages.slice(0, 2),
         { role: 'user', text: 'ODA to Ghana', turn: 4, fromNewQuestion: 3, refunded: true },
@@ -806,12 +765,9 @@ test('an owed question sent again replaces the send the harness never admitted',
 
     const shown = messages.slice(0, 4);
 
-    // The refused send stays, as the transcript showed it.
     assert.deepEqual(withoutUnsentQuestion(messages, 3), shown);
     assert.equal(withoutUnsentQuestion(shown, 3), shown);
 
-    // A send that never reached the harness goes with its reply, whatever
-    // the reply says, so turn 3's reply stays turn 3's.
     for (const text of ['_The connection dropped._', '_Stopped._', '']) {
         const unsent: ChatMessage[] = [
             { role: 'user', text: 'question 3', harnessTurn: 3 },
@@ -849,9 +805,7 @@ const MOVED: StreamRefusal = {
     },
 };
 
-// A page sending turn 3's new question through runTurn against a harness
-// that answers each request with `answers` in order: a refusal, or an
-// admitted turn 4.
+// A harness that answers each request with `answers` in order: a refusal, or an admitted turn 4.
 const sendRun = async (t: TestContext, answers: (StreamRefusal | 'admitted')[]) => {
     const bodies: Record<string, unknown>[] = [];
     const calls: string[] = [];
@@ -893,7 +847,6 @@ const sendRun = async (t: TestContext, answers: (StreamRefusal | 'admitted')[]) 
 };
 
 test('two pages owing one new question begin one turn', async (t) => {
-    // Page A's request follows turn 3 and is admitted.
     const a = await sendRun(t, ['admitted']);
 
     assert.deepEqual(a.calls, ['post']);
@@ -911,14 +864,12 @@ test('two pages owing one new question begin one turn', async (t) => {
     );
     assert.deepEqual(b.refused, []);
 
-    // Any other refusal goes to the stream as before.
     const c = await sendRun(t, [{ status: 429, detail: 'limit', error: null }]);
 
     assert.deepEqual(c.calls, ['post']);
     assert.equal(c.refused[0]?.status, 429);
 });
 
-// A transcript holding harness turns `turns`, each a keyed prompt and reply.
 const keyed = (turns: number[]): ChatMessage[] =>
     turns.flatMap((index): ChatMessage[] => [
         { role: 'user', text: `question ${index}`, harnessTurn: index },
@@ -926,8 +877,6 @@ const keyed = (turns: number[]): ChatMessage[] =>
     ]);
 
 test("a fork's first turn is keyed from 1, whatever the source's prompts held", () => {
-    // Saved before the stream named the fork's first turn, which the
-    // harness recorded after the recap of the copied transcript.
     const copied = withInherited(keyed([1, 2, 3, 4, 5]));
     const fork: ChatMessage[] = [
         ...copied,
@@ -954,8 +903,6 @@ test("a fork's first turn is keyed from 1, whatever the source's prompts held", 
 });
 
 test("a prompt the harness never confirmed holds no turn another tab's reply can fill", () => {
-    // The page sent `mine` and was closed before its stream named the turn.
-    // Another tab's turn 2 then closed.
     const page: ChatMessage[] = [
         ...keyed([1]),
         { role: 'user', text: 'mine', turn: 2 },
@@ -965,7 +912,6 @@ test("a prompt the harness never confirmed holds no turn another tab's reply can
 
     assert.equal(readSince(page), 0);
 
-    // The read's latest turn is theirs, so `mine` shows as unsent.
     const read = withReadPrompts(page, [theirs]);
     const { messages, appended } = mergeClosedTurns(read, [closed(1), theirs], 3);
 
@@ -979,7 +925,6 @@ test("a prompt the harness never confirmed holds no turn another tab's reply can
         appended.map((turn) => turn.turn_index),
         [2],
     );
-    // Without the read, the merge still leaves `mine` alone.
     assert.deepEqual(mergeClosedTurns(page, [theirs], 3).messages.slice(2, 4), page.slice(2));
 });
 
@@ -1003,7 +948,6 @@ test("the page's last prompt takes the first later turn the harness recorded it 
                     [2, 2],
                 ],
             );
-            // The closed turn it holds is not appended again.
             assert.deepEqual(mergeClosedTurns(read, [{ ...closed(2), ...next }], 3).appended, []);
         }
     });
@@ -1067,8 +1011,6 @@ test("the page's last prompt takes the first later turn the harness recorded it 
 });
 
 test("an owed new question closes its own turn's reply, past a later unsent prompt", () => {
-    // Turn 1's plan took the typed text as a new question; the page then
-    // sent `later`, which the harness never admitted.
     const page: ChatMessage[] = [
         { role: 'user', text: 'question 1', turn: 1, harnessTurn: 1 },
         { role: 'user', text: 'Since 2018.', answer: true },
@@ -1082,13 +1024,10 @@ test("an owed new question closes its own turn's reply, past a later unsent prom
         { role: 'bot', text: NEW_QUESTION_NOTE },
         ...page.slice(3),
     ]);
-    // A turn the page did not hold keeps its reply as the read wrote it.
     assert.equal(withOwedQuestion(page, 1, 'Since 2018.', false), page);
 });
 
 test("a paused turn the page's later unsent prompt does not hold joins the transcript last", () => {
-    // The page held turn 1, then sent `later`, which the harness never
-    // admitted; the harness's turn 2, another tab's, is paused.
     const page: ChatMessage[] = [
         ...keyed([1]),
         { role: 'user', text: 'later', turn: 2 },
@@ -1108,8 +1047,6 @@ test("a paused turn the page's later unsent prompt does not hold joins the trans
     const step = attachStep(read);
 
     assert.equal(step.kind, 'pause');
-    // The paused turn is one the page does not hold, so it gets its own
-    // prompt, and its reply, the one the pause's stream writes, is last.
     assert.equal(heldTurns(confirmed), 1);
 
     const messages = ensureTurn(confirmed, 2, 'question 2', 3);
@@ -1136,9 +1073,8 @@ test('a held open turn with an unsent prompt after it streams into its own reply
     assert.deepEqual(step, { kind: 'resume', turnIndex: 1 });
     assert.equal(heldTurns(page), 1);
 
-    // The carried-on stream is page turn 1's: its deltas, its approved
-    // plan, an answer to its pause and a new question it hands on all land
-    // on turn 1's reply, and `later`'s reply stays as it was.
+    // The carried-on stream is page turn 1's, so all it writes lands on turn 1's reply, and
+    // `later`'s reply stays as it was.
     const at = (messages: ChatMessage[]) => pageTurnReplyAt(messages, 1);
     const streamed = withReplyAt(page, at(page), (reply) => ({
         ...reply,
@@ -1164,7 +1100,6 @@ test('a held open turn with an unsent prompt after it streams into its own reply
         ...page.slice(2),
     ]);
 
-    // A transcript without page turn stamps writes into the last reply.
     const unstamped: ChatMessage[] = [
         { role: 'user', text: 'question 1' },
         { role: 'bot', text: '' },
@@ -1173,7 +1108,6 @@ test('a held open turn with an unsent prompt after it streams into its own reply
     assert.equal(pageTurnReplyAt(unstamped, 1), 1);
 });
 
-// An unkeyed transcript of prompt/reply pairs.
 const unkeyedPairs = (pairs: [string, string][]): ChatMessage[] =>
     pairs.flatMap(([text, reply]): ChatMessage[] => [
         { role: 'user', text },
@@ -1188,7 +1122,6 @@ const recorded = (turnIndex: number, userMessage: string, reply = ''): ClosedTur
 });
 
 test("an unkeyed save's unsent prompt takes no earlier turn's reply", () => {
-    // Turns 1 and 2 were admitted; the third prompt never reached the harness.
     const save = unkeyedPairs([
         ['ODA to Kenya', 'Kenya answer'],
         ['and Ghana', ''],
@@ -1219,9 +1152,6 @@ test("an unkeyed save's unsent prompt takes no earlier turn's reply", () => {
 });
 
 test("an old fork's copied history stays inherited when the save lacks a turn", () => {
-    // Forked from x and y, the fork sent z as its first turn with the recap
-    // of the copied transcript. Another tab then ran turn 2, which the save
-    // lacks.
     const copied = unkeyedPairs([
         ['ODA to Kenya', 'Kenya answer'],
         ['and Ghana', 'Ghana answer'],
@@ -1273,8 +1203,6 @@ test('an unkeyed save keys repeated prompts only where their order settles them'
         ['ODA to Ghana', 'd'],
         ['yes', 'e'],
     ]);
-    // Turn 4's answer added a `(then: …)` line, and the session lacks the
-    // last `yes`, which has no turn of its own to be told from turn 2 or 3.
     const turns = [
         recorded(1, 'ODA to Kenya'),
         recorded(2, 'yes'),
@@ -1294,7 +1222,6 @@ test('an unkeyed save keys repeated prompts only where their order settles them'
     );
     assert.equal(keyed[8]!.role === 'user' && keyed[8]!.unkeyed, true);
 
-    // Where a run of repeats differs in length from the turns, none is keyed.
     const fewer = keyUnkeyedSave(save, [
         recorded(1, 'ODA to Kenya'),
         recorded(2, 'yes'),
@@ -1308,13 +1235,10 @@ test('an unkeyed save keys repeated prompts only where their order settles them'
             [6, 3],
         ],
     );
-    // A keyed or a marked transcript is no unkeyed save.
     assert.equal(keyUnkeyedSave(keyed, turns), keyed);
 });
 
 test('an unkeyed save that gained a keyed turn keys the prompts before it', () => {
-    // The first read of an old save failed, then the page ran turn 3, which
-    // its stream keyed. The prompt after it was saved before its turn came.
     const save: ChatMessage[] = [
         ...unkeyedPairs([
             ['ODA to Kenya', 'Kenya answer'],
@@ -1343,7 +1267,6 @@ test('an unkeyed save that gained a keyed turn keys the prompts before it', () =
             [4, 3],
         ],
     );
-    // The prompt after the keyed turn is left for withReadPrompts.
     assert.deepEqual(keyed[6], save[6]);
     assert.deepEqual(mergeClosedTurns(keyed, turns, 5).appended, []);
     assert.equal(isUnkeyedSave(keyed), false);
@@ -1370,7 +1293,6 @@ test("a fork owes its own turn's new question despite the source's", () => {
 test('a turn another tab ran fills its gap in order', () => {
     const held = keyed([1, 2, 3, 5]);
 
-    // The read starts from the turn the transcript lacks.
     assert.equal(readSince(held), 3);
 
     const { messages, appended } = mergeClosedTurns(held, [closed(4), closed(5)], 5);
@@ -1439,7 +1361,6 @@ test("a state read draws the card another tab made, and a held card's newer revi
         return Response.json({ ...bodyOf('component_read.at_revision'), revision });
     });
 
-    // The page holds cmp_held at revision 1 and never saw CARD.
     const held = { kind: 'text' as const, id: 'cmp_held', title: 'Held', body: '', turn: 1 };
     const manifest = manifestOf([
         ['cmp_held', 1],
@@ -1470,7 +1391,6 @@ test("a state read draws the card another tab made, and a held card's newer revi
         ['cmp_held', CARD],
     );
 
-    // Later the manifest names CARD at revision 2; the page holds 1.
     const newer = cardsToRead(manifestOf([[CARD, 2]], 5), new Map([[CARD, 1]]), new Set([CARD]));
 
     assert.deepEqual(
@@ -1482,7 +1402,6 @@ test("a state read draws the card another tab made, and a held card's newer revi
 
     assert.equal(revised?.kind === 'chart' && revised.ref?.revision, 2);
 
-    // A card held at the manifest's revision, or a newer one, is not read.
     assert.deepEqual(
         cardsToRead(manifestOf([[CARD, 2]]), new Map([[CARD, 2]]), new Set([CARD])),
         [],
@@ -1555,7 +1474,6 @@ test('a card a missed unit change drew takes the slot of the card it replaced, w
 
     assert.deepEqual(drawn?.kind !== 'text' && drawn?.unitChange, { spec_id: 'spec_1', offer });
 
-    // The page holds the old card between two others.
     const page: (Widget & { turn: number })[] = ['cmp_a', 'cmp_old', 'cmp_b'].map((id) => ({
         kind: 'text',
         id,
@@ -1619,15 +1537,12 @@ test('a reloaded card links to the plan and step its stored card names, drawn fr
         undefined,
         stored.get(CARD),
     );
-    // A card the page drew before the turn closed, with no plan, takes it.
     const { widgets: held } = reconcileStoredCards(
         [{ ...drawn!, planStep: undefined, turn: 1 }],
         stored,
         [CARD],
         new Set([CARD]),
     );
-    // The plan is turn 2's, which the read restores; the card sits under
-    // turn 1, so only the named link puts it in the plan.
     const messages = withTurnApprovals(
         stamped([
             [1, 1],
@@ -1664,8 +1579,6 @@ test('the read that closes a turn corrects the cards drawn from it while it ran'
         series: [],
         turn: 1,
     });
-    // The page holds cmp_a (its slot), and drew cmp_c from a poll while
-    // another tab's turn ran: two Change unit swaps, cmp_a to cmp_b to cmp_c.
     const page: (Widget & { turn: number; madeIn?: number } & CardHistory)[] = [
         chart('cmp_a'),
         chart('cmp_other'),
@@ -1706,7 +1619,6 @@ test('the read that closes a turn corrects the cards drawn from it while it ran'
         ['cmp_c', 'cmp_other'],
     );
     assert.deepEqual(replaced, [['cmp_a', 'cmp_b', 'cmp_c']]);
-    // The card keeps the question that made cmp_a, so the panel groups it there.
     assert.deepEqual(
         widgets.map((widget) => [widget.id, widget.turn, widget.madeIn]),
         [
@@ -1718,9 +1630,7 @@ test('the read that closes a turn corrects the cards drawn from it while it ran'
         spec_id: 'spec_1',
         offer,
     });
-    // Corrected once, the card stays as it is.
     assert.equal(reconcileStoredCards(widgets, stored, ['cmp_c'], onCanvas).widgets, widgets);
-    // Turn 3 a card change: the card keeps the turn of the card it replaced.
     assert.deepEqual(
         reconcileStoredCards(page, stored, ['cmp_c'], onCanvas, new Set([3])).widgets.map(
             (widget) => [widget.id, widget.turn],
@@ -1759,7 +1669,6 @@ test('the read that closes a turn corrects the cards drawn from it while it ran'
     }
 });
 
-// A plan.approved frame of revision `revision`, titled after it.
 const approvedOf = (revision: string): PlanApproved => ({
     event: 'plan.approved',
     seq: 1,
@@ -1772,9 +1681,6 @@ const approvedOf = (revision: string): PlanApproved => ({
 });
 
 test("a resume's repeated approvals leave the plan the page holds", () => {
-    // The page holds turn 2's reply with plan B. The state read before the
-    // resume names the turn's approvals, A then B, and the resume opens with
-    // their frames.
     const messages: ChatMessage[] = [
         ...keyed([1]),
         { role: 'user', text: 'question 2', harnessTurn: 2 },
@@ -1795,14 +1701,11 @@ test("a resume's repeated approvals leave the plan the page holds", () => {
 
     assert.equal(shown, messages);
 
-    // A plan the page has not seen is taken once, and its repeat ignored.
     const later = approvedOf('rev-c');
 
     assert.equal(takeApproval(later, 2, held)?.revision, 'rev-c');
     assert.equal(takeApproval(later, 2, held), null);
 
-    // A later turn that approves a plan of the same content, and so the same
-    // revision, takes it.
     assert.equal(takeApproval(approvedOf('rev-b'), 3, held)?.revision, 'rev-b');
 });
 
@@ -1825,7 +1728,6 @@ test('a state read restores the approved plan of a turn whose stream the page lo
     assert.equal(reply.plan?.revision, 'rev-b');
     assert.deepEqual([...held], ['2:rev-a', '2:rev-b']);
 
-    // Turn 3 approving the same plan content gets its own approved plan.
     const again = withTurnApprovals(
         [
             ...restored,
@@ -1841,13 +1743,10 @@ test('a state read restores the approved plan of a turn whose stream the page lo
     assert.ok(third?.role === 'bot');
     assert.equal(third.plan?.revision, 'rev-b');
 
-    // Read again, or after the stream's own frame, nothing changes; nor for
-    // a turn the page does not hold.
     assert.equal(withTurnApprovals(restored, 2, [approvedOf('rev-b')], held), restored);
     assert.equal(withTurnApprovals(messages, 5, [approvedOf('rev-z')], new Set()), messages);
 });
 
-// Prompt/reply pairs keyed on harness turns, each stamped with a page turn.
 const stamped = (pairs: [number, number][]): ChatMessage[] =>
     pairs.flatMap(([index, turn]): ChatMessage[] => [
         { role: 'user', text: `question ${index}`, harnessTurn: index, turn },
@@ -1855,8 +1754,6 @@ const stamped = (pairs: [number, number][]): ChatMessage[] =>
     ]);
 
 test("a card a read's closed turn made is filed under that turn's page turn, held or appended", () => {
-    // The page holds turns 1 and 2, the read appends turn 3; turn 2's card
-    // landed after the page left, and turn 3's arrived with it.
     const { messages } = mergeClosedTurns(
         stamped([
             [1, 1],
@@ -1878,8 +1775,6 @@ test("a card a read's closed turn made is filed under that turn's page turn, hel
         ],
     );
 
-    // Page turns run past the harness's when the page ran turns that opened
-    // none (a refused prompt): each card takes its prompt's stamp.
     const refused: ChatMessage[] = [
         { role: 'user', text: 'refused', refunded: true, turn: 1 },
         { role: 'bot', text: '_No._' },
@@ -1920,7 +1815,6 @@ test("a turn a read inserts in a gap leaves every later turn's cards where they 
 });
 
 test('a card a state read draws during a failed legacy reconcile joins the legacy canvas', async () => {
-    // The legacy canvas shows cmp_1; removing the hidden cmp_old fails.
     const legacy = createLegacyCanvas({
         ids: ['cmp_1'],
         hidden: new Map([['cmp_old', 1]]),
@@ -1959,13 +1853,10 @@ test('a card a state read draws during a failed legacy reconcile joins the legac
     });
 
     assert.deepEqual(drawn, [CARD]);
-    // Saved now, the legacy canvas shows the card, so the next open does not
-    // take it for one the save hid.
     assert.deepEqual(legacy.ids(), ['cmp_1', CARD]);
 });
 
 test("a refused new question is offered on the last reply, which the turn's reply then is", () => {
-    // Turn 3 handed back the question; the page's send was refused 429.
     const refused: ChatMessage[] = [
         { role: 'user', text: 'question 3', harnessTurn: 3, turn: 3 },
         { role: 'bot', text: NEW_QUESTION_NOTE },
@@ -1974,13 +1865,11 @@ test("a refused new question is offered on the last reply, which the turn's repl
     ];
     const offered = withOfferedQuestion(refused, 3, 'ODA to Ghana');
 
-    // The refunded prompt leaves, so a guest's meter hears its refund.
     assert.deepEqual(withQuestionOffered(refused, 3, 'ODA to Ghana'), {
         messages: offered,
         refunds: 1,
     });
 
-    // Page turn 4 leaves with its prompt, and its Activity entry with it.
     assert.deepEqual(offeredQuestionPageTurns(refused, 3), [4]);
     assert.deepEqual(offeredQuestionPageTurns(offered, 3), []);
 
@@ -1994,12 +1883,10 @@ test("a refused new question is offered on the last reply, which the turn's repl
         },
     ]);
 
-    // A click on the offer sends it as the turn that follows turn 3.
     assert.equal(offeredQuestionTurn(offered, 'ODA to Ghana'), 3);
     assert.equal(offeredQuestionTurn(offered, 'something else'), undefined);
     assert.equal(offeredQuestionTurn(refused, 'ODA to Ghana'), undefined);
 
-    // The offer holds on reopen, whatever whitespace the harness kept.
     const read = readOf({
         turn: turnState({ index: 3, status: 'done' }),
         closed_since: [{ ...closed(3, ''), new_question: '  ODA to Ghana\n' }],
@@ -2022,8 +1909,6 @@ test('a card a missed turn revised is kept on a legacy canvas the save hid it fr
         onLocal: () => {},
         onChange: () => {},
     });
-    // A turn after the save revised cmp_hidden, so the reconcile leaves it;
-    // the remove of cmp_old fails.
     const manifest = manifestOf([
         ['cmp_old', 1],
         ['cmp_1', 1],
@@ -2076,7 +1961,6 @@ test('mergeClosedTurns marks a card change made in another tab, as the tab that 
         turn: 2,
         edit: { card: 'cmp_01j9zc3aqw', row: 'shows', role: 'destination' },
     });
-    // A turn the record does not mark stays a question.
     const plain = mergeClosedTurns(held, [{ ...read.closed_since[0]!, card_change: null }], 2)
         .messages[2];
 

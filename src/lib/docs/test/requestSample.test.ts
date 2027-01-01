@@ -1,7 +1,3 @@
-/**
- * The request body, path and query the API reference's Try-it box and code
- * samples start from (requestSample, requestExample, requestTarget).
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

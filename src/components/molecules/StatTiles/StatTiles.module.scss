@@ -21,9 +21,7 @@
 .statValue {
     @include font-size(32px, 0.95);
 
-    // Riding align-items:stretch from the row container: the yellow value
-    // grows so the whole unit matches its neighbour's height (a no-op in
-    // content-sized containers like the homepage's .tiles block).
+    // The yellow value grows so the unit matches its neighbour's height.
     display: flex;
     flex: 1;
     align-items: center;
@@ -31,8 +29,7 @@
     font-family: var(--font-outfit);
     font-weight: 800;
 
-    // Two variants ride tokens: the light ground (homepage) uses the
-    // defaults below; the dark search page overrides --stat-* in its section.
+    // The defaults suit the light ground. A dark page overrides --stat-* in its section.
     color: var(--stat-value-text, var(--color-charcoal));
     letter-spacing: -0.05em;
     background-color: var(--color-yellow-stat);
@@ -66,8 +63,7 @@
         width: 100%;
     }
 
-    // min-width: 0 lifts the min-content floor (the Sources label + logo),
-    // so both tiles honour the equal flex split.
+    // Lifts the min-content floor, so both tiles honour the equal flex split.
     .stat {
         flex: 1;
         width: auto;

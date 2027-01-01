@@ -7,7 +7,6 @@ import type { ApiOperation, ApiSurface } from '@/lib/docs/reference/reference';
 
 import DocsLink from './DocsLink';
 
-// A long path breaks only after a slash, so a segment stays whole.
 const PathText = ({ path }: { path: string }) =>
     path.split('/').map((segment, index) => (
         <Fragment key={index}>
@@ -28,9 +27,8 @@ const surfaceAnchor = (surface: ApiSurface): string =>
 const countLabel = (count: number): string =>
     `${count} ${count === 1 ? 'operation' : 'operations'}`;
 
-// Open the surface holding the element the URL hash names. Chrome opens a
-// closed <details> on fragment navigation and in-page find; other browsers
-// do not, so this covers the hash on load and on every change.
+// Chrome opens a closed <details> on fragment navigation and in-page find; other browsers do not,
+// so this covers the hash on load and on every change.
 const useOpenHashTarget = () => {
     useEffect(() => {
         const open = () => {
@@ -86,11 +84,6 @@ const Surface = ({ surface, description }: { surface: ApiSurface; description?: 
     );
 };
 
-/**
- * The API reference index: one closed <details> per surface with its
- * operation count and description, opening to its operations as method and
- * path beside the operation's name. `descriptions` maps a surface name to its OpenAPI tag description.
- */
 const DocsApiIndex = ({
     surfaces,
     descriptions,

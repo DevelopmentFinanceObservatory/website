@@ -22,7 +22,6 @@ export const forwardSavedCard = async (
     return reply;
 };
 
-/** The file of a saved card's revision, in the format and bundle the query names. */
 export const savedCardFile = async (
     req: NextRequest,
     id: string,

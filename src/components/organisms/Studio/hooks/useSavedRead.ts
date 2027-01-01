@@ -3,14 +3,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SavedConversation } from '@/lib/chat/history';
 import { fetchConversation } from '@/lib/chat/historyClient';
 
-/** The saved conversation being read, or whose read did not open it: `gone` when the account has no
- *  such conversation, `failed` when the read did not say, and `retrying` once it is asked again. */
 export type SavedRead = { id: string; status: 'loading' | 'retrying' | 'failed' | 'gone' };
 
 /**
- * Reads the saved conversation the page is to open, one at a time, whichever way in asks for it. A
- * later `read`, or `drop`, which whatever the reader begins calls, ends the one under way, so its
- * answer opens nothing.
+ * Reads the saved conversation the page is to open, one at a time. A later `read`, or `drop`, ends
+ * the one under way, so its answer opens nothing.
  */
 export const useSavedRead = () => {
     const [reading, setReading] = useState<SavedRead | null>(null);

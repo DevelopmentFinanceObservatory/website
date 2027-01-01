@@ -16,11 +16,8 @@ import type { CardInfo, ChartWidget } from '../../../lib/chat/widgets.ts';
 import { DEFAULT_THEME, deriveTheme } from '../../../lib/studio/theme.ts';
 
 let cells = 24;
-// Whether the page is past its server HTML, on a wide screen.
 let mounted = false;
-// The card whose More Info is open, which the board's own state holds in a browser.
 let opened: string | null = null;
-// Whether the More Info of a card in the column is open, which the card's own state holds.
 let columnInfo = false;
 let ComponentShare: FunctionComponent<{ component: Component }>;
 let componentEmbedOf: typeof ComponentEmbedOf;
@@ -59,14 +56,12 @@ test.before(async () => {
                             namespace: 'stub',
                         }),
                     );
-                    // The dot's classes are its colour.
                     build.onLoad({ filter: /LiveNote\.module\.scss$/ }, () => ({
                         contents: 'export default new Proxy({}, { get: (_, name) => name })',
                     }));
                     build.onLoad({ filter: /\.svg$/ }, () => ({
                         contents: 'export default () => null',
                     }));
-                    // A card says which it is, and the columns of its table.
                     build.onLoad({ filter: /.*/, namespace: 'stub' }, ({ path }) => ({
                         resolveDir: import.meta.dirname,
                         contents: `import { createElement } from 'react';
@@ -91,7 +86,6 @@ test.before(async () => {
         ],
     });
     const nodeRequire = createRequire(import.meta.url);
-    // React, with the width a shared card starts at, in cells, set to `cells`.
     const react = {
         ...nodeRequire('react'),
         useState: (initial: unknown) => {
@@ -154,7 +148,6 @@ test('an item served as an id says what a reader may do about it, each time the 
     assert.equal(said.length, items.length);
     assert.match(said[0] ?? '', /try again/i);
     assert.match(said[1] ?? '', /too large/);
-    // A reader does not learn which of these an item is.
     assert.equal(new Set(said.slice(2)).size, 1);
     assert.equal(new Set(said).size, 3);
 });
@@ -188,7 +181,6 @@ test('an unavailable saved component occupies its page slot without exposing its
     assert.ok(!html.includes(unavailableId));
     assert.match(html, /First card<\/h2><\/section><p>[^<]+<\/p><section><h2>Last card/);
     assert.match(html, /href="[^"]*slot=3"/);
-    // A variable shows by its name, and by its id only where it has none.
     assert.match(html, /<td>Aid<\/td>/);
     assert.match(html, /<td>sv2<\/td>/);
     assert.ok(!html.includes('sv1'));
@@ -204,7 +196,6 @@ test('a component of a kind the site does not know shows its image, or its id wi
         new RegExp(`<img src="${image.replace('?', '\\?')}" alt="${id}"/>`),
     );
     assert.match(rendered(unknown), new RegExp(`<p>${id}</p>`));
-    // A known kind shows its own members, and neither.
     const note = rendered({ ...unknown, kind: 'note', text: 'Notes', links: { image } });
 
     assert.ok(note.includes('Notes') && !note.includes(id));
@@ -244,7 +235,6 @@ test('a chart is drawn in its view, a line of one point as bars, and no image st
         ['line', ['2019', '2020'], 'line'],
         ['bar', ['2019', '2020'], 'bar'],
         ['table', ['2019', '2020'], 'table:,Kenya'],
-        // A view the site does not know draws the kind.
         ['map', ['2019', '2020'], 'line'],
         [undefined, ['2020'], 'bar'],
         ['line', ['2020'], 'bar'],
@@ -368,7 +358,6 @@ test('a card links each format a Studio card offers, and the bundle', () => {
         ...DATASET_FORMATS.map(({ id, label }) => [`Data (${label})`, id === 'csv' ? null : id]),
         ['Version bundle', null],
     ]);
-    // By the id, since the code answers with a redirect to it.
     const page = rendered({
         ...common,
         id: 'comp_00000000000000000000000008',
@@ -408,10 +397,8 @@ test('a card whose rows were not all read says so, and shows no table and no CSV
         }
     }
 
-    // A card with no rows to show, and none left out, has nothing to say.
     assert.doesNotMatch(rendered(drawn('key_number', [])), /<p>/);
 
-    // The chart that was read stands in for the rows.
     const component = componentOf(drawn('line', [row, unread]));
 
     assert.ok(component);
@@ -484,7 +471,6 @@ test('a chart lists the warnings of its version, each sentence once, and one wit
         ],
         [[unknown], [/^Read this with care\.$/]],
         [[unknown, unknown], [/^Read this with care\.$/]],
-        // A code alone reads as words, and an entry the site cannot read is left out.
         [[{ code: 'some_new_code' }, null, { detail: 'No code' }], [/^Some new code$/]],
     ] as const) {
         const card = { ...drawn('bar', [row]), warnings };
@@ -525,7 +511,6 @@ test('a page says how long its data is kept once, and each day where its charts 
         params: { expires_at: `${day}T00:00:00Z` },
     });
 
-    // The page's list, then each card's.
     for (const [page, cards, shown] of [
         [[undated], [[until('2027-01-22')]], [[], [january]]],
         [[until('2027-01-22')], [[until('2027-01-22')]], [[], [january]]],
@@ -533,7 +518,6 @@ test('a page says how long its data is kept once, and each day where its charts 
         [[undated, overlap], [[until('2027-01-22')]], [[twice], [january]]],
         [[undated], [[until('2027-01-22')], [until('2027-01-22')]], [[january], [], []]],
         [[undated], [[until('2027-01-22')], [until('2027-02-03')]], [[], [january], [february]]],
-        // One chart's data is kept, so the day stays with the other.
         [[undated], [[until('2027-01-22')], []], [[], [january], []]],
         [[undated], [[until('2027-01-22')], [undated]], [[], [january], [none]]],
         [[undated], [[undated]], [[], [none]]],
@@ -587,7 +571,6 @@ const INFO: CardInfo = {
     sourceId: null,
     sourceName: 'World Development Indicators',
     sourceCount: 2,
-    // Two series of one source list it twice.
     sources: [
         'World Development Indicators',
         'Creditor Reporting System',
@@ -617,7 +600,6 @@ test('a page with a layout is drawn on the board, each card in its place, with i
         kind: 'page',
         live: true,
         items: [
-            // It follows its dataset and may not be the latest; a card that says nothing is not.
             { ...drawn('line', [row]), select, drawn_on: { version: 'cv_a1', stale: true } },
             withdrawn,
             { ...common, id: 'comp_00000000000000000000000008', kind: 'note', text: 'Notes' },
@@ -659,7 +641,6 @@ test('a page with a layout is drawn on the board, each card in its place, with i
 
     const behind = 'Data may not be the latest';
 
-    // The server sends the column, and the room the board will take.
     assert.match(html(page), /--rows:\d+/);
     assert.match(html(page), /line<\/figure>/);
     assert.equal(board(page), undefined);
@@ -679,7 +660,6 @@ test('a page with a layout is drawn on the board, each card in its place, with i
         ]);
         assert.deepEqual(new Set(Object.values(props.initialMine)), new Set(['moved']));
         assert.deepEqual(props.initialPads, {});
-        // No card has spare cells, so each takes the height of its content.
         assert.deepEqual(props.fromContent, ['card-1', 'card-2', 'card-3', 'card-4']);
         assert.deepEqual(props.ratios, { 'card-1': 1.5 });
         assert.deepEqual(
@@ -691,13 +671,10 @@ test('a page with a layout is drawn on the board, each card in its place, with i
                 ['card-4', 'table'],
             ],
         );
-        // The card that may not be the latest says so itself, and no line above does.
         assert.deepEqual(props.staleLines, { 'card-1': behind });
         assert.ok(!html(page).split('<pre>')[0]?.includes(behind));
-        // The withdrawn card and the one whose drawing was not read say so in their boxes.
         assert.deepEqual(Object.keys(props.unavailable), ['card-2', 'card-4']);
         assert.ok(!html(page).includes(withdrawn));
-        // A drawn card carries its warnings to the board, which folds them to one line.
         assert.deepEqual(
             props.widgets[0].info.warnings.map(({ code }: { code: string }) => code),
             ['reporters_summed', 'empty_result'],
@@ -712,8 +689,6 @@ test('a page with a layout is drawn on the board, each card in its place, with i
             'Creditor Reporting System',
         ];
 
-        // The card's line opens its More Info, which lists every warning and source, each once, and
-        // the rows under the board leave them to it.
         assert.doesNotMatch(files, /<dialog>/);
         (globalThis as { openCardInfo?: (id: string) => void }).openCardInfo?.('card-1');
 
@@ -726,16 +701,13 @@ test('a page with a layout is drawn on the board, each card in its place, with i
             assert.ok(!rows?.includes(text), text);
         }
 
-        // The card that could not be drawn has no More Info, so its row has its warnings.
         assert.match(files, /Debt.*Debt overlaps\./);
-        // Each data card has a row of files, and the unread card's values follow its own.
         assert.deepEqual(
             [...files.matchAll(/<th scope="row">([^<]*)/g)].map(([, title]) => title),
             ['Aid', 'Debt'],
         );
         assert.match(files, /slot=1.*Debt.*slot=4.*<td>Aid<\/td>/);
 
-        // A page with no layout, or with a card the board has no form for, is one column.
         const cite = componentOf({ ...common, id: withdrawn, kind: 'citation' });
 
         assert.ok(cite);
@@ -763,7 +735,6 @@ test('the column and the board of a page take the same widgets', () => {
         kind: 'page',
         live: true,
         warnings: [{ code: 'not_kept' }],
-        // One component at two places, each with data that is not kept.
         items: [1, 2].map(() => ({
             ...drawn('line', [row]),
             select,
@@ -782,7 +753,6 @@ test('the column and the board of a page take the same widgets', () => {
         };
     }
 
-    // The elements a component returns, rendered no further.
     type Element = { type: unknown; props: Record<string, unknown> };
     type Views = {
         cards: { widgets: ChartWidget[] };
@@ -801,7 +771,6 @@ test('the column and the board of a page take the same widgets', () => {
     );
     views.column.props.items.forEach(({ chart }, index) => {
         assert.equal(chart, widgets[index]);
-        // The page says for both how long the data is kept.
         assert.deepEqual(chart?.info?.warnings, []);
     });
 });
@@ -857,14 +826,12 @@ test('an embed draws one card alone, a page as laid out and any other page as a 
     };
     const written = 'titles and notes written 17 Dec 2026';
 
-    // The place a card has on its page, as a share of one card states, holds no frame of its own.
     for (const component of [card(), pageOf([card()]), pageOf([card()], ['new_line'])]) {
         const { html, board, foot } = embed(component);
 
         assert.equal(board, null);
         assert.match(html, /line<\/figure>/);
         assert.equal(foot, `Live data · ${written}`);
-        // The title, the date and the files of its page are not beside it.
         assert.doesNotMatch(html, /<h1>|The page|Served since|data\.csv/);
     }
 
@@ -875,7 +842,6 @@ test('an embed draws one card alone, a page as laid out and any other page as a 
         [['card-1'], ['card-2']],
     ]);
 
-    // Bare rows are a table, a citation its words, and an item with nothing its box.
     const bare = componentOf(drawn('table', [row]));
     const cite = componentOf({ ...common, id: chartOf([]).id, kind: 'citation', text: 'Cite it' });
 
@@ -894,7 +860,6 @@ test('an embed draws one card alone, a page as laid out and any other page as a 
     assert.deepEqual(Object.keys(plain.unavailable), ['card-3']);
     assert.match(plain.unavailable['card-3'], /too large/);
 
-    // The foot says why where it is so of every card, and each card says it itself where it is not.
     const why = /^These figures|before an update that was not used.*count some amounts twice/;
 
     assert.match(embed(card(refused)).foot ?? '', why);
@@ -905,7 +870,6 @@ test('an embed draws one card alone, a page as laid out and any other page as a 
     assert.deepEqual(Object.keys(mixed.board.staleLines), ['card-1']);
     assert.match(mixed.board.staleLines['card-1'], why);
 
-    // Its More Info has the files, by the address of the component.
     opened = 'card-1';
     try {
         const panel = embed(card()).html.split('<dialog>')[1] ?? '';
@@ -951,7 +915,6 @@ test('a card in the column states its title, its text and its cautions itself, a
 
     for (const text of [
         'My own title',
-        // Every caution, then the first note and how many more.
         'Kenya has no value for 2023.',
         'Reporters overlap.',
         'No value for 2022.',
@@ -974,7 +937,6 @@ test('a card in the column states its title, its text and its cautions itself, a
 
     const [, panel] = /<dialog>(.*)<\/dialog>/.exec(draw()) ?? [];
 
-    // Each warning and each source once, as on the board.
     for (const text of [
         'Kenya has no value for 2023.',
         'Reporters overlap.',
@@ -1023,7 +985,6 @@ test('a card that may not be the latest says so on its face, and a page only whe
 
     assert.ok(page);
 
-    // What is said above the cards, on each card's face, and to the board for its faces.
     const said = (items: Component['items'], laidOut: boolean) => {
         const all = [...items, ...page.items];
         const html = renderToStaticMarkup(
@@ -1040,7 +1001,6 @@ test('a card that may not be the latest says so on its face, and a page only whe
             /[^<>]*(?:may not be the latest|Live data)[^<>]*/.exec(part)?.[0] ?? null;
         const board = /<pre>(.*)<\/pre>/.exec(html)?.[1].replaceAll('&quot;', '"');
 
-        // Every line on old data has the caution's dot, and the page's line on live data the green.
         assert.equal(
             html.split('may not be the latest').length,
             html.split('class="dot dotStale"').length +
@@ -1062,7 +1022,6 @@ test('a card that may not be the latest says so on its face, and a page only whe
     const written = 'titles and notes written 17 Dec 2026';
     const fixed = { ...second!, stale: false, sourceVersion: 'cv_a1' };
     const cases: [Component['items'], string | null, (string | null)[]][] = [
-        // Cards that stay on their versions beside one that follows its data, and alone.
         [[{ ...first!, stale: false }, fixed], `Live data through 2022 · ${written}`, [null, null]],
         [[first!, fixed], `${older} · ${written}`, [older, null]],
         [[fixed, fixed], null, [null, null]],
@@ -1085,7 +1044,6 @@ test('a card that may not be the latest says so on its face, and a page only whe
     try {
         for (const [items, above, faces] of cases) {
             assert.deepEqual(said(items, false), [above, faces]);
-            // The embed has the same line.
             assert.equal(
                 componentEmbedOf({ ...page, items, layout: null }, '').component.line?.text ?? null,
                 above,
@@ -1106,7 +1064,6 @@ test('a card that may not be the latest says so on its face, and a page only whe
         Reflect.deleteProperty(globalThis, 'openCardInfo');
     }
 
-    // Where the page says it above for every card, each card's More Info still says it of its own.
     columnInfo = true;
     try {
         const panels = [
@@ -1125,14 +1082,12 @@ test('a card that may not be the latest says so on its face, and a page only whe
         columnInfo = false;
     }
 
-    // A page of cards that stay on their versions has no such line.
     const snapshot = renderToStaticMarkup(
         createElement(ComponentShare, { component: { ...page, live: false, items: [current] } }),
     );
 
     assert.doesNotMatch(snapshot, /data-live-note|titles and notes written/);
 
-    // A card shared alone says it once, above it, and one that was not drawn beside its values.
     const alone = (component: Component) =>
         renderToStaticMarkup(createElement(ComponentShare, { component }));
 
@@ -1198,7 +1153,6 @@ test('a card whose update was refused says why, and an unknown cause leaves the 
         [{ stale: true, stale_reason: 'a_later_cause' }, note],
         [{ stale: true, stale_reason: null }, note],
         [{ stale: true }, note],
-        // The cause is of a stale drawing alone.
         [{ stale: false, stale_reason: 'series_counted_twice' }, null],
     ] as const) {
         const face = draw(card(drawnOn)).split('data-page=""')[1] ?? '';
@@ -1212,7 +1166,6 @@ test('a card whose update was refused says why, and an unknown cause leaves the 
         );
     }
 
-    // Where a warning of the version drawn names the same cause, the note says the update has it too.
     const faulty = (cause: string) =>
         draw({
             ...frozen,
@@ -1229,10 +1182,8 @@ test('a card whose update was refused says why, and an unknown cause leaves the 
     assert.ok(faulty('series_counted_twice').includes(saying('also count some amounts twice')));
     assert.ok(faulty('share_part_outside').includes(why));
 
-    // A card that could not be drawn says it beside its values.
     assert.match(draw({ ...frozen, chart: null }), /an update that was not used/);
 
-    // On a page where every card is stale the page says so, and each card its own cause.
     const page = componentOf({
         ...common,
         id: 'comp_00000000000000000000000001',
@@ -1252,7 +1203,6 @@ test('a card whose update was refused says why, and an unknown cause leaves the 
     assert.ok(faces[0]?.includes(why));
     assert.ok(faces[1]?.includes(note));
 
-    // The board gives the same words to the card's face and its More Info.
     Object.assign(globalThis, { window: { matchMedia: () => ({ matches: false }) } });
     mounted = true;
 

@@ -13,7 +13,6 @@ type NewKeyFormProps = {
     onCreate: (label: string) => Promise<string | null>;
 };
 
-/** The create step: a name for the key, with the server's refusals shown beneath it. */
 const NewKeyForm = ({ onCancel, onCreate }: NewKeyFormProps) => {
     const [label, setLabel] = useState('');
     const [busy, setBusy] = useState(false);

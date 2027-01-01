@@ -1,11 +1,6 @@
 /**
- * Google ID tokens for the Cloud Run runtime service account, minted by the
- * metadata server for a given audience. apisAuth.ts sends them to dfo-apis,
- * and the SES mail transport (mail/ses.ts) trades them at AWS STS for
- * temporary credentials. Callers hold and refresh tokens themselves.
- *
- * No `server-only`, DOM or Node dependency, so `node --test` imports it and
- * the browser bundle that carries apisAuth.ts can carry it too.
+ * Callers keep and refresh tokens themselves. No `server-only`, DOM or Node dependency, since `node
+ * --test` and the browser bundle with apisAuth.ts import it.
  */
 
 export type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -18,15 +13,13 @@ export const METADATA_IDENTITY_URL =
 const METADATA_TIMEOUT_MS = 5_000;
 
 /**
- * Every failure to mint a token, named so a log that keeps only the error
- * name tells it apart from a refusal by the service the token was for. The
- * underlying error, if any, is the cause.
+ * Named so that a log with only the error name tells it apart from a refusal by the service the
+ * token was for.
  */
 export class IdTokenError extends Error {
     override name = 'IdTokenError';
 }
 
-// The `exp` claim of a JWT in ms, or null when the token carries none.
 export const expiryMs = (token: string): number | null => {
     const payload = token.split('.')[1];
 
@@ -45,9 +38,8 @@ export const expiryMs = (token: string): number | null => {
 };
 
 /**
- * Asks the metadata server for an ID token minted for `audience`, with its
- * expiry in ms. Throws an IdTokenError when the server answers an error, a
- * token without an expiry, or nothing within five seconds.
+ * Throws an IdTokenError when the server answers an error, a token without an expiry, or nothing in
+ * time.
  */
 export const mintIdToken = async (
     audience: string,

@@ -5,8 +5,7 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 type PreparingPageProps = { params: Promise<{ id: string }> };
 
-// An old link to a build that a page waited on. The build id names no file, and
-// no part of a share with several, so the reader chooses it on the share.
+// The old link's build id names no part of a share with several, so the reader chooses there.
 const PreparingPage = async ({ params }: PreparingPageProps) =>
     redirect(`/s/${encodeURIComponent((await params).id)}`);
 

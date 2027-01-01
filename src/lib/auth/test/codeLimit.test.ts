@@ -1,8 +1,4 @@
-/**
- * `codeLimit.ts` without a database: which inbox an address counts as
- * (`inbox.ts`) and the keys a send counts against. takeCodeAllowance runs
- * against Postgres in db/test/limit-counter.test.ts.
- */
+/** `takeCodeAllowance` runs against Postgres in db/test/limit-counter.test.ts. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

@@ -1,26 +1,15 @@
-/* Tailwind v4 and Fumadocs UI for the docs pages, and for no other page.
+/* Next keeps this sheet after a client navigation away from the docs, so every rule here must
+   match only docs markup: [data-docs-scope] (DocsShell's wrapper) and what is in it, or a
+   Fumadocs id.
 
-   DocsShell imports this sheet, so both docs page routes load it whichever
-   layout they render, and Next keeps it after a client navigation away. Every
-   rule written here matches only docs markup: [data-docs-scope] (DocsShell's
-   wrapper) and what it holds, or a Fumadocs id:
-
-   - `reset` comes first in the layer order: the site's reset
-     (src/styles/_reset.scss and the `*` block of main.scss) sits in that
-     layer, under every Tailwind layer and every unlayered site rule.
-   - preflight.scoped.css and fumadocs-base.scoped.css are Tailwind's
-     preflight and Fumadocs' base rules limited to [data-docs-scope]. Both are
-     generated: run `node scripts/scope-docs-css.mts` after upgrading
+   - `reset` comes first in the layer order: the site's reset sits in it, under every Tailwind
+     layer.
+   - The *.scoped.css sheets are generated: run `node scripts/scope-docs-css.mts` after upgrading
      tailwindcss or fumadocs-ui.
-   - `source(none)` keeps Tailwind from scanning the repository, where a word
-     such as `container` in any string would become a utility that matches the
-     site's own classes. Fumadocs lists its classes through `@source inline`
-     in its generated sheets, and the @source lines below add the docs
-     components.
-   - `--color-*: initial` drops Tailwind's palette, whose names (such as
-     `--color-yellow-800` and `--color-white`) are also site tokens. Docs
-     markup uses the `fd-*` colours below or a site token by name, as in
-     `bg-(--color-sage)`. */
+   - `source(none)` keeps Tailwind from scanning the repository, where a word such as `container`
+     in any string would become a utility that matches the site's classes.
+   - `--color-*: initial` drops Tailwind's palette, whose names (such as `--color-white`) are
+     also site tokens. Docs markup uses the `fd-*` colours or a site token by name. */
 @layer reset, theme, base, components, utilities;
 
 @import 'tailwindcss/theme.css' layer(theme);
@@ -29,15 +18,13 @@
 @source './';
 @source '../../../components/organisms/DocsShell';
 
-/* fumadocs-ui/css/preset.css for the Docs layout, with its base rules
-   scoped. Its typography plugin is outside the package's exports, so it is
-   named by path. */
+/* fumadocs-ui/css/preset.css with its base rules scoped. The typography plugin is not exported,
+   so it is named by path. */
 @import './fumadocs-base.scoped.css';
 @import 'fumadocs-ui/css/lib/shiki.css';
 @import 'fumadocs-ui/css/generated/docs.css';
 @import 'fumadocs-ui/css/generated/shared.css';
-/* The class list of the API reference pages (DocsOpenApi): the preset holds
-   only an @source inline list, no rules. */
+/* The preset has only an @source inline list, no rules. */
 @import 'fumadocs-openapi/css/preset.css';
 @plugin '../../../../node_modules/fumadocs-ui/dist/tailwind/typography.js';
 
@@ -45,13 +32,10 @@
     --color-*: initial;
 }
 
-/* The docs unit. The site's root font follows the window width (main.scss),
-   so a rem in a narrow window measures up to 28 px. Docs sizes use this unit
-   in its place: 16 px, growing with the window from 1,280 px to 18 px at
-   1,440 px, as the root does there. It sits on the root so the search panel,
-   which portals to <body>, reads it too; outside the docs it is unused.
-   Container widths stay in rem: Tailwind writes them into @container
-   queries, which take no var(). */
+/* The docs unit, used in place of rem: the site's root font follows the window width, so a rem
+   in a narrow window measures up to 28 px. It sits on the root so the search panel, which
+   portals to <body>, reads it too. Container widths stay in rem: Tailwind writes them into
+   @container queries, which take no var(). */
 :root {
     --docs-rem: clamp(16px, 1.25vw, 18px);
 }
@@ -77,9 +61,7 @@
     --radius-4xl: calc(2 * var(--docs-rem));
 }
 
-/* The DFO tokens (src/styles/_root.scss) in Fumadocs' colour slots. Static,
-   so the slots Fumadocs reads only at run time (the callout colours) are
-   emitted whether or not a class names them. */
+/* Static, so the slots Fumadocs reads only at run time (the callout colours) are emitted. */
 @theme static {
     --color-fd-background: var(--color-bg);
     --color-fd-foreground: var(--color-text);
@@ -110,15 +92,12 @@
     --font-sans: var(--font-outfit);
     --font-mono: var(--font-dm-mono);
 
-    /* The site's corners: 4 to 8 px, no pill cards. */
     --radius-md: calc(0.25 * var(--docs-rem));
     --radius-lg: calc(0.375 * var(--docs-rem));
     --radius-xl: calc(0.5 * var(--docs-rem));
     --radius-2xl: calc(0.5 * var(--docs-rem));
 
-    /* The palette names Fumadocs OpenAPI's method badges, status codes and
-       notices use, in DFO tones: GET green, POST indigo, PUT and PATCH
-       ochre, DELETE red. The site defines none of these names. */
+    /* Names that Fumadocs OpenAPI uses and the site does not define. */
     --color-green-500: var(--color-mint-dark);
     --color-green-600: var(--color-mint-dark);
     --color-cyan-600: var(--color-mint-dark);
@@ -134,15 +113,9 @@
     --color-black: #000;
 }
 
-/* ---- Offsets -----------------------------------------------------------
-   The site header is fixed, 3.75rem tall, and slides away on scroll down
-   (Header.tsx sets `data-nav-hidden` on <html>). The area tabs stick under
-   it, and Fumadocs offsets its sticky sidebar and outline by
-   --fd-banner-height, so all three follow the header. The offset is a
-   registered property, so it moves on the header's own 0.5 s curve. Below
-   768 px the tab row is gone and the docs bar (DocsBar) takes its place in
-   the layout's header row, as tall as --fd-header-height; the page, the
-   outline popover and the drawer start under it. */
+/* The site header slides away on scroll down (`data-nav-hidden` on <html>), and the tabs,
+   sidebar and outline follow by this offset, registered so it moves on the header's 0.5 s curve.
+   Below 768 px the docs bar replaces the tab row, as tall as --fd-header-height. */
 @property --docs-header-offset {
     syntax: '<length>';
     inherits: true;
@@ -150,13 +123,11 @@
 }
 
 [data-docs-scope] {
-    /* The site header's height, in the site's own rem. */
     --docs-header-offset: 3.75rem;
     --docs-tabs-height: calc(3 * var(--docs-rem));
     --fd-banner-height: calc(var(--docs-header-offset) + var(--docs-tabs-height));
 
-    /* The footer's top shadow (Footer.module.scss) reaches 84 px up, so the
-       last content and the sidebar's end stop above it. */
+    /* The footer's top shadow reaches 84 px up, so the content stops above it. */
     padding-block: 3.75rem calc(8 * var(--docs-rem));
     font-family: var(--font-outfit);
     font-size: var(--docs-rem);
@@ -173,33 +144,27 @@
         --docs-tabs-height: 0px;
     }
 
-    /* Fumadocs sets the header row's height on #nd-docs-layout with a
-       utility; this unlayered rule wins over it. */
+    /* Unlayered, to win over the utility Fumadocs sets this height with. */
     [data-docs-scope] #nd-docs-layout {
         --fd-header-height: calc(2.75 * var(--docs-rem));
     }
 }
 
-/* The drawer and its overlay open under the site header and the docs bar.
-
-   fumadocs-ui offers no prop or slot for the drawer's overlay or for the
-   row that holds the drawer's close button, so these two rules follow the
-   markup of fumadocs-ui 16.19.9 (SidebarDrawer in
-   dist/layouts/docs/slots/sidebar.js), where the overlay comes just before
-   the drawer. src/lib/docs/test/scopedCss.test.ts pins that version: check
-   the phone drawer at 390 px after an upgrade. */
+/* fumadocs-ui offers no prop or slot for the drawer's overlay or the close button's row, so
+   these two rules follow the markup of fumadocs-ui 16.19.9 (dist/layouts/docs/slots/sidebar.js).
+   src/lib/docs/test/scopedCss.test.ts pins that version: check the phone drawer at 390 px after
+   an upgrade. */
 #nd-sidebar-mobile,
 [data-docs-scope] .fixed.inset-0.z-40:has(+ #nd-sidebar-mobile) {
     top: calc(var(--docs-header-offset) + var(--fd-header-height));
 }
 
-/* The drawer's own close button repeats the docs bar, which stays in view. */
+/* The drawer's close button repeats the docs bar, which stays in view. */
 #nd-sidebar-mobile > div:first-child > div:first-child {
     display: none;
 }
 
-/* Site icons inside docs markup. Icon.module.scss sizes some icons with
-   unlayered rules, which beat any utility. */
+/* Icon.module.scss sizes some icons with unlayered rules, which beat any utility. */
 [data-docs-icon] {
     display: inline-flex;
 }
@@ -209,13 +174,11 @@
     height: var(--docs-rem);
 }
 
-/* ---- Sidebar and outline ---------------------------------------------- */
 #nd-sidebar {
     font-size: calc(0.875 * var(--docs-rem));
 }
 
-/* Fumadocs pads the outline 1rem on the right; 1.5rem matches the
-   sidebar's inset on the other side. */
+/* Matches the sidebar's inset on the other side. Fumadocs has 1rem. */
 #nd-toc {
     padding-inline-end: calc(1.5 * var(--docs-rem));
     font-size: calc(0.875 * var(--docs-rem));
@@ -230,10 +193,8 @@
     color: var(--color-text-muted);
 }
 
-/* Active, hover and focus marks in sage, no charcoal tint or blue ring.
-   Fumadocs' overlays sit at z-index 50 and the site header at 300. The
-   search dialog's backdrop renders inside the wrapper, and its panel portals
-   to <body> under its own id. */
+/* Fumadocs' overlays sit at z-index 50 and the site header at 300. The search dialog's backdrop
+   is inside the wrapper, and its panel portals to <body> under its own id. */
 @layer utilities {
     [data-docs-scope] [data-active='true'] {
         background-color: var(--color-fd-accent);
@@ -252,14 +213,8 @@
     }
 }
 
-/* ---- Page template: column ---------------------------------------------
-   Every page type sets its text in one column of 40rem that starts at the
-   left of Fumadocs' main track, so the left edge matches across the home,
-   tab landings, pages, the Technical blog and essays. Fumadocs centres the
-   article in the track; `justify-items: start` pins it left. The column caps
-   each child of the article and of its body; a `docs-wide` block (the home's
-   job columns and endpoints, a tab landing's list) runs to the
-   article's own width. */
+/* One 40rem column at the left of Fumadocs' track, so the left edge matches across page types.
+   Fumadocs centres the article, and `justify-items: start` pins it left. */
 [data-docs-scope] [data-layout-main] {
     justify-items: start;
 }
@@ -269,25 +224,13 @@
     max-width: calc(40 * var(--docs-rem));
 }
 
-/* An API operation page (DocsApiPage) sets the operation's fields and code
-   samples side by side across the article, so its breadcrumb, title row and
-   foot run to the same width and Copy page ends level with the samples. */
+/* An API operation page runs across the article, so its title row and foot do too. */
 [data-docs-scope] #nd-page:has(.docs-api) > :not(.prose, .docs-wide) {
     max-width: none;
 }
 
-/* ---- Page template: type scale -----------------------------------------
-   Six sizes in rem on the site's fluid root:
-
-   - 2.5rem h1 (2rem below 660 px)
-   - 1.5rem h2, home job titles, essay and pattern list titles
-   - 1.125rem lede, essay body and h3
-   - 1rem body prose and lists, landing entry and prev/next titles
-   - 0.875rem chrome: tabs, sidebar, outline, breadcrumb, actions, tables,
-     callouts, notes, meta lines and code block text
-   - 0.75rem DM Mono labels, uppercase at 0.05em
-
-   Line height runs from 1.625 for body text to 1.1 for the h1. */
+/* Six sizes: 2.5rem h1 (2rem below 660 px), 1.5rem h2, 1.125rem lede and h3, 1rem body, 0.875rem
+   chrome, tables and code, 0.75rem DM Mono labels. */
 [data-docs-scope] #nd-page h1 {
     font-size: calc(2.5 * var(--docs-rem));
     font-weight: 500;
@@ -301,8 +244,6 @@
     }
 }
 
-/* The lede after the title, on every page type. With the article's 1rem gap
-   it sits 1.5rem above what follows. */
 [data-docs-scope] #nd-page h1 + p {
     margin-bottom: calc(0.5 * var(--docs-rem));
     font-size: calc(1.125 * var(--docs-rem));
@@ -317,15 +258,12 @@
     --tw-prose-bold: var(--color-text);
 }
 
-/* The article body only: the outline's links carry Fumadocs' `prose` class
-   too, and take the outline's size. */
+/* The article body only: the outline's links have Fumadocs' `prose` class too. */
 [data-docs-scope] #nd-page .prose {
     font-size: var(--docs-rem);
     line-height: 1.625;
 }
 
-/* Fumadocs sets a tab panel's text at 0.9375rem; lists in tabs match the
-   body beside them. */
 [data-docs-scope] #nd-page .prose [role='tabpanel'] {
     font-size: var(--docs-rem);
 }
@@ -381,10 +319,7 @@
     line-height: 1.43;
 }
 
-/* ---- Page template: code -------------------------------------------------
-   Blocks sit on the page colour with a hairline. Every block has a header
-   strip (DocsShellPage gives an untitled block its language), which holds
-   the copy button. The token colours come from codeTheme.ts. */
+/* DocsShellPage gives an untitled block its language, so each has a header strip for Copy. */
 [data-docs-scope] figure.shiki {
     background-color: var(--color-bg);
     border-color: var(--color-net-mid);
@@ -410,13 +345,11 @@
     font-family: var(--font-dm-mono);
 }
 
-/* Fumadocs sets block text at 0.8125rem on the scroll container. */
 [data-docs-scope] figure.shiki pre {
     font-size: calc(0.875 * var(--docs-rem));
     line-height: 1.571;
 }
 
-/* ---- Page template: blocks around the body ----------------------------- */
 [data-docs-scope] .docs-inline-toc {
     border-color: var(--color-grid-line-light);
 }
@@ -434,10 +367,6 @@
     border-color: var(--color-gray-1600);
 }
 
-/* ---- Technical blog (DocsEssay, DocsEssayIndex) --------------------------
-   Essays and the blog index share the page column and type scale. The essay
-   body runs at 1.125rem and 1.65. Dates, eyebrows, tags and the draft mark
-   are DM Mono labels. */
 [data-docs-scope] .docs-essay-back {
     width: fit-content;
     font-size: calc(0.875 * var(--docs-rem));
@@ -495,8 +424,6 @@
     line-height: 1.65;
 }
 
-/* One row per essay in one column: the date label, the title, the
-   description, then the meta line. One charcoal rule opens the list. */
 [data-docs-scope] .docs-essay-list {
     margin: var(--docs-rem) 0 0;
     padding: 0;
@@ -541,8 +468,7 @@
     text-decoration: none;
 }
 
-/* The title's link covers the whole row, so the row clicks through while the
-   link's name stays the title. */
+/* The link covers the whole row, while its name stays the title. */
 [data-docs-scope] .docs-essay-entry-title a::after {
     content: '';
     position: absolute;
@@ -574,9 +500,6 @@
     }
 }
 
-/* ---- Patterns (DocsPattern) ----------------------------------------------
-   A pattern's building blocks sit under its lede: a DM Mono label, then each page in a hairline box. The patterns index lists one
-   row per pattern after its body. */
 [data-docs-scope] .docs-pattern-blocks {
     display: flex;
     flex-wrap: wrap;
@@ -661,7 +584,6 @@
     color: var(--color-text-muted);
 }
 
-/* ---- Address with copy (DocsAddress) ------------------------------------ */
 [data-docs-scope] .docs-address {
     display: grid;
     grid-template-columns: auto 1fr auto;
@@ -731,14 +653,8 @@
     }
 }
 
-/* ---- Docs home (DocsHome) ------------------------------------------------
-   The Connect bar under the lede: a hairline box on the page colour holding
-   the title label, the server address with its Copy button, and one setup
-   link, on one line from 1100 px. Below that the title and link share the
-   first line and the address and Copy button the second. Below 660 px the
-   address needs the whole second line, so the Copy button joins the title and
-   the link is left out. The address's own label stays for screen readers
-   only, since the title names the bar. */
+/* Below 660 px the address needs the whole second line, so Copy joins the title and the link is
+   left out. The address's label stays for screen readers only. */
 [data-docs-scope] .docs-home-connect {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -810,9 +726,7 @@
     }
 }
 
-/* ---- Page head (DocsPageActions) -----------------------------------------
-   The title row: the h1 takes the room it needs and the actions sit level
-   with its first line, 2.75rem tall at h1 size against the 2rem buttons. */
+/* Level with the h1's first line, 2.75rem tall against the 2rem buttons. */
 [data-docs-scope] .docs-page-head {
     display: flex;
     gap: calc(0.75 * var(--docs-rem)) calc(1.5 * var(--docs-rem));
@@ -844,11 +758,8 @@
     }
 }
 
-/* ---- Open menu (DocsPageActions) ----------------------------------------
-   The menu portals to <body>, outside the wrapper, where the site's own link
-   and button rules apply; these rules are unlayered so they win. Its
-   positioner (Base UI's, role presentation with data-side) sits at z-index
-   50, under the site header (300). */
+/* The menu portals to <body>, where the site's link and button rules apply, so these are
+   unlayered to win. Base UI's positioner has z-index 50, under the site header (300). */
 [role='presentation'][data-side]:has(> #docs-open-menu) {
     z-index: 400;
 }
@@ -878,12 +789,6 @@
     }
 }
 
-/* ---- API reference index (DocsApiIndex) ---------------------------------
-   One closed <details> per surface on hairlines: a chevron, the surface
-   name and its operation count, the description under them. Open, each
-   operation is a row of method and path (the link, DM Mono) beside its name
-   in muted text; the service endpoints close the surface on one line. Below
-   660 px the name drops under the path. */
 [data-docs-scope] .docs-api-index {
     margin-top: var(--docs-rem);
     border-top: 1px solid var(--color-net-mid);
@@ -1024,21 +929,10 @@
     }
 }
 
-/* ---- Figures -------------------------------------------------------------
-   A `figure` fence (DocsFigure) inlines two SVG files, and the width of
-   the drawing's own box picks one: the wide one from 610 px, the narrow one
-   below. The essay's wide files are 640 units across with labels down to
-   10.5 units, so from 610 px their smallest label draws at 10 px or more.
-   A stepped figure also holds its numbered list.
-   Without JavaScript the page shows the whole figure, then the plain list.
-   DocsFigureSteps sets `data-figure-steps` once it hydrates and swaps the
-   list for a step selector: a square button per step, a pause button, and
-   the steps' sentences. Below 75rem the squares run in a row under the
-   figure, wrapping onto more rows when the steps outrun the width, with the
-   chosen sentence beneath them; from 75rem they run down beside it, each
-   beside its sentence, and the figure widens past the text column into the
-   free page. The SVG files hold the rules that mute every step but the
-   chosen one, keyed on the `data-at` DocsFigureSteps sets on them. */
+/* The width of the drawing's box picks one of two SVG files: the wide one from 610 px, where its
+   smallest label draws at 10 px or more. Without JavaScript the page shows the whole figure,
+   then the plain list. DocsFigureSteps sets `data-figure-steps` once it hydrates. Rules in the
+   SVG files mute every step but the one its `data-at` names. */
 [data-docs-scope] .docs-figure {
     margin: calc(2 * var(--docs-rem)) 0;
 }
@@ -1063,8 +957,7 @@
         display: none;
     }
 
-    /* The narrow drawing is drawn for a phone, about 343 px wide; past 420 px
-       it grows taller than a tablet screen, so it stops there and centres. */
+    /* Drawn about 343 px wide. Past 420 px it grows taller than a tablet screen. */
     [data-docs-scope] .docs-figure-narrow {
         display: block;
         max-width: 420px;
@@ -1089,9 +982,7 @@
     margin-block: 0.5em;
 }
 
-/* Below 75rem the squares form a row that wraps, with the pause button at
-   its end. Every sentence shares one cell under the row, so the block keeps
-   the height of the longest and the page below stays put. */
+/* Every sentence shares one cell, so the page below stays put as the step changes. */
 [data-docs-scope] .docs-figure-steps {
     margin-top: calc(0.75 * var(--docs-rem));
 }
@@ -1148,9 +1039,7 @@
     background: color-mix(in srgb, currentcolor 15%, transparent);
 }
 
-/* The current step's square is solid while the steps stand still. While
-   they run it is tinted and fills over the dwell time, and the end of the
-   fill advances the step (DocsFigureSteps). */
+/* The end of the fill advances the step (DocsFigureSteps). */
 [data-docs-scope] .docs-figure-step[aria-current] .docs-figure-box {
     background: currentcolor;
 }
@@ -1172,8 +1061,7 @@
     animation-play-state: running;
 }
 
-/* Reduced motion keeps the clock and drops the movement. The square fills
-   at the end of the dwell. */
+/* Reduced motion keeps the clock: the square fills at the end of the dwell. */
 @media (prefers-reduced-motion: reduce) {
     [data-docs-scope] .docs-figure-fill {
         animation-timing-function: steps(1, end);
@@ -1209,10 +1097,8 @@
     clip-path: inset(50%);
 }
 
-/* From 75rem the steps run down beside the drawing, which keeps at least
-   560 px there. The figure runs to `--fig-room`, the width from its left
-   edge to the window's right (DocsFigureSteps), less a margin, and stops
-   where the drawing matches the text column. */
+/* `--fig-room` is the width from the figure's left edge to the window's right (DocsFigureSteps).
+   The drawing keeps at least 560 px beside the steps. */
 @media (width >= 75rem) {
     [data-docs-scope] #nd-page .prose > .docs-figure[data-figure-steps] {
         width: min(
@@ -1222,8 +1108,7 @@
         max-width: none;
     }
 
-    /* The tall narrow drawing has no place beside the steps, so the wide
-       one stays whatever the drawing's width. */
+    /* The tall narrow drawing has no place beside the steps. */
     [data-docs-scope] .docs-figure[data-figure-steps] .docs-figure-wide {
         display: block;
     }
@@ -1247,7 +1132,6 @@
         margin-top: 0;
     }
 
-    /* Each square shares a grid row with its sentence. */
     [data-docs-scope] .docs-figure-squares,
     [data-docs-scope] .docs-figure-sentences {
         display: contents;

@@ -3,9 +3,8 @@ import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 
 /**
- * A gzip ustar archive for tests, in the shape the docs publisher writes
- * (`corpus.tar.gz`): one header per entry, the data padded to 512 bytes, two
- * zero blocks at the end. `type` is the ustar type flag, `0` for a file.
+ * An archive in the shape the docs publisher writes (`corpus.tar.gz`). `type` is the ustar type
+ * flag, `0` for a file.
  */
 
 export type TarEntry = { name: string; data?: string | Uint8Array; type?: string };
@@ -49,7 +48,6 @@ export const tarGz = (entries: TarEntry[]): Buffer => {
     return gzipSync(Buffer.concat(parts));
 };
 
-/** Every file below `dir` as an entry, with its path relative to `dir`. */
 export const dirEntries = (dir: string): TarEntry[] =>
     readdirSync(dir, { recursive: true, encoding: 'utf8' })
         .filter((name) => statSync(path.join(dir, name)).isFile())

@@ -2,8 +2,6 @@
 @use "mixins" as *;
 @use "breakpoints" as *;
 
-// The admin user table (/admin/api-keys): the dark hero, then the table on
-// the light ground with each user's keys opening in a tinted sub-table.
 .page {
     position: relative;
     background-color: var(--color-bg);
@@ -18,11 +16,7 @@
     white-space: nowrap;
 }
 
-// --- Hero -------------------------------------------------------------------
-
-// A compact hero: PageHero's default is a screen-tall box on tablet and phone
-// with the map above it, which pushed the title and search below the fold.
-// Here the box sits just under the nav at every width.
+// PageHero's default is screen-tall below desktop, which pushes the search below the fold.
 .page .hero {
     min-height: 0;
     padding-top: rem(100);
@@ -40,7 +34,6 @@
     letter-spacing: -0.04em;
 }
 
-// The user count: a mono chip a touch below the cap line.
 .count {
     @include flex(row, center, center);
     @include font-size(14px, 1);
@@ -80,7 +73,6 @@
     flex: 1 1 rem(260);
 }
 
-// The magnifier sits inside the field, at its left.
 .searchIcon {
     position: absolute;
     top: 50%;
@@ -115,8 +107,6 @@
         outline-offset: 1px;
     }
 }
-
-// --- Body -------------------------------------------------------------------
 
 .body {
     @include page-band(rem(30));
@@ -157,9 +147,7 @@
     overflow-x: auto;
 }
 
-// Each account is a white card. The gap between cards is a band of the page
-// ground drawn as each card's top border, which a collapsed table allows
-// where margins do not.
+// The gap between cards is a top border, since a collapsed table allows no margins.
 .table {
     @include font-size(14px, 1.35);
 
@@ -200,8 +188,7 @@
     overflow-wrap: anywhere;
 }
 
-// The role, shown as the mockup's beige chip without its chevron, since
-// ADMIN_EMAILS sets it and the page cannot change it.
+// A chip without a chevron, since ADMIN_EMAILS sets the role and the page cannot change it.
 .roleCell {
     width: rem(230);
 }
@@ -227,7 +214,7 @@
     white-space: nowrap;
 }
 
-// The created date and the key count, which share one muted line on phones.
+// These share one muted line on phones.
 .created,
 .active {
     white-space: nowrap;
@@ -282,10 +269,7 @@
     rotate: 180deg;
 }
 
-// --- Opened row -------------------------------------------------------------
-
-// The opened keys continue the account's white card, as tinted rows inset
-// from its edges.
+// Tinted rows inset from the account card's edges.
 .table .detail > td {
     padding: 0 rem(10) rem(10);
     background-color: var(--color-white);
@@ -426,8 +410,7 @@
     width: rem(220);
 }
 
-// The per-minute field's placeholder ("600 default") needs more than a
-// key's daily cap does.
+// The per-minute field's placeholder ("600 default") needs more than a key's daily cap does.
 .toolField .limitInput {
     width: rem(140);
 }
@@ -479,8 +462,7 @@
     height: rem(20);
 }
 
-// The delete question sits in its own row under the key, so
-// opening it moves none of the key row's columns.
+// A row under the key, so opening it moves none of the key row's columns.
 .keyTable .confirmRow td {
     padding-block: 0 rem(10);
     text-align: right;
@@ -500,7 +482,7 @@
     white-space: normal;
 }
 
-// A new key, shown once: loud enough that it is not missed.
+// Shown once, so loud enough that it is not missed.
 .once {
     padding: rem(14);
     margin-bottom: rem(16);
@@ -534,7 +516,7 @@
     border-radius: rem(4);
 }
 
-// Holds its width while empty, so Done stays put when the note appears.
+// Keeps its width while empty, so Done stays put when the note appears.
 .copyNote {
     @include font-size(13px, 1.3);
 
@@ -608,8 +590,6 @@
     color: var(--color-text-muted);
 }
 
-// --- Pager ------------------------------------------------------------------
-
 .pager {
     @include flex(row, space-between, center);
 
@@ -643,9 +623,7 @@
     }
 }
 
-// Phones: the tables give way to stacked rows. A user is the email, then the
-// date and key count on one muted line, with the chevron at the top right. A
-// key is its name and date, then the meter and limit, then its actions.
+// Phones: the tables give way to stacked rows.
 @include breakpoint(phone) {
     .title {
         @include font-size(40px, 1.1);

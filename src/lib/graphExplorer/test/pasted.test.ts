@@ -1,7 +1,3 @@
-/**
- * `pasted.ts`: reading a pasted range, mapping its headers against the test
- * documents, building check rows and placing findings.
- */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -130,13 +126,11 @@ test('headers map to definition fields in either case, to properties, or to noth
     assert.deepEqual(target(mapping, 2), { kind: 'definition', field: 'populationType' });
     assert.deepEqual(target(mapping, 3), { kind: 'definition', field: 'observationProperties' });
     assert.deepEqual(target(mapping, 4), { kind: 'property', property: 'nettingBasis' });
-    // A second column naming nettingBasis repeats column 4 and is ignored.
     assert.deepEqual(target(mapping, 5), { kind: 'ignored' });
     assert.equal(mapping[5]?.duplicateOf, 4);
     assert.deepEqual(target(mapping, 6), { kind: 'ignored' });
     assert.deepEqual(target(mapping, 7), { kind: 'property', property: 'financialFlowType' });
     assert.deepEqual(target(mapping, 8), { kind: 'definition', field: 'dcid' });
-    // The seed's column name for an acronym property reads back to the property.
     assert.deepEqual(target(mapping, 9), { kind: 'property', property: 'includesIMFCredit' });
     assert.deepEqual(
         mapping.map((column) => column.index),
@@ -182,7 +176,6 @@ test('rows to check number rows as the sheet shows them and apply the empty-cell
         constraint_properties: { nettingBasis: 'Gross' },
         observation_properties: ['financingProvider', 'financingRecipient'],
     });
-    // An empty measured property goes to the route, which reports it.
     assert.equal(rows[1]?.measured_property, null);
     assert.deepEqual(rows[1]?.constraint_properties, { financialFlowType: 'Buyback' });
     assert.deepEqual(rows[1]?.observation_properties, []);
@@ -218,7 +211,6 @@ test('a leading dcid: is dropped from definition, observation and constraint cel
     });
 });
 
-/** The problems of a sheet with `header` and `cells`, as code, column and rows. */
 const problemsOf = (header: string[], cells: string[][], switches: [number, 'property'][] = []) => {
     let mapping = mapHeaders(model, header);
     for (const [index, to] of switches) mapping = switchColumn(mapping, index, to);
@@ -237,7 +229,6 @@ test('only what the route answers 400 for is caught before any request', () => {
     const long = 'x'.repeat(CHECK_MAX_STRING_LENGTH + 1);
     const cases: [string, string[], string[][], [number, 'property'][], unknown[]][] = [
         ['a clean sheet', ['measuredProperty', 'nettingBasis'], [['amount', 'Gross']], [], []],
-        // The route reports these as findings on their cells.
         ['no measuredProperty column', ['nettingBasis'], [['Gross'], ['Net']], [], []],
         [
             'an empty measured property',
@@ -337,8 +328,6 @@ test('a repeated property keeps its first column, and the check reads and marks 
     const flagged = finding('constraint_properties', 'sex');
     assert.equal(findingColumn(mapping, flagged), 1);
 
-    // Ignoring the first column hands the property to the second; switching
-    // it back makes the second a repeat again.
     const handed = switchColumn(mapping, 1, 'ignored');
     assert.deepEqual(
         handed.map((column) => [column.target.kind, column.duplicateOf]),

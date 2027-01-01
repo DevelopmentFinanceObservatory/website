@@ -10,9 +10,7 @@ import {
 import { notFoundProblem } from '@/lib/proxy/problem';
 import { forwardCitation, forwardV2 } from '@/lib/proxy/v2';
 
-// The docs API reference's playground (src/lib/proxy/playground): a call to a
-// /v2 path or a citation link, handed to the gateway its own route uses
-// (src/app/v2, src/app/v).
+// A playground call to a /v2 path or a citation link, handed to its route's gateway.
 const CITATION_PATHS = new Set(['', 'data']);
 const citation: PlaygroundHandler = (req, segments) =>
     segments.length <= 2 && CITATION_PATHS.has(segments[1] ?? '')
@@ -35,14 +33,12 @@ const ROUTES: PlaygroundRoute[] = [
 ];
 
 export const POST = (req: NextRequest) => {
-    // The proxy serves the reference pages' Try-it box, so it answers only
-    // while they are served.
+    // The proxy serves the reference pages' Try-it box, so it answers only while they are served.
     if (!apiReferenceServed(process.env)) {
         return notFoundProblem(req.nextUrl.pathname);
     }
 
-    // A form on another site could POST here with the reader's cookies. The
-    // playground's own fetch is same-origin and carries an Origin header.
+    // A form on another site could POST here with the reader's cookies.
     const crossOrigin = refuseCrossOrigin(req);
 
     if (crossOrigin) {

@@ -7,9 +7,6 @@ import Icon from '@/components/atoms/Icon/Icon';
 
 const CRUMB_SEPARATOR = ' › ';
 
-/** Where the current page sits, as the bar names it: "Docs", the area tab
- *  (the root folder tabbedTree makes of it), and the first folder under the
- *  tab named other than the tab, which skips the tab's landing folder. */
 const useCrumbs = (): string[] => {
     const [tab, ...below] = useTreePath();
     const crumbs = ['Docs'];
@@ -31,13 +28,9 @@ const useCrumbs = (): string[] => {
     return crumbs;
 };
 
-/**
- * Fumadocs' header slot: below 768 px, one button under the site header
- * that names where the reader is (Docs › tab › section) and opens the docs
- * contents drawer. The bar takes the layout's header row, whose height
- * docs.css sets, so the page and the drawer start under it. From 768 px the
- * tab row and the sidebar say the same, and the bar is gone.
- */
+/** Fumadocs' header slot: below 768 px, one button that names where the reader is and opens the
+ *  contents drawer. It takes the layout's header row, whose height docs.css sets, so the page and
+ *  the drawer start under it. */
 export const DocsBar = () => {
     const { slots } = useDocsLayout();
     const { open, setOpen } = slots.sidebar.useSidebar();
@@ -84,8 +77,7 @@ export const DocsBar = () => {
     );
 };
 
-/** An empty Fumadocs slot. The sidebar title stays empty because the site
- *  header says Docs and the area tab says which part; the small search
- *  button stays empty because only Fumadocs' own header, which DocsBar
- *  replaces, renders it, and the drawer holds the search box. */
+/** An empty Fumadocs slot. The sidebar title stays empty because the site header and the area tab
+ *  name the page's place. The small search button stays empty because only the Fumadocs header that
+ *  DocsBar replaces renders it. */
 export const DocsNothing = () => null;

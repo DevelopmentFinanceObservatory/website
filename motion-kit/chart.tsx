@@ -19,11 +19,8 @@ import { valueAxisTitle } from '@/lib/studio/chartValue';
 import type { ThemeDerived } from '@/lib/studio/theme';
 
 /**
- * A chart card's plot without a browser. Chart.js runs in Node against a
- * recording 2D context, with the app's own options (`buildChartOptions`)
- * and datasets (`chartDatasets`), and draws one frame. What it drew becomes
- * an inline SVG for the shapes and absolutely placed HTML for every piece
- * of text, since the film animates words as HTML.
+ * Chart.js runs in Node against a recording 2D context and draws one frame. The shapes become an
+ * inline SVG and the text HTML, since the film animates words as HTML.
  */
 
 export type MeasureText = (font: string, text: string) => number;
@@ -33,29 +30,21 @@ export type ChartLayout = {
     height: number;
     shapes: Shape[];
     texts: Text[];
-    // The value axis as Chart.js built it.
     valueTicks: { value: number; label: string }[];
     valueTitle: string | null;
-    // A ranking's value-axis band in px, as the last draw reported it; null
-    // for other charts.
     band: number | null;
 };
 
-// The design cell; the generator lays out at a scale of 1.
 const CELL = 20;
 const SCALE = 1;
 
-// A ranking's first layout, before it knows how tall its value axis is:
-// the budget the app's estimate gives that axis (BAND_BUDGET in chartFit).
+// Before its value axis is known, the app's estimate (BAND_BUDGET in chartFit).
 const FIRST_BAND = 2.5 * CELL;
 
-// How many draws a ranking gets to settle its value axis.
 const RANKING_PASSES = 10;
 
-// `checkerPattern` builds its tile on a DOM canvas. While a chart is laid
-// out, `document` makes recording canvases, so the tile is recorded as the
-// app draws it. Chart.js reads the DOM only when `window` exists as well,
-// so it keeps to its Node platform.
+// `checkerPattern` needs a DOM canvas, so `document` makes recording ones. Without `window`,
+// Chart.js keeps to its Node platform.
 const withRecordingDocument = <T,>(measure: MeasureText, run: () => T): T => {
     const scope = globalThis as { document?: unknown };
     const previous = scope.document;
@@ -101,7 +90,6 @@ const drawOnce = ({
     const datasets = line
         ? lineDatasets({ widget, scale: SCALE, theme, hidden: [], fill })
         : barDatasets({ widget, scale: SCALE, theme, hidden: [], fill, rows });
-    // Tells the record which dataset each shape belongs to.
     const tagDatasets: Plugin = {
         id: 'motionKitDatasets',
         beforeDatasetDraw: (_chart, { index }) => {
@@ -146,16 +134,9 @@ const fail = (message: string): never => {
 };
 
 /**
- * Lays a chart out at `width` px, at the height the app's plot box takes at
- * that width (`plotHeight`). A ranking's height depends on its value axis,
- * which Chart.js sizes from the height it is given, so it is redrawn until
- * the axis it reports gives back the height it was drawn at, the point
- * where ChartCard's measuring stops resizing the card. Throws when that
- * does not happen within a few draws.
- *
- * A short ranking can stop there with its axis unsettled (RowsLayout): one
- * or two rows give Chart.js too little height for the whole value axis, in
- * the Studio as here.
+ * A ranking's height depends on its value axis, which Chart.js sizes from the height it is given,
+ * so it is redrawn until the two agree. Throws when they do not within RANKING_PASSES draws. One or
+ * two rows give Chart.js too little height for the whole value axis, in the Studio as here.
  */
 export const layoutChart = ({
     widget,
@@ -200,10 +181,7 @@ export const layoutChart = ({
         );
     });
 
-// --- SVG and HTML -------------------------------------------------------------
-
-// Chart.js names the face ("Outfit"); the film's stylesheet supplies it
-// through the same variable the app's CSS uses.
+// The film's stylesheet supplies the face through the same variable as the app's CSS.
 const fontStyle = (font: string): CSSProperties => {
     const { style, weight, size, family } = parseFont(font);
 
@@ -223,8 +201,7 @@ const ALIGN_X: Record<CanvasTextAlign, string> = {
     end: '-100%',
 };
 
-// With a line height of 1 the line box is the em box, so its middle is the
-// canvas's "middle" baseline.
+// At a line height of 1 the line box's middle is the canvas's "middle" baseline.
 const ALIGN_Y: Record<CanvasTextBaseline, string> = {
     top: '0',
     hanging: '0',
@@ -264,12 +241,7 @@ const strokeProps = (shape: Shape) => ({
 
 export type SeriesPath = { index: number; hook: string; length: number | null };
 
-/**
- * The plot as markup: one SVG of the shapes, the labels over it. A line's
- * segments become one path per series (`series-<card>-<i>`), with its
- * total length for a draw-on; a line's lone dots ride in
- * `points-<card>-<i>`; a bar series is a group of its bars.
- */
+/** Hooks: `series-<card>-<i>` for a line or bar series, `points-<card>-<i>` for lone dots. */
 export const renderPlot = (
     layout: ChartLayout,
     cardId: string,
@@ -320,8 +292,7 @@ export const renderPlot = (
             );
         }
 
-        // A line strokes each run between gaps on its own; a lone value's
-        // dot is an arc, filled and ringed.
+        // A lone value's dot is an arc, filled and ringed, so it is no run of the line.
         const runs = own.filter((shape) => shape.kind === 'stroke' && !shape.d.includes('A'));
         const dots = own.filter((shape) => !runs.includes(shape));
         const length = runs.reduce((sum, shape) => sum + shape.length, 0);

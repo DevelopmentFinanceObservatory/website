@@ -2,10 +2,8 @@ import { requestAgent } from '../../bot.ts';
 import { docsCorpusSetting, docsUnconfiguredResponse } from '../source/setting.ts';
 
 /**
- * One structured line for a read of a Markdown twin or an llms file. The
- * proxy matcher skips paths with an extension and PostHog's `page.view` is
- * client-side, so agent reads of these routes reach no other record.
- * `agent` is the class from requestAgent (browser, crawler, user_fetcher, ...).
+ * The only record of a read of a Markdown twin or an llms file: the proxy matcher skips paths with
+ * an extension and PostHog's `page.view` is client-side.
  */
 export const logDocsRead = (request: Request, status: number): void => {
     const { agent, agentName } = requestAgent(request.headers);
@@ -25,12 +23,11 @@ export const logDocsRead = (request: Request, status: number): void => {
 const HEADERS = {
     'Content-Type': 'text/plain; charset=utf-8',
     'X-Content-Type-Options': 'nosniff',
-    // The text follows the live corpus version, which the site checks once a
-    // minute, so a cache keeps it no longer than that.
+    // The site checks for a new corpus version once a minute, so a cache keeps the text no longer
+    // than that.
     'Cache-Control': 'public, max-age=60',
 } as const;
 
-/** A plain-text answer that logs its read. `text` undefined answers 404. */
 export const textResponse = (
     request: Request,
     text: string | undefined,
@@ -45,10 +42,7 @@ export const textResponse = (
         : new Response(text, { headers: { ...HEADERS, 'Content-Type': contentType } });
 };
 
-/**
- * A docs route handler that answers 503, and logs the read, while no corpus is
- * set (setting.ts), so a site without one serves every other route.
- */
+/** Answers 503 while no corpus is set, so a site without one serves every other route. */
 export const docsRoute =
     <TArgs extends unknown[]>(handler: (request: Request, ...args: TArgs) => Promise<Response>) =>
     async (request: Request, ...args: TArgs): Promise<Response> => {

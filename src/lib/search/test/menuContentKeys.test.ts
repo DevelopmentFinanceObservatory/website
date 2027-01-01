@@ -5,8 +5,7 @@ import type { KeyboardEvent } from 'react';
 
 import { onMenuContentKeyDownCapture } from '../menuContentKeys.ts';
 
-/** A menu row or field as the handler reads it, with a browser's focus
- *  rule: a disabled element takes no focus. */
+/** With a browser's focus rule: a disabled element takes no focus. */
 type FakeStop = {
     name: string;
     disabled: boolean;
@@ -16,8 +15,6 @@ type FakeStop = {
     focus: () => void;
 };
 
-/** A menu panel holding `stops` in DOM order, each named by its label. A
- *  stop is a row unless its spec names a field kind. */
 const menuPanel = (stops: { name: string; field?: string; disabled?: boolean }[]) => {
     const document: { activeElement: FakeStop | null } = { activeElement: null };
     const elements = stops.map(({ name, field, disabled = false }) => {
@@ -69,9 +66,6 @@ const menuPanel = (stops: { name: string; field?: string; disabled?: boolean }[]
     };
 };
 
-// The unit picker (UnitPicker.tsx) on a constant-price answer: the preset
-// rows, the price switch, the base year with its Apply, and the currency
-// search.
 const unitPanel = ({ applyDisabled = false, currentDisabled = false } = {}) =>
     menuPanel([
         { name: 'US dollars' },

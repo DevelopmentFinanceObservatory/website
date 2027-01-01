@@ -10,15 +10,9 @@ import {
 } from '../connection.ts';
 
 /**
- * Stands in for the real Cloud SQL TLS socket `connectCloudSqlRuntime`'s
- * connector would return. `pg`'s `Connection` calls `setNoDelay`/`connect`
- * on whatever `stream()` gives it and defaults `host`/`port` to
- * `localhost:5432` when neither is set on the pool config -- so a bare,
- * unconnected `net.Socket` would silently dial this machine's real local
- * Postgres instead of proving the fake factory was actually used. This
- * fake never touches the network at all: `connect()` schedules an
- * immediate error instead of dialing anything, which is enough for
- * `pg.Pool.connect()` to reject.
+ * `pg` defaults to `localhost:5432` when the pool config has no host or port, so an unconnected
+ * `net.Socket` would dial this machine's Postgres instead of proving the factory was used. This
+ * socket fails on `connect()` without touching the network.
  */
 class FakeCloudSqlSocket extends EventEmitter {
     writable = true;
@@ -61,19 +55,8 @@ class FakeCloudSqlSocket extends EventEmitter {
 }
 
 /**
- * Exercises the handoff `db/connection.ts`'s doc comments describe but no
- * other test reaches: `instrumentation.ts`'s `register()` storing a stream
- * factory on globalThis, then `buildRuntimePool` (the same builder
- * src/lib/db/index.ts calls) reading it back through
- * `getCloudSqlRuntimeStream` when pg actually opens a connection. No real
- * Cloud SQL instance or database is needed -- only that the registered
- * factory gets called when pg dials out.
- *
- * Runs in one process (`node --test` gives each file its own), and in a
- * fixed order (node:test runs a file's top-level tests sequentially by
- * default): the "nothing registered" case first, then the case that
- * registers a stream, so neither depends on resetting globalThis between
- * them.
+ * The tests run in file order. The case with nothing registered comes first, so neither case
+ * depends on resetting globalThis.
  */
 test('getCloudSqlRuntimeStream throws a clear error before anything is registered', () => {
     assert.throws(

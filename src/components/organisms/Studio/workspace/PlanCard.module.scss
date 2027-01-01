@@ -1,28 +1,22 @@
 @use "variables" as *;
 @use "mixins" as *;
 
-// The plan card and the "Start building?" bar sit straight in the chat
-// foot's flex column (the wrapper only groups them in the markup), so the
-// card alone gives up height there and the bar keeps its natural height.
+// The wrapper only groups the plan card and the "Start building?" bar in the markup, so the card
+// alone shrinks in the chat foot's flex column and the bar keeps its natural height.
 .planWrap {
     display: contents;
 }
 
-// Squeezed, the card scrolls inside down to a usable floor; below that the
-// whole chat foot scrolls instead. The scroll container still clips its
-// rounded corners.
+// Squeezed, the card scrolls inside down to this height, and below that the whole chat foot
+// scrolls. The scroll container still clips its rounded corners.
 .plan {
     min-height: rem(120);
     overflow-y: auto;
     overscroll-behavior: contain;
     background-color: var(--color-white);
     border: 1px solid var(--color-sage-light);
-
-    // The prompt input's rounding — the whole stack reads as one family.
     border-radius: rem(10);
 }
-
-// --- Head: meta line, title, summary ----------------------------------------
 
 .head {
     padding: rem(12) rem(14) rem(10);
@@ -49,15 +43,12 @@
     letter-spacing: -0.031em;
 }
 
-// --- The step that gives the answer -----------------------------------------
-
 .stepsLine {
     padding: rem(9) rem(14) rem(12);
     border-top: 1px solid var(--color-net-light);
     transition: opacity 0.25s ease;
 }
 
-// While a switch is in flight, these steps are about to be rewritten.
 .dim {
     opacity: 0.4;
 }
@@ -104,8 +95,7 @@
     letter-spacing: -0.01em;
 }
 
-// The switch outcome's live region, mounted empty and read by screen readers
-// only.
+// The switch outcome's live region, mounted empty and read by screen readers only.
 .outcome {
     position: absolute;
     overflow: hidden;
@@ -119,23 +109,16 @@
     margin-top: rem(12);
 }
 
-// --- What to keep in mind ---------------------------------------------------
-
 .caveats {
     margin-top: rem(10);
 }
 
-// --- "Start building?" ------------------------------------------------------
-
-// The approve bar's chrome. It grows out of the input below, rounded on top
-// only, its bottom edge borrowed from the input's own top border (no gap, no
-// double line).
+// The approve bar grows out of the input below: its bottom edge is the input's top border, with no
+// gap and no double line.
 .proceed {
-    // The extra bottom padding + the negative margin tuck the bar's lower
-    // band UNDER the input that follows (the input paints over it).
+    // The extra bottom padding and the negative margin tuck the bar's lower band under the input
+    // that follows, which paints over it.
     padding: rem(10) rem(10) rem(26) rem(16);
-
-    // The seam to the card above.
     margin-top: rem(8);
     margin-bottom: rem(-18);
     background-color: var(--color-grid-bg-light);

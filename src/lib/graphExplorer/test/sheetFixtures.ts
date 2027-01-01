@@ -1,16 +1,10 @@
-/**
- * A model over the test documents with party classes that list their
- * instances.
- */
 import { buildModel, type Model } from '../model.ts';
 import { readSchema, readUsage } from '../wire.ts';
 import { schemaBody, usageBody } from './fixtures.ts';
 
 /**
- * The model with two of `financingProvider`'s five range classes listing
- * their instances: Grouping (DAC members, coded G2, and G20) and
- * DACUnspecifiedParty (Unspecified donor, and G20 again). Country,
- * IDSUnidentifiedCreditor and Organization list none.
+ * Two of `financingProvider`'s five range classes list their instances: Grouping (DAC members,
+ * coded G2, and G20) and DACUnspecifiedParty (Unspecified donor, and G20 again).
  */
 export const withListedParties = (complete = true): Model => {
     const body = schemaBody() as { nodes: Record<string, unknown>[] };

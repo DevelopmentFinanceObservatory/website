@@ -1,15 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 
-/**
- * Advance widths read from a WOFF 1.0 font file, so text measured in Node
- * has the width the browser gives it in that face. Kerning is left out, which
- * makes a measured string a fraction of a px wider than the browser's.
- */
+/** Widths from a WOFF 1.0 file. Without kerning, they come out a fraction of a px wide. */
 
 export type Metrics = {
     unitsPerEm: number;
-    // Advance in font units by code point.
     advance: (codePoint: number) => number | undefined;
 };
 
@@ -35,8 +30,6 @@ const tables = (file: Buffer): Map<string, Buffer> => {
     return found;
 };
 
-// Code point → glyph id from a format 4 (BMP) or format 12 (full range)
-// subtable.
 const glyphMap = (cmap: Buffer): Map<number, number> => {
     const map = new Map<number, number>();
     const count = cmap.readUInt16BE(2);
@@ -126,8 +119,6 @@ export const readMetrics = (path: string): Metrics => {
     };
 };
 
-/** A string's width in px at `size` px. A character the face lacks counts as
- *  the face's average advance over printable ASCII. */
 export const textWidth = (metrics: Metrics, text: string, size: number): number => {
     let units = 0;
 
@@ -163,16 +154,10 @@ const averageAdvance = (metrics: Metrics): number => {
     return average;
 };
 
-// --- canvas font strings --------------------------------------------------------
-
 export type FontSpec = { style: string; weight: string; size: number; family: string };
 
-// `[style] [weight] <size>px <family>`, the shape Chart.js and the app's
-// own canvas code write ("normal 700 8px Outfit", "700 8px Outfit").
 const FONT = /^(?:(italic|oblique|normal)\s+)?(?:(\d{3}|bold|normal)\s+)?([\d.]+)px\s+(.+)$/;
 
-/** A canvas font string read into its parts, the weight as a number
- *  ("bold" is 700, "normal" or none is 400). Throws on any other shape. */
 export const parseFont = (font: string): FontSpec => {
     const match = FONT.exec(font.trim());
 
@@ -190,8 +175,6 @@ export const parseFont = (font: string): FontSpec => {
     };
 };
 
-/** Text widths in Outfit, the only face Chart.js is given, read from the
- *  @fontsource WOFF files in `fontsDir`. */
 export const outfitMeasure = (fontsDir: string) => {
     const faces = new Map<string, Metrics>();
 

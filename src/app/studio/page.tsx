@@ -14,9 +14,7 @@ export const metadata: Metadata = {
     robots: { index: false, follow: false },
 };
 
-// Open to everyone; a guest gets a few free prompts and no history. The
-// session read makes this a per-request render, so each visit draws its own
-// examples.
+// The session read makes this a per-request render, so each visit draws new examples.
 const StudioPage = async () => {
     const session = await getSession();
     const guestVerification = session ? undefined : studioGuestChallenge(await headers());

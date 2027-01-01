@@ -15,19 +15,6 @@ import type { DocsSourcePage } from '@/lib/docs/source/source';
 import { twinHref } from '@/lib/docs/source/twin';
 import { SITE_ORIGIN } from '@/lib/site';
 
-/**
- * One corpus page in the Fumadocs page frame, as the page template draws it:
- * breadcrumb, title, description, then the page actions above a hairline;
- * the outline beside the body from 1280 px, and an "On this page" list above
- * the body below that; the body; then when the page last changed, and the
- * previous and next pages. A page that sets `template: essay` draws as an
- * essay (DocsEssay) instead. A pattern (`pattern`) adds the
- * eyebrow over the title and its building blocks under the page actions; the
- * patterns index lists `patterns` after its body, and a tab-index page lists
- * its tab's pages (`tabList`) there. A page whose template the site does not
- * know draws as a plain page.
- */
-
 const UPDATED = new Intl.DateTimeFormat('en-GB', {
     day: 'numeric',
     month: 'long',
@@ -35,8 +22,6 @@ const UPDATED = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'UTC',
 });
 
-/** When the page last changed, from its `last_modified`; nothing when the
- *  corpus gives no date or one that does not parse. */
 const LastUpdated = ({ value }: { value: string | undefined }) => {
     const date = value ? new Date(value) : undefined;
 

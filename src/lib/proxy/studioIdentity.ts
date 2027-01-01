@@ -6,22 +6,14 @@ import { accountCaller, countedCaller } from './caller';
 
 import type { ForwardOptions } from './forward';
 
-// The Studio routes that name their caller to the harness: the caller the site
-// identified in x-dfo-caller (src/lib/proxy/caller), the signed-in user's
-// account as a `user:` key or else the visitor's `ip:` key (countedCaller, by
-// the IPv6 block the `/v2` gateway names a caller by), which the harness
-// names to dfo-apis as the caller a turn serves, so dfo-apis counts the
-// turn's calls under that allowance; and, for a signed-in user, the account
-// digest the event export also writes (src/lib/proxy/account), which the
-// harness logs on the turn.
+// The routes that name their caller to the harness, which names it to dfo-apis, so dfo-apis counts
+// the turn's calls under that caller's allowance. A signed-in user's account digest goes with it,
+// for the harness to log on the turn.
 const IDENTIFIED_ROUTES = new Set(['turn', 'interrupt', 'resume']);
 
-// How long forward() waits on the session read before it sends the call as
-// the visitor, without an account. The Studio proxy's ownership check reads
-// the session first, through the same once-per-request read, waits up to its
-// own OWNERSHIP_TIMEOUT_MS and refuses the call with 503 when the read does
-// not answer (src/lib/studio/studioAccess), so a call that reaches this wait
-// finds the read already settled.
+// The Studio proxy's ownership check reads the session first, through the same once-per-request
+// read, and refuses the call when it does not answer, so a call that reaches this wait finds the
+// read already settled.
 const ACCOUNT_TIMEOUT_MS = 1_000;
 
 // Built once, so an unset EXPORT_ID_HMAC_KEY logs its warning once per process.
@@ -30,11 +22,8 @@ const defaultAccountOf = accountFor(process.env);
 type Identity = Pick<ForwardOptions, 'caller' | 'account' | 'studioVisitorToken' | 'studioAddress'>;
 
 /**
- * The caller and account options for a Studio `route`: both for an identified
- * route, neither for any other. `readUserId` reads the signed-in user's id,
- * once, and runs only when forward() asks for the caller or the account. A
- * read that rejects, or has not answered within `timeoutMs`, sends the call
- * as the visitor, without an account.
+ * `readUserId` runs only when forward() asks. A read that rejects or runs past `timeoutMs` sends
+ * the call as the visitor, without an account.
  */
 export const studioIdentity = (
     route: string,
@@ -70,7 +59,7 @@ export const studioIdentity = (
                     }),
                 ]);
             } catch (error) {
-                // A session read error can carry the cookie it read, so only its name.
+                // A session read error can contain the cookie it read, so only its name.
                 console.error(
                     'studio: the session was not read for x-dfo-caller',
                     error instanceof Error ? error.name : 'unknown',

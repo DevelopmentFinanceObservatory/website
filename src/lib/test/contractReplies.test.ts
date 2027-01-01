@@ -1,8 +1,6 @@
 /**
- * The reply check (contractReplies.ts): a reply to a contract path is held to its operation and
- * status where `apisCall` receives it, whatever built it, and an exempt reply names its reason.
- * The `test` script's setup module installs the check, so this file fails without
- * `--import ./src/lib/test/replyCheck.ts`.
+ * The `test` script's setup module installs the check, so this file fails without `--import
+ * ./src/lib/test/replyCheck.ts`.
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -42,21 +40,17 @@ const kinds = (status: number, headers: Headers, body: unknown) =>
 
 test('a reply is held to its operation, status, media type and body', () => {
     assert.deepEqual(kinds(404, problemHeaders, PROBLEM), []);
-    // The Problem the contract declares carries `action`.
     assert.deepEqual(kinds(404, problemHeaders, { ...PROBLEM, action: undefined }), [
         'body_schema',
     ]);
-    // A status the operation names only through `default` is undeclared.
     assert.deepEqual(kinds(418, problemHeaders, { ...PROBLEM, status: 418 }), [
         'undeclared_status',
     ]);
     assert.deepEqual(kinds(299, problemHeaders, PROBLEM), ['undeclared_status']);
-    // A problem's code is one its operation raises, and its status is the reply's.
     assert.deepEqual(kinds(404, problemHeaders, { ...PROBLEM, code: 'too_many_rows' }), [
         'problem_code',
     ]);
     assert.deepEqual(kinds(404, problemHeaders, { ...PROBLEM, status: 410 }), ['problem_status']);
-    // A route that declares a body sends one, except to a HEAD.
     assert.deepEqual(
         check('GET', PATH, 404, new Headers({ 'cache-control': 'no-store' }), '').map(
             ({ kind }) => kind,
@@ -71,7 +65,6 @@ test('a reply is held to its operation, status, media type and body', () => {
         check('GET', PATH, 404, problemHeaders, '').map(({ kind }) => kind),
         ['empty_body'],
     );
-    // A header the site reads is present wherever the operation declares it.
     assert.deepEqual(
         kinds(404, new Headers({ 'content-type': 'application/problem+json' }), PROBLEM),
         ['missing_header'],
@@ -138,7 +131,6 @@ test('a broken reply rejects the call that receives it, however its double is bu
     await assert.rejects(apisCall(curried(BROKEN), URL_OF_PATH), /breaks the v2 contract/);
     assert.deepEqual(drained(), BROKEN_KINDS);
 
-    // A double that is no Response cannot be checked, so it is refused.
     const bare: Double<object> = async () => ({ ok: true, status: 200 });
 
     await assert.rejects(apisCall(bare, PATH));
@@ -196,7 +188,6 @@ test('a server double is checked at the client, which gets its reply before the 
     await new Promise(setImmediate);
     assert.deepEqual(drained(), []);
 
-    // An event stream's body is the caller's alone.
     const stream = await apisCall(fetch, `${base}/v2/search/resolve?stream`, { method: 'POST' });
     const reader = stream.body!.getReader();
 
@@ -239,7 +230,6 @@ test('a broken attempt a retry passes, and a broken redirect hop, reject the cal
 
                 sent.push(String(input));
 
-                // The redirect names no Cache-Control.
                 return new Response(null, {
                     status: 308,
                     headers: { location: drawing('comp_00000000000000000000000002') },
@@ -278,7 +268,6 @@ test('a redirect followed inside a call is checked as the request that answered 
     const problem: Double = async () =>
         Response.json(PROBLEM, { status: 404, headers: problemHeaders });
 
-    // The inner call's 404 is one its own route declares, and the outer route declares none.
     const wrapper: Double = async () => apisCall(problem, URL_OF_PATH);
 
     assert.equal((await apisCall(wrapper, LIST)).status, 404);
@@ -300,7 +289,6 @@ test('a body read before the call receives its reply is a violation', async () =
     assert.deepEqual(drained(), ['body_used']);
 });
 
-// Runs `body` as a test file of its own under the setup module.
 const runFile = (t: test.TestContext, body: string, env: Record<string, string>) => {
     const dir = mkdtempSync(path.join(tmpdir(), 'reply-check-'));
     const file = path.join(dir, 'double.test.mts');

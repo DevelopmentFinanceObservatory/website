@@ -1,7 +1,6 @@
 /**
- * Which approved plan a card belongs to, and each plan's cards. The canvas
- * (lit cards, `View Research Plan`), the session panel's plan line and plan
- * page, and the card page read this one definition.
+ * Which approved plan a card belongs to. The canvas, the session panel and the card page all read
+ * this.
  */
 
 import type { ChatMessage, TurnWidget } from '@/components/organisms/Studio/hooks/useChat';
@@ -11,21 +10,15 @@ import { replacedChain } from './cardReplace.ts';
 import type { ActivityEntry } from './activity';
 import type { ApprovedPlan } from './plan';
 
-/** An approved plan as the canvas and the panel link it: the page turn whose
- *  reply carries it, its title, and the cards made under it in canvas
- *  order. */
+/** `turn` is the page turn whose reply has the plan. `cards` are in canvas order. */
 export type PlanLink = { turn: number; title: string; cards: string[] };
 
-/** A card's plan, with the plan step whose result the card draws when the
- *  card's frame named it (`stepId`, null for a card linked by its turn). */
 export type CardPlan = PlanLink & { stepId: string | null };
 
 export type PlanLinksInput = {
     messages: readonly ChatMessage[];
     widgets: readonly TurnWidget[];
-    /** Numbers prompts saved without a turn stamp (messageTurns). */
     activity?: readonly ActivityEntry[];
-    /** The cards on the canvas now; every widget when absent. */
     visible?: (id: string) => boolean;
     /** Cards that took another's slot this session, new id to old id. */
     replaced?: Readonly<Record<string, string>>;
@@ -36,8 +29,6 @@ export type PlanLinks = {
     plans: PlanLink[];
 };
 
-/** The page turn whose steps produced each card, by the card's first
- *  producing step. */
 export const producedTurns = (activity: readonly ActivityEntry[]): Map<string, number> => {
     const turns = new Map<string, number>();
 
@@ -51,13 +42,9 @@ export const producedTurns = (activity: readonly ActivityEntry[]): Map<string, n
 };
 
 /**
- * The question each card belongs to: the turn that made the first card of
- * its chain of replacements, so a card a later question changed stays with
- * the question that first made it. A unit change keeps the card's own turn
- * (placeCard's `keepTurn`). A card that took another's place records that
- * question's turn (`madeIn`, set by placeCard and saved with it); one saved
- * without `madeIn` is read through the chain known for replacements made
- * since the page loaded, and a card without either keeps its own turn.
+ * The turn that made the first card of the chain of replacements, so a card a later question
+ * changed stays with the question that first made it. `madeIn` records that turn; a save without it
+ * is read through the replacements made since the page loaded.
  */
 export const rootTurnOf = (
     widget: TurnWidget,
@@ -74,14 +61,12 @@ export const rootTurnOf = (
         : widget.turn;
 };
 
-/** Each page turn's approved plan, keyed by turn. */
 export const approvedPlans = (
     messages: readonly ChatMessage[],
     activity: readonly ActivityEntry[] = [],
 ): Record<number, ApprovedPlan> => plansByTurn(messages, messageTurns(messages, activity));
 
-// The turn of the approved plan a card's frame named, and the step. A card
-// whose plan id no approved plan of the transcript carries has none.
+// None for a card whose plan id is on no approved plan of the transcript.
 const namedPlan = (
     widget: TurnWidget,
     turnsByVersion: ReadonlyMap<string, number>,
@@ -92,13 +77,7 @@ const namedPlan = (
     return step && turn !== undefined ? { turn, stepId: step.plan_step_id } : null;
 };
 
-/**
- * The approved plans and the cards each made. A card belongs to the plan and
- * step its frame named (`planStep`, kept by a replacement). A card without
- * one (a saved conversation, a harness that names no plan) belongs to the
- * plan of its question (rootTurnOf), so a card that replaced another keeps
- * the plan of the card it replaced.
- */
+/** A card whose frame named no plan belongs to the plan of its question (`rootTurnOf`). */
 export const planLinks = ({
     messages,
     widgets,

@@ -11,13 +11,10 @@ import Button from '@/components/atoms/Button/Button';
 import type { Replacement, ReplacementChoice } from '@/lib/library/artifact';
 import { replaceArtifact } from '@/lib/library/client';
 
-/**
- * An admin's form on a withdrawn artifact's address: the pick of the
- * artifact on show it links to, and Save. When the artifact it names has
- * since been withdrawn too, so the picker lacks it, a line says so and
- * names where the chain leads (`replacement`). `lost` says the replacement
- * the withdrawal named was withdrawn first. Clear removes the link.
- */
+/** An admin's form for the artifact that a withdrawn one's address links to. When that artifact has
+ *  since been withdrawn too, so the picker lacks it, a line says so and names where the chain leads
+ *  (`replacement`). `lost` says the replacement the withdrawal named was withdrawn first. Clear
+ *  removes the link. */
 const SetReplacement = ({
     id,
     replacedBy,

@@ -2,9 +2,8 @@
 const CONCURRENCY = 3;
 
 /**
- * Whether every one of `items` passes `check`, run three at a time. The first that fails or throws
- * ends the checks: no more start, and the signal those under way were given aborts. An aborted
- * `signal` starts no more either, which counts as a failure while items are left.
+ * The first item that fails or throws aborts the others. An aborted `signal` counts as a failure
+ * while items are left.
  */
 export const everyInThrees = async <Item>(
     items: readonly Item[],

@@ -1,7 +1,5 @@
 import type { Problem } from './v2/types.ts';
 
-// What each allowance of the API counts, as the search page names it, and whether an account has a
-// higher one.
 const ALLOWANCES: Record<string, { counted: string; account: boolean }> = {
     answer: { counted: 'searches', account: true },
     model_spend: { counted: 'new searches', account: true },
@@ -12,8 +10,7 @@ const OTHER = { counted: 'requests', account: false };
 
 const AN_HOUR_S = 3600;
 
-/** What a refusal for a spent allowance (`allowance_exhausted`) says, or null for any other. An
- *  allowance starts again at midnight UTC, or within the hour where its `retry_after` says so. */
+/** Null for any other refusal. Starts again at midnight UTC, or as `retry_after` says. */
 export const spentAllowanceText = (
     { code, retry_after: wait, params }: Partial<Pick<Problem, 'code' | 'retry_after' | 'params'>>,
     guest: boolean,
@@ -31,7 +28,6 @@ export const spentAllowanceText = (
         : spent;
 };
 
-/** What the page says of a problem the API sent. */
 export const problemText = (
     problem: Problem,
     { fallback, guest }: { fallback: string; guest: boolean },

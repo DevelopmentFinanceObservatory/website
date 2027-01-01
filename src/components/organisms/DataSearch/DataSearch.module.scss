@@ -2,39 +2,25 @@
 @use "mixins" as *;
 @use "breakpoints" as *;
 
-// Stuck offset of the results-table head (≈ the fixed nav's height).
 $table-head-cover: rem(48);
 
-// Dark full-page search experience. Local re-theme: light text on gray-2800,
-// prompt tokens flipped for the dark background.
 .section {
     --prompt-text: var(--color-yellow-hover);
     --prompt-label: var(--color-bg);
     --prompt-placeholder: var(--color-stone);
-
-    // Left caret bar stays yellow on the dark page; only the separator grays out.
-
     --prompt-caret: var(--color-yellow-hover);
     --prompt-line: var(--color-gray-2600);
     --prompt-chip-bg: var(--color-gray-2700);
     --prompt-chip-hover-bg: var(--color-gray-2650);
     --prompt-chip-text: var(--color-bg);
 
-    // Two horizontal axes shared by every full-bleed block: the section
-    // gutter (cancelled by heroes/results) and the inner content inset.
+    // `rem(30)` lines the page's left baseline up with the nav's first link.
 
-    // rem(30) lines the page's left baseline (the idle prompt's caret, the
-    // hero boxes' inner edge) up with the nav's first link.
-
-    // The band rides in the gutter itself, so every block that cancels the
-    // gutter to go full bleed lands on the band's edge rather than the
-    // window's (QA-74).
+    // The band is part of the gutter, so a block that cancels the gutter to go full bleed ends on
+    // the band's edge, short of the window's.
 
     --search-gutter: #{band-offset(rem(30))};
     --search-inset: #{rem(30)};
-
-    // The stat tiles' dark variant (the light defaults live in StatTiles).
-
     --stat-value-text: var(--color-gray-2800);
     --stat-label-bg: var(--color-gray-2650);
     --stat-label-text: var(--color-step-text);
@@ -48,19 +34,15 @@ $table-head-cover: rem(48);
     background-color: var(--color-gray-2800);
 }
 
-// --- Idle (standalone prompt) ---------------------------------------------
-
 .idle {
     display: flex;
     flex-direction: column;
     flex-grow: 1;
 }
 
-// rem(265) from the top of the SCREEN (section already pads rem(100)) — but
-// never more than a quarter of the viewport, so on shorter screens (and the
-// fluid rem scale of big ones) the prompt rises and the bottom boxes stay in
-// view; while typing the whole prompt rises to rem(140) and the "Your Query"
-// label fades in.
+// `rem(265)` from the top of the screen (the section already pads `rem(100)`), but never more than
+// a quarter of the viewport, so that the bottom boxes stay in view on shorter screens and on the
+// fluid rem scale of big ones.
 .idlePrompt {
     margin-top: calc(min(#{rem(265)}, 25dvh) - #{rem(100)});
     transition: margin-top 0.5s $ease-custom;
@@ -70,7 +52,6 @@ $table-head-cover: rem(48);
     margin-top: calc(#{rem(140)} - #{rem(100)});
 }
 
-// Always in flow (reserves its height so the input doesn't jump) — only fades.
 .queryLabel {
     @include font-size(14px, 1.3);
 
@@ -87,7 +68,6 @@ $table-head-cover: rem(48);
     opacity: 1;
 }
 
-// Standard reset spot while typing: rem(30) under the prompt block.
 .idleActions {
     margin-top: rem(30);
 }
@@ -98,8 +78,6 @@ $table-head-cover: rem(48);
     align-items: stretch;
     justify-content: space-between;
     margin-top: auto;
-
-    // Breathing room above the boxes, capped by the viewport (see .idlePrompt).
     padding-top: min(#{rem(80)}, 6dvh);
     transition:
         opacity 0.3s $ease-out,
@@ -134,8 +112,6 @@ $table-head-cover: rem(48);
     letter-spacing: -0.01em;
 }
 
-// --- Result frame ----------------------------------------------------------
-
 .result {
     display: flex;
     flex-direction: column;
@@ -144,9 +120,6 @@ $table-head-cover: rem(48);
 
 .hero {
     display: flex;
-
-    // Full-bleed: boxes span the whole page width; the section gutter is
-    // cancelled and each box carries its own internal padding instead.
     margin-inline: calc(var(--search-gutter) * -1);
     align-items: stretch;
     justify-content: space-between;
@@ -160,8 +133,6 @@ $table-head-cover: rem(48);
     padding: rem(40) rem(10) rem(40) var(--search-inset);
 }
 
-// No dataset on screen (loading, candidates, no_data, error): no right rail,
-// so the frame lines and the column cap are just noise — full width, no lines.
 .heroBare {
     border-top: 0;
     border-bottom: 0;
@@ -212,8 +183,6 @@ $table-head-cover: rem(48);
     color: var(--color-yellow-stat);
 }
 
-// The muted lead above a heading that shows the nearest measure the data
-// holds.
 .coverageLead,
 .closestLead {
     @include font-size(14px, 1.3);
@@ -225,8 +194,6 @@ $table-head-cover: rem(48);
     letter-spacing: -0.01em;
 }
 
-// The byline (unit and source), the departures and the assumptions clause
-// under the heading, in small type.
 .byline,
 .departures,
 .assumptions {
@@ -286,8 +253,6 @@ $table-head-cover: rem(48);
     }
 }
 
-// A departure that hands the question to Studio: the sentence, then the
-// arrow Button beside it (below it at phone width).
 .departureStudio {
     display: flex;
     gap: rem(16);
@@ -305,14 +270,9 @@ $table-head-cover: rem(48);
     }
 }
 
-// Sentence slots: yellow, underlined, clickable. The underline and the
-// hover fill are two stacked BACKGROUND layers (not a pseudo-element): a
-// slot can be an inline span that wraps across lines, and with
-// box-decoration-break: clone every line fragment gets its own underline
-// and its own fill — an absolutely-positioned box would anchor to one
-// fragment and smear. On hover the two layers trade sizes on one clock:
-// the stone line shrinks away as the tint climbs from the bottom — the
-// underline reads as becoming the fill.
+// The underline and the hover fill are two stacked background layers, because a slot can wrap
+// across lines. With `box-decoration-break: clone` every line fragment gets its underline and fill,
+// where an absolutely positioned box would anchor to one fragment and smear.
 .slot {
     padding: 0;
     font: inherit;
@@ -321,10 +281,6 @@ $table-head-cover: rem(48);
     letter-spacing: inherit;
     cursor: pointer;
     background-color: transparent;
-
-    // The tint layer carries its own transparent top strip: the band tops
-    // out 0.12em below the em box even at full size (the fill read as
-    // riding too high without it).
     background-image:
         linear-gradient(transparent 0 0.12em, rgb(253 235 130 / 12%) 0.12em),
         linear-gradient(var(--color-stone), var(--color-stone));
@@ -340,12 +296,8 @@ $table-head-cover: rem(48);
         color 0.4s ease;
     box-decoration-break: clone;
 
-    // Full-height fill: an inline's background paints the em box (the
-    // leading stays clear of the line above), and only at the element's own
-    // edges can border-radius round the band — which is also why the radius
-    // arrives WITH the hover, so the resting underline keeps square ends.
-    // The words themselves settle a shade deeper (design's #F6DB45 — no
-    // token holds it).
+    // An inline's background paints the em box, and `border-radius` rounds only the element's
+    // edges, so the radius arrives with the hover. No token has the design's #F6DB45.
     &:hover,
     &:focus-visible,
     &[data-state="open"] {
@@ -356,9 +308,6 @@ $table-head-cover: rem(48);
     }
 }
 
-// A part that still needs a decision (candidates), or can't offer one
-// (no_data/unsupported): a dashed underline instead of the solid one, so a
-// phrase asking for attention reads differently from an ordinary edit slot.
 .slotMarked {
     position: relative;
     z-index: 0;
@@ -381,10 +330,6 @@ span.slotMarked {
     cursor: help;
 }
 
-// Two stacked panels (title, then the list) with a hairline seam between —
-// the same tile rhythm as the stat cards. The panel grows past rem(300) to
-// fit its rows' labels, up to rem(420) or the screen's margins; the About
-// block wraps to whatever width the rows set (.tokenAbout).
 .slotMenu {
     z-index: $z-header + 2; // over the Feedback widget ($z-header + 1)
     display: flex;
@@ -393,9 +338,8 @@ span.slotMarked {
     min-width: rem(300);
     max-width: min(#{rem(420)}, calc(100vw - 32px));
 
-    // Radix flips the panel to the side with room and reports the height
-    // left there; the list scrolls inside it, so no edge of the screen clips
-    // the panel.
+    // Radix flips the panel to the side with room and reports the height left there. The list
+    // scrolls inside it, so no edge of the screen clips the panel.
     max-height: var(--radix-dropdown-menu-content-available-height);
     font-weight: 400;
     letter-spacing: normal;
@@ -409,9 +353,6 @@ span.slotMarked {
     }
 }
 
-// The list panel under a menu's title: height follows the content up to
-// rem(280). Shared by the scrolling body and the split one.
-
 @mixin menu-body-box {
     display: flex;
     flex-direction: column;
@@ -421,8 +362,6 @@ span.slotMarked {
     border-radius: rem(4);
 }
 
-// SlotMenu's body: a box that does not scroll, so it reserves no scrollbar
-// gutter, round the scroll region (.slotMenuScroll) that takes its padding.
 .slotMenuSplit {
     @include menu-body-box;
 
@@ -440,11 +379,8 @@ span.slotMarked {
     padding: rem(10);
 }
 
-// A list's filter box and its count (OptionFilterBar), pinned to the top of
-// its menu's scroll region (.slotMenuScroll) so the filter stays in reach down a long list.
-// The background matches the menu so scrolling rows don't show through, and
-// the shadow paints the body's top padding, which a browser may leave open
-// above the pinned bar.
+// The background hides the rows that scroll underneath. The shadow paints the body's top padding,
+// which a browser may leave open above the pinned bar.
 .optionFilter {
     position: sticky;
     top: 0;
@@ -472,9 +408,6 @@ span.slotMarked {
     display: flex;
     gap: rem(10);
     align-items: center;
-
-    // Full-bleed hover: the row cuts through the body's rem(10) side
-    // padding, the wider row padding keeps the text on its old axis.
     width: calc(100% + #{rem(20)});
     margin-inline: rem(-10);
     padding: rem(10) rem(20);
@@ -501,8 +434,6 @@ span.slotMarked {
         background-color: var(--color-sage);
     }
 
-    // A candidate the site couldn't read: the label already says so in
-    // words, this just keeps it from reading as an ordinary, pickable row.
     &:disabled {
         cursor: not-allowed;
         opacity: 0.4;
@@ -518,9 +449,8 @@ span.slotMarked {
     opacity: 1;
 }
 
-// A confirmed-no-data option (optionMuted/optionCoverage's 'probed-zero'):
-// still selectable — dimmer than a resting row rather than removed, so a
-// user's own current pick can stay muted without disappearing.
+// A confirmed-no-data option is dimmed and still selectable, so that a user's current pick can stay
+// muted without disappearing.
 .slotOptionMuted {
     opacity: 0.4;
 
@@ -535,17 +465,12 @@ span.slotMarked {
     opacity: 0.55;
 }
 
-// A currently-bound option, pulled out ahead of the ranked list: its label
-// weight marks it at rest, distinct from a row's hover fill, so a hovered
-// ordinary row is never mistaken for a bound one.
 .slotOptionPinned {
     font-weight: 500;
 }
 
-// Long labels (country names) trim to an ellipsis instead of widening the
-// panel past its cap. Overflow clips at the padding edge, so the vertical
-// padding (cancelled by the margins) keeps ascenders and descenders of the
-// tight row line-height out of the clip.
+// Overflow clips at the padding edge, so the vertical padding, cancelled by the margins, keeps
+// ascenders and descenders of the tight row line-height out of the clip.
 .optionLabel {
     min-width: 0;
     overflow: hidden;
@@ -555,20 +480,15 @@ span.slotMarked {
     white-space: nowrap;
 }
 
-// Criteria rows: label left, small arrow hugging the right edge.
 .slotOptionSub {
     justify-content: space-between;
 }
 
-// Icons ride the 20-grid with a natural rem(5) glyph margin — pull it back in
-// so the visual inset matches the row padding.
 .rowArrow {
     display: block;
     margin: rem(-5);
 }
 
-// Check gutter: reserved on every option row so labels align; the mark only
-// shows on the current pick.
 .optionCheck {
     @include flex(row, center, center);
 
@@ -612,8 +532,6 @@ span.slotMarked {
 .slotInput {
     @include font-size(10px, 1);
 
-    // The menu's scroll region (.slotMenuScroll) scrolls, so a long list
-    // would otherwise shrink this field below its height.
     flex-shrink: 0;
     flex-grow: 1;
     min-width: rem(140);
@@ -639,9 +557,8 @@ span.slotMarked {
 .slotNote {
     @include font-size(12px, 1.4);
 
-    // The loading/empty note spans the width the LOADED rows will take
-    // (rem(280) + the body's padding = the panel's rem(300) cap), so the
-    // menu doesn't jump wider once the options arrive.
+    // The width the loaded rows take (`rem(280)` plus the body's padding is the panel's `rem(300)`
+    // floor), so the menu does not jump wider once the options arrive.
     width: rem(280);
     padding: 0;
     font-family: var(--font-outfit);
@@ -649,18 +566,12 @@ span.slotMarked {
     color: var(--color-stone);
 }
 
-// A place picker or window/provider fetch that failed outright (a refused or
-// dropped request), rather than one that simply came back with nothing —
-// the note names what the door said, the button re-runs it.
 .slotFailed {
     @include flex(column, flex-start, stretch);
 
     gap: rem(8);
 }
 
-// A label with a detail line under it (a source's publisher and origin).
-// The pair takes the row's free width, the label keeps its ellipsis, and
-// the detail wraps.
 .optionText {
     display: flex;
     flex: 1;
@@ -676,7 +587,6 @@ span.slotMarked {
     overflow-wrap: anywhere;
 }
 
-// An option's data footprint, trailing the label at the row's right edge.
 .optionMeta {
     margin-left: auto;
     padding-left: rem(10);
@@ -684,7 +594,6 @@ span.slotMarked {
     white-space: nowrap;
 }
 
-// The unit picker's price switch, below a rule.
 .unitGroup {
     @include flex(column, flex-start, stretch);
 
@@ -742,8 +651,7 @@ span.slotMarked {
 .actions {
     @include flex(row, flex-start, center);
 
-    // Same as .panelButtons: the outline rings (Add Criteria, Start New)
-    // step up to gray-2600 (#626251) on the dark ground.
+    // The outline rings step up to gray-2600 on the dark ground.
 
     --color-gray-2700: var(--color-gray-2600);
 
@@ -752,11 +660,8 @@ span.slotMarked {
     animation: rise-in 0.55s $ease-out 0.18s both;
 }
 
-// The choice of a CSV's columns, under the row of downloads that opens it.
 .csvColumns {
     @include font-size(14px, 1.4);
-
-    // The outline ring's step up on the dark ground, as in .actions.
 
     --color-gray-2700: var(--color-gray-2600);
 
@@ -811,16 +716,10 @@ span.slotMarked {
     }
 }
 
-// A plain Button after the outline ones in an actions row ("About this
-// answer", "See every source").
 .quietAction {
     margin-left: rem(12);
 }
 
-// --- Right rail ------------------------------------------------------------
-
-// Download CSV keeps its label left-aligned inside the full-width Button.
-// The caret flips while the options dialog is open.
 .downloadRow {
     @include flex(row, flex-start, stretch);
 
@@ -829,7 +728,6 @@ span.slotMarked {
     gap: 1px;
 
     button svg {
-        // The stock rem(20) chevron overpowers the row — a caret, not an icon.
         width: rem(14);
         height: rem(14);
         transition:
@@ -841,16 +739,14 @@ span.slotMarked {
         rotate: 180deg;
     }
 
-    // The global `*:focus { outline: none }` (styles/main.scss) hides the
-    // ring, and the Button atom draws none. The ring takes the text colour
-    // the row inherits, light on Search's dark page and charcoal elsewhere.
+    // The global `*:focus { outline: none }` (`styles/main.scss`) hides the ring, and the Button
+    // atom draws none. The ring takes the text colour the row inherits, light on Search's dark page
+    // and charcoal elsewhere.
     > :focus-visible {
         outline: 2px solid currentColor;
         outline-offset: 2px;
     }
 
-    // A link Download button while its download runs, drawn as the Button
-    // atom draws `:disabled`.
     > [aria-disabled="true"] {
         pointer-events: none;
         opacity: 0.45;
@@ -865,33 +761,25 @@ span.slotMarked {
     color: var(--color-red);
 }
 
-// The country list inside the default-scope place picker (216 rows), under
-// its filter box. It scrolls with .slotMenuScroll, so the menu has one
-// scroller.
 .placeList {
     display: flex;
     flex-direction: column;
     gap: rem(2);
 
-    // Bled through the scroll region's side padding, as each row is on its
-    // own elsewhere (.slotOption), so it ends at the padding edge whatever
-    // width the scrollbar's gutter leaves. Its labels never size the panel
-    // (contain), so the panel holds the rem(300) floor (.slotMenu) the
-    // loading note reserves and keeps its width while the filter runs.
+    // Bled through the scroll region's side padding, so it ends at the padding edge whatever width
+    // the scrollbar's gutter leaves. `contain` keeps its labels from sizing the panel while the
+    // filter runs.
     contain: inline-size;
     width: calc(100% + #{rem(20)});
     margin-top: rem(6);
     margin-inline: rem(-10);
 
-    // The rows fill the already-bled list instead of overhanging it again.
     .slotOption {
         width: 100%;
         margin-inline: 0;
     }
 }
 
-// The share box under Share / Studio: the download row's sage face, a title,
-// the live/snapshot pill, one line of what the mode means, and the link.
 .share {
     @include flex(column, flex-start, stretch);
 
@@ -911,8 +799,6 @@ span.slotMarked {
     letter-spacing: -0.02em;
 }
 
-// The pill spans the box: the tabs size to their labels, the wrapper
-// stretches them.
 .shareTabs > * {
     width: 100%;
 }
@@ -996,8 +882,6 @@ span.slotMarked {
     background-color: var(--color-mint);
 }
 
-// Download links under the share link: a rule, a small title, the mode's
-// line, then one copy row per dataset, named when there are several.
 .shareDownloads {
     @include flex(column, flex-start, stretch);
 
@@ -1034,10 +918,6 @@ span.slotMarked {
     text-overflow: ellipsis;
 }
 
-// --- Results table ---------------------------------------------------------
-
-// Aligned with the hero boxes' inner edge (rem(30) from the page edge), not
-// the section gutter — the hero went full-bleed and set the page baseline.
 .results {
     margin-inline: calc(var(--search-gutter) * -1);
     padding-top: rem(60);
@@ -1053,8 +933,6 @@ span.slotMarked {
     letter-spacing: -0.02em;
 }
 
-// The head's own box (cover border + tall band) already provides the visual
-// gap below "Results Preview" — no extra margin on top of it.
 .resultsEmpty {
     @include font-size(16px, 1.4);
 
@@ -1072,9 +950,6 @@ span.slotMarked {
     margin-top: 0;
 }
 
-// A version's series, a row each, in the results table's type on the same
-// ground. It is a table, so a header sits over its cells. A long series name
-// wraps, and past that the box scrolls sideways.
 .seriesTable {
     width: fit-content;
     max-width: 100%;
@@ -1128,13 +1003,10 @@ span.slotMarked {
     }
 }
 
-// One FIXED column template shared by every row (set inline from the dynamic
-// column list; widths live in these tokens) — a per-row auto track would
-// resize with its content and make the columns stagger from row to row.
-// Cells align to their FIRST LINE, not the vertical center — a wrapped cell
-// must not push its neighbours' text off the shared baseline. The top padding
-// reproduces the old centered position for the common single-line row
-// ((61 − one 1.3 line) / 2 ≈ 20).
+// One fixed column template shared by every row: a per-row auto track would resize with its content
+// and stagger the columns. Cells align to their first line, so that a wrapped cell does not push
+// its neighbours off the baseline. The top padding centres a single-line row: (61 − one 1.3 line) /
+// 2 ≈ 20.
 .tableRow {
     display: grid;
     column-gap: rem(24);
@@ -1147,9 +1019,8 @@ span.slotMarked {
     }
 }
 
-// The header's sticky wrapper (the row itself sits inside — on phone it's
-// translated sideways in step with the rows' scroll, so the wrapper clips).
-// Only `top` animates, in step with the nav's transition.
+// On a phone the row inside is translated sideways in step with the rows' scroll, so this wrapper
+// clips. Only `top` animates, in step with the nav's transition.
 .tableHeadStick {
     position: sticky;
     top: -2px;
@@ -1163,15 +1034,11 @@ span.slotMarked {
 }
 
 .tableHead {
-    // 11px read as fine print next to the 16px rows; the two-line labels get
-    // a little leading with it.
     @include font-size(13px, 1.2);
 
-    // One element, no overlays: the thick top border (page-bg colored) is the
-    // strip that hides rows scrolling underneath. It's constant, so the flow
-    // never shifts.
-    // box-sizing includes the cover border in min-height — add it back so the
-    // visible label band matches a full row's height.
+    // The thick top border in the page's background colour hides rows scrolling underneath. It is
+    // constant, so the flow never shifts. `min-height` adds it back, since `box-sizing` includes
+    // it.
     min-height: calc(#{$table-head-cover} + 2px + #{rem(61)});
     height: auto;
     align-items: end;
@@ -1202,19 +1069,13 @@ span.slotMarked {
     text-align: right;
 }
 
-// --- Candidate / subset cards ---------------------------------------------
-
-// In the result view these sit OUTSIDE the full-bleed hero — pull them onto
-// the same rem(30) page axis its content uses (idle keeps the section gutter),
-// and anchor them to the bottom of the 100dvh viewport so the whole stage
-// fits on screen by default instead of spilling below the fold.
+// Outside the full-bleed hero, so pulled onto its `rem(30)` page axis, and anchored to the bottom
+// of the viewport so that the whole stage fits on screen.
 .result .cardsBlock {
     margin-block: auto 0;
     margin-inline: calc(var(--search-inset) - var(--search-gutter));
     padding-top: rem(40);
 }
-
-// Suggestion states enter organically: block fades up, cards ride a stagger.
 
 @keyframes rise-in {
     from {
@@ -1245,8 +1106,6 @@ span.slotMarked {
     list-style: none;
 }
 
-// A candidates part's summary plan, read by screen readers only: the cards
-// draw the same readings.
 .readingsSummary {
     position: absolute;
     overflow: hidden;
@@ -1256,8 +1115,6 @@ span.slotMarked {
     clip-path: inset(50%);
 }
 
-// One reading: its heading and byline, its measure's About block, and the
-// button that picks it. Same frame as a card, with nothing to hover.
 .readingCard {
     display: flex;
     flex-direction: column;
@@ -1268,9 +1125,6 @@ span.slotMarked {
     animation-delay: calc(var(--i, 0) * 0.07s);
     border: 1px solid var(--color-gray-2700);
     border-radius: rem(4);
-
-    // Same step-up as .cardUnreadable: the outline ring needs it on this
-    // dark card.
 
     --color-gray-2700: var(--color-gray-2600);
 
@@ -1319,8 +1173,6 @@ span.slotMarked {
     -webkit-line-clamp: 4;
 }
 
-// Coverage, then origin. A long publisher wraps to a second line and
-// clamps there.
 .cardMeta {
     @include font-size(16px, 1.3);
 
@@ -1338,9 +1190,6 @@ span.slotMarked {
     align-self: flex-start;
 }
 
-// --- Answers with no parts ------------------------------------------------
-
-// A declined answer, under the query: why search stops here and where to go.
 .callout {
     display: flex;
     flex-direction: column;
@@ -1371,8 +1220,8 @@ span.slotMarked {
     letter-spacing: -0.02em;
 }
 
-// StudioMove takes the loading view's status line, so it enters as a
-// short rise in that slot, and stays until Studio's sheet covers it.
+// StudioMove takes the loading view's status line, so it enters in that slot, and stays until
+// Studio's sheet covers it.
 .studioMove {
     animation: move-in 0.2s $ease-out both;
 }
@@ -1384,9 +1233,6 @@ span.slotMarked {
     }
 }
 
-// The hold's clock (StudioMove): a 2 px line rem(12) under the title, across
-// the callout, which fills from the left as the hold runs. It turns the
-// callout's text colour while the hold is paused.
 .moveTrack {
     align-self: stretch;
     height: 2px;
@@ -1403,22 +1249,16 @@ span.slotMarked {
     scale: 0 1;
 }
 
-// A paused clock keeps its colour and dims, so the line shows how far the
-// hold had run.
 .studioMove[data-held] .moveFill {
     opacity: 0.5;
 }
 
-// Below the desktop breakpoint the reason line goes, so the title, the line
-// and the button fit the first viewport under the heading.
 @include breakpoint(not-desktop) {
     .studioMove .calloutText {
         display: none;
     }
 }
 
-// The Studio card that takes over StudioMove's slot when the reader stays:
-// the text swaps in place, and only the button fades in.
 .calloutInPlace {
     animation: none;
 }
@@ -1428,8 +1268,6 @@ span.slotMarked {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    // StudioMove fades in without the rise, and its line sits full while
-    // its opacity ramps.
     .studioMove {
         animation-name: token-fade-in;
     }
@@ -1440,7 +1278,6 @@ span.slotMarked {
     }
 }
 
-// The catalogue answer, under the query: the scope line and the actions.
 .startingPoint {
     display: flex;
     flex-direction: column;
@@ -1468,19 +1305,14 @@ span.slotMarked {
     letter-spacing: -0.02em;
 }
 
-// The actions row inside a callout or the starting point, which space
-// their children with their own gap.
 .callout .actions,
 .startingPoint .actions {
     margin-top: 0;
 }
 
-// The examples under the answer's lead, as the landing's Try chips.
 .answerTry {
     margin-top: rem(56);
 }
-
-// --- RWD -------------------------------------------------------------------
 
 @include breakpoint(not-desktop) {
     .section {
@@ -1497,12 +1329,10 @@ span.slotMarked {
         padding-right: var(--search-inset);
     }
 
-    // Stacked columns: no count to share a baseline with.
     .eyebrow {
         margin-top: 0;
     }
 
-    // A touch smaller than desktop's 16px — five columns share less width.
     .tableRow:not(.tableHead) {
         @include font-size(14px, 1.3);
     }
@@ -1512,8 +1342,7 @@ span.slotMarked {
         @include font-size(48px, 1.1);
     }
 
-    // The desktop resting spot (rem(265)) can push the idle bottom past
-    // 100dvh on shorter viewports — both resting spots move up.
+    // The desktop resting spot can push the idle bottom past `100dvh` on shorter viewports.
     .idlePrompt {
         margin-top: calc(#{rem(180)} - #{rem(100)});
     }
@@ -1524,8 +1353,7 @@ span.slotMarked {
 }
 
 @include breakpoint(tablet) {
-    // Build a Dataset box and the stat tiles share the row 50/50 (flex-basis 0
-    // beats the tiles' own width:100%, so nothing crushes).
+    // `flex-basis: 0` beats the tiles' `width: 100%`, so nothing crushes.
     .buildBox {
         flex: 1;
         max-width: none;
@@ -1561,16 +1389,14 @@ span.slotMarked {
         @include font-size(34px, 1.1);
     }
 
-    // Actions wrap instead of overflowing.
     .actions {
         flex-wrap: wrap;
         row-gap: rem(12);
     }
 
-    // Smaller type, tighter gaps, and NOTHING wraps: the columns take their
-    // content's width (measured in PreviewGrid), the rows scroll sideways in
-    // their own box, and the sticky header outside that box follows the
-    // scroll — so it keeps sticking under the nav exactly like on desktop.
+    // Nothing wraps: the columns take their content's width (measured in `PreviewGrid`). The sticky
+    // header is outside the box that scrolls sideways and follows its scroll, so it keeps sticking
+    // under the nav.
     .tableRow {
         column-gap: rem(8);
         min-height: rem(48);
@@ -1621,7 +1447,6 @@ span.slotMarked {
         }
     }
 
-    // The header's labels, measured with the cells but never seen.
     .tableHeadGhost {
         height: 0;
         min-height: 0;
@@ -1632,9 +1457,7 @@ span.slotMarked {
     }
 }
 
-// A heading menu's trigger that a fact's Change scrolls to first
-// (menuReveal.ts): it lands below the fixed site header, the clearance the
-// docs headings keep, with the rest of the viewport free for the menu.
+// A heading menu's trigger that is scrolled into view lands below the fixed site header.
 .menuAnchor {
     scroll-margin-top: rem(100);
 }

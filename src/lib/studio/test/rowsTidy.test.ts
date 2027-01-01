@@ -42,7 +42,6 @@ const RANGES = {
     note: { min: 10, max: 24 },
 };
 type Kind = keyof typeof RANGES;
-// The narrowest width Tidy gives each kind, as `tidyFloor` gives it.
 const floorOf = (kind: Kind) => (kind === 'key' ? KEY_NUMBER_START_W : RANGES[kind].min);
 
 const WIDGET = {
@@ -53,7 +52,6 @@ const WIDGET = {
     note: 'text',
 } as const;
 
-// The heights a card takes at every width, about `h` rows.
 const bandOf = (kind: Kind, h: number): Band => {
     if (kind === 'key') return { min: h, max: Math.max(13, h), ideal: h };
     if (kind === 'note') return { min: h, max: h + 3, ideal: h };
@@ -61,10 +59,9 @@ const bandOf = (kind: Kind, h: number): Band => {
     return { min: Math.max(8, h - 4), max: h + 6, ideal: h };
 };
 
-// A card spec: [id, kind, start, h, w, turn]. The card starts at `start` cells,
-// is estimated to need `h` rows at every width, and stands `w` wide, its start
-// width when left out. It answers question 1 when `turn` is left out. A line
-// chart narrower than its minimum is a sparkline.
+// [id, kind, start, h, w, turn]. The card starts at `start` cells, is estimated to need `h` rows at
+// every width, and stands `w` wide, its start width when left out. It answers question 1 when
+// `turn` is left out. A line chart narrower than its minimum is a sparkline.
 type Spec = [id: string, kind: Kind, start: number, h: number, w?: number, turn?: number];
 
 const contextFor = (specs: Spec[]) => {
@@ -91,7 +88,6 @@ function board(rows: Spec[][][]): { state: RowsState; ctx: (cols: number) => Tid
     return { state: { rows: order, size, drawn: {} }, ctx: contextFor(rows.flat(2)) };
 }
 
-// One row of single-card cells.
 const row = (...specs: Spec[]) => board([specs.map((spec) => [spec])]);
 const drawnRows = (state: RowsState, cols: number) =>
     new Set(Object.values(rectsOf(state, cols).rects).map(({ row: top }) => top)).size;
@@ -108,7 +104,6 @@ function seeded(seed: number) {
     };
 }
 
-// Each kind's start widths and heights. A width of 10 is a sparkline's.
 const KINDS: { kind: Kind; w: [number, number]; h: [number, number] }[] = [
     { kind: 'line', w: [16, 34], h: [10, 20] },
     { kind: 'line', w: [10, 10], h: [5, 6] },
@@ -126,7 +121,6 @@ function randomBoard(seed: number) {
         Array.from({ length: between([1, 4]) }, () =>
             Array.from({ length: random() < 0.2 ? 2 : 1 }, (): Spec => {
                 const { kind, w, h } = KINDS[Math.floor(random() * KINDS.length)];
-                // The reader may have sized the card since it started.
                 return [`c${n++}`, kind, between(w), between(h), between(w)];
             }),
         ),
@@ -134,10 +128,9 @@ function randomBoard(seed: number) {
     return board(rows);
 }
 
-// Tidies at `cols` and checks what holds on every board: reading order is
-// kept, each row fits one line, each card stays between its narrowest width (85%
-// of its start for a chart or table) and the widest its kind reads at, and a
-// second press returns its input.
+// Checks what is true of every board: reading order is kept, each row fits one line, each card
+// stays between its narrowest width (85% of its start for a chart or table) and the widest its kind
+// reads at, and a second press returns its input.
 function tidied(state: RowsState, ctx: TidyContext, label = '') {
     const next = tidyWidths(state, ctx);
     assert.deepEqual(readingOrder(next.rows), readingOrder(state.rows), label);
@@ -244,7 +237,6 @@ describe('tidyWidths', () => {
             expect: [[['ch'], ['n1', 'k']]],
         },
         {
-            // 26 + 1 + 26 is 7 over 46; a 15% squeeze frees 3 per card.
             name: 'a row that wraps at the view width becomes a row for each line',
             rows: [[[['a', 'line', 26, 18]], [['b', 'line', 26, 18]]]],
             cols: 46,
@@ -450,7 +442,6 @@ const chart = (h: number, min: number, max: number, ideal: number): Flexed => ({
     flex: { min, max, ideal },
     shaped: true,
 });
-// A content card: `need` rows of content with `pad` rows below.
 const content = (need: number, max: number, pad = 0): Flexed => ({
     h: need + pad,
     flex: { min: need, max, ideal: need },
@@ -458,7 +449,6 @@ const content = (need: number, max: number, pad = 0): Flexed => ({
     ...(pad ? { pad } : {}),
 });
 
-// A table showing rows that need `need` cells, which Tidy keeps.
 const table = (need: number, min: number, max: number): Flexed => ({
     h: need,
     flex: { min, max, ideal: need, tidyMin: need },
@@ -625,7 +615,6 @@ const land = (state: RowsState, specs: Spec[], ctx: TidyContext, anchor?: string
 const EMPTY: RowsState = { rows: [], size: {}, drawn: {} };
 const isMine = (state: RowsState, row: string[][]) => row.flat().some((id) => state.size[id].mine);
 
-// Each line's right edge and the bottom of each of its cells.
 const linesOf = (state: RowsState, cols: number) => {
     const { rects } = rectsOf(state, cols);
     return state.rows.map((r) => {
@@ -638,7 +627,6 @@ const linesOf = (state: RowsState, cols: number) => {
 };
 
 describe('a question at a time', () => {
-    // One key number, one line chart, then four key numbers.
     const session: Spec[][] = [
         [['s', 'key', 14, 11, 14, 1]],
         [['c', 'line', 22, 19, 22, 2]],
@@ -714,11 +702,9 @@ describe('a question at a time', () => {
     test('a key number is raised five rows at most, and the chart beside it narrows for that', () => {
         const next = besideChart(1, 10, 0.6);
         assert.deepEqual(next.rows, [[['k0'], ['c']]]);
-        // At its share of the line the chart would stand 17 rows tall.
         assert.deepEqual(widths(next), [20, 25]);
         assert.deepEqual([next.size.k0.hold, next.size.c.hold], [15, 15]);
 
-        // One row shorter than its placeholder, it is not left at that height.
         const shorter = besideChart(1, 9, 0.6, { from: next });
         assert.deepEqual(widths(shorter), [21, 24]);
         assert.equal(shorter.size.k0.hold, 14);
@@ -737,7 +723,6 @@ describe('a question at a time', () => {
         ];
         const ctx = contextFor(specs)(46);
         const { state } = row(...specs);
-        // It is estimated at 8 rows, too few for the chart's 14, and measures 10.
         assert.equal(packRows(state, ctx).rows.length, 2);
         const report = { rows: 10, width: 14, settled: true, shaped: false };
         const known = fit(state, 'k', { ...report, flex: bandOf('key', 10) });
@@ -754,7 +739,6 @@ describe('a question at a time', () => {
             ];
             return packRows(row(...specs).state, contextFor(specs)(46));
         };
-        // A chart stands at least four rows under the height it is given.
         const together = pair(20, 1);
         assert.deepEqual(together.rows, [[['k'], ['c']]]);
         assert.equal(linesOf(together, 46)[0].right, 46);
@@ -762,7 +746,6 @@ describe('a question at a time', () => {
         assert.equal(pair(20, 2).rows.length, 2, 'another question');
         assert.equal(pair(21, 1).rows.length, 2, 'eight rows');
 
-        // Where five rows keep them together, five it is.
         assert.deepEqual(besideChart(1, 10, 0.6, { turn: 1 }), besideChart(1, 10, 0.6));
     });
 
@@ -772,9 +755,6 @@ describe('a question at a time', () => {
             ['c', 'bars', 22, 20, 28, 1],
         ];
         const plain = contextFor(specs)(46);
-        // Its title takes one line from 18 cells, and by the estimate two at
-        // 17, where the card measures one. It is a row short there of the
-        // height that takes the chart's 16 rows.
         const ctx: TidyContext = {
             ...plain,
             sizing: (id, w) => {
@@ -804,8 +784,6 @@ describe('a question at a time', () => {
     });
 
     test('a line whose cards came out unlike their placeholders stands when more follow', () => {
-        // Two key numbers fit beside the chart guessed at, and not beside the
-        // one drawn. They also ask for more width than was guessed.
         const guess: Spec[] = [
             ['k1', 'key', 14, 8],
             ['k2', 'key', 14, 8],
@@ -888,8 +866,6 @@ describe('a question at a time', () => {
         ];
         const cols = 61;
         const ctx = contextFor(specs)(cols);
-        // The chart's least height is 14 rows at 22 cells and 15 at 24, where
-        // the table above it ends.
         const least = (w: number) => Math.round(7 + w / 3);
         const sizing: TidyContext['sizing'] = (id, w) => {
             const own = ctx.sizing(id, w);
@@ -951,8 +927,6 @@ describe("the reader's line", () => {
     });
 
     describe('its other cards give way', () => {
-        // A line of these, whose cards are packed, and what its first card is
-        // widened by.
         const widen = (line: Spec[], cols: number, by: number[]) => {
             const context = contextFor(line)(cols);
             const packed = land(EMPTY, line, context);
@@ -983,7 +957,6 @@ describe("the reader's line", () => {
                 [24, 21],
                 [23, 22],
             ]);
-            // Least width 19, which 27 cells leave no room for.
             assert.deepEqual(
                 states.map((state) => drawnRows(state, 46)),
                 [1, 2, 1, 1],
@@ -1092,7 +1065,6 @@ test('gather brings a question together, keeps a size the reader set, and packs 
     assert.deepEqual(next.size.d, state.size.d);
 });
 
-// Random questions, with the reader moving or widening a card now and then.
 describe('over random questions', () => {
     for (const cols of [46, 54, 63]) {
         test(`at ${cols} columns`, () => {
@@ -1113,8 +1085,6 @@ describe('over random questions', () => {
                     let state = EMPTY;
                     for (const [t, cards] of turns.entries()) {
                         const label = `seed ${seed}, question ${t + 1}`;
-                        // A question may be answered in two parts, with another's
-                        // cards landing between them.
                         const late = t > 1 && random() < 0.3 ? 1 : t + 1;
                         const landing = cards.map((spec): Spec => {
                             spec[5] = late;
@@ -1192,7 +1162,6 @@ describe('over random questions', () => {
                             state = settledBoard(settleRows({ ...changed, size }, ctx, state), ctx);
                         }
                     }
-                    // Undo after Tidy puts back every card as it was drawn.
                     const tidy = settledBoard(tidyWidths(state, ctx), ctx);
                     assert.deepEqual(
                         rectsOf(measured(restoreChoices(tidy, state), ctx), cols),

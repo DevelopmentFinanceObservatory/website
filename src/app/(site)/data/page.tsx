@@ -8,9 +8,7 @@ import { studioRoutingEnabled } from '@/lib/search/studioRoutingSetting';
 import { visitorIsGuest } from '@/lib/search/studioRoute';
 import { guestPromptAllowance } from '@/lib/studio/promptAllowance';
 
-// Rendered per request, so `next build` does not depend on the API
-// answering. The catalogue read revalidates every five minutes, so the API
-// sees at most one read per period however many requests arrive.
+// Per request, so `next build` does not depend on the API. The read is cached for five minutes.
 export const dynamic = 'force-dynamic';
 
 type DataPageProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };

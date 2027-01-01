@@ -1,43 +1,25 @@
-/**
- * The landing's "What data is available?" drawer reads two halves, each from
- * its own route, and shows each when it arrives:
- *
- * - The search catalogue gives the counts through `GET /api/data-availability/counts`. They give
- *   the scope line, the aid line and the indicator and dataset tiles.
- * - `GET /api/data-availability/sources` reads the Sources page's publisher list
- *   from the graph catalogue, with one row per publisher name and
- *   its source count. Each row links to that page with `?publisher=`.
- *
- * A route answers 503 when its read fails. The drawer then shows that half
- * as empty, meaning the scope line without counts or no source rows, and
- * keeps the link to the Sources page. The drawer reads a failed half again
- * the next time it opens.
- */
+/** The landing's "What data is available?" drawer reads its counts and its source list from two
+ *  routes, and shows each when it arrives. A half whose read fails shows as empty and is read again
+ *  the next time the drawer opens. */
 
 import { type CatalogueCounts, formatCount, parseCatalogue } from '../search/catalogue.ts';
 import { type PublisherOption, serializePublishers } from '../sources/search.ts';
 
-/** One half of the drawer: not read yet, on its way, read, or failed. A
- *  failed half shows as empty. */
 export type Half<T> = { status: 'unread' | 'reading' | 'failed' } | { status: 'read'; value: T };
 
 export const UNREAD = { status: 'unread' } as const satisfies Half<never>;
 export const READING = { status: 'reading' } as const satisfies Half<never>;
 
-/** Whether opening the drawer reads this half, which holds when it is unread
- *  or its last read failed. A half on its way is left to arrive. */
+/** A half on its way is left to arrive. */
 export const needsRead = (half: Half<unknown>): boolean =>
     half.status === 'unread' || half.status === 'failed';
 
-/** A finished read as a half. Null is a failed read. */
 export const settledHalf = <T>(value: T | null): Half<T> =>
     value === null ? { status: 'failed' } : { status: 'read', value };
 
-/** "12 datasets", for a source's row. */
 export const sourceDatasetCount = (count: number): string =>
     `${formatCount(count)} ${count === 1 ? 'dataset' : 'datasets'}`;
 
-/** The Sources page with the row's publisher picked (`?publisher=`). */
 export const sourceHref = (source: PublisherOption): string =>
     `/data/sources?${new URLSearchParams({ publisher: serializePublishers([source.label])! })}`;
 
@@ -47,16 +29,12 @@ const isSource = (value: unknown): value is PublisherOption => {
     return typeof source?.label === 'string' && typeof source.count === 'number';
 };
 
-/** The sources route's body (`{ sources }`) read off the wire, or null when
- *  it is not one. A malformed row is dropped. */
 export const parseSources = (body: unknown): PublisherOption[] | null => {
     const sources = (body as { sources?: unknown } | null)?.sources;
 
     return Array.isArray(sources) ? sources.filter(isSource) : null;
 };
 
-/** One route's body, parsed, or null when the read fails or the body does
- *  not parse. */
 const fetchHalf = async <T>(
     path: string,
     parse: (body: unknown) => T | null,
@@ -71,9 +49,8 @@ const fetchHalf = async <T>(
     }
 };
 
-/** The catalogue's counts, or null when the read fails. The route serves
- *  the catalogue the server parsed, and the same parseCatalogue checks it
- *  here, so a malformed body reads as no counts. */
+/** The same `parseCatalogue` as on the server checks the body here, so a malformed one reads as no
+ *  counts. */
 export const fetchCounts = (signal?: AbortSignal): Promise<CatalogueCounts | null> =>
     fetchHalf(
         '/api/data-availability/counts',
@@ -81,7 +58,5 @@ export const fetchCounts = (signal?: AbortSignal): Promise<CatalogueCounts | nul
         signal,
     );
 
-/** The Sources page's publisher list, most sources first, or null when the
- *  read fails. */
 export const fetchSources = (signal?: AbortSignal): Promise<PublisherOption[] | null> =>
     fetchHalf('/api/data-availability/sources', parseSources, signal);

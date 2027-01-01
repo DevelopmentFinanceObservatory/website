@@ -22,7 +22,6 @@
     }
 }
 
-// The page itself: one column, aligned with the hero box's inner edge.
 .body {
     max-width: rem(760);
     padding: rem(60) rem(30) rem(120);
@@ -39,7 +38,6 @@
     letter-spacing: -0.01em;
 }
 
-// Matches the docs' own prose scale — a policy reads like a docs page.
 .prose {
     @include font-size(17px, 1.45);
 

@@ -1,8 +1,3 @@
-/**
- * `visitor.ts`: which `dfo_v` tokens read as a visitor, when a GET gets
- * a new cookie and with which attributes, and the start-up rule for a
- * missing CALLER_HMAC_KEY.
- */
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, test } from 'node:test';

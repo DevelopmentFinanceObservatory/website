@@ -34,10 +34,8 @@ const HOME_NOTES: Readonly<Record<'base' | 'un_system', string>> = {
     un_system: 'Terms are the UN System’s unless tagged.',
 };
 
-/** What a reader does to reach the patterns past a list's ceiling. */
 const CSV_HAS_ALL = 'The CSV has every pattern.';
 
-/** A group row is a sentence several lines tall, so the open list stops sooner than a list of terms. */
 const GROUP_CEILING = 24;
 
 /** The punctuation a sentence's text part opens with, which belongs to the term before it. */
@@ -58,11 +56,6 @@ const Sentence = ({ parts, home }: { parts: readonly SentencePart[]; home: Home 
     </p>
 );
 
-/**
- * One pattern of a group: its population type by label and dcid, its
- * StatVar count, the fields that tell it from the group's other patterns
- * (patternLine), and one example.
- */
 const PatternLineView = ({
     group,
     pattern,
@@ -133,7 +126,6 @@ const PatternLineView = ({
     );
 };
 
-/** A group's patterns: the first few, then all of them up to the ceiling. */
 const PatternList = ({ group, home, id }: { group: PatternGroup; home: Home; id: string }) => {
     const model = useModel();
     const [open, setOpen] = useState(false);
@@ -183,10 +175,6 @@ type GroupRowProps = {
     action?: PatternGroupsProps['action'];
 };
 
-/**
- * A split combination: its sentence, its StatVar count and share, and
- * either its one pattern's example or a toggle listing its patterns.
- */
 const GroupRow = ({ group, groups, total, home, action }: GroupRowProps) => {
     const model = useModel();
     const [open, setOpen] = useState(false);
@@ -226,24 +214,13 @@ const GroupRow = ({ group, groups, total, home, action }: GroupRowProps) => {
 };
 
 export type PatternGroupsProps = {
-    /** The dataset whose patterns are listed. */
     datasetId: string;
-    /**
-     * A control for one split combination, rendered on its row after the
-     * StatVar count. It receives every group too, so it can hide itself
-     * for a dataset of one.
-     */
+    /** A control for one split combination, on its row. It receives every group too, so that it can
+     *  hide itself for a dataset of one. */
     action?: (group: PatternGroup, groups: readonly PatternGroup[]) => ReactNode;
-    /** More controls beside Download CSV under the list. */
     children?: ReactNode;
 };
 
-/**
- * A dataset's patterns by split combination (patternGroups): a count line,
- * the first few combinations with the share of StatVars they hold, then
- * all of them up to the ceiling, and a CSV file of every pattern. Terms
- * carry an origin tag only where their origin differs from the dataset's.
- */
 export const PatternGroups = ({ datasetId, action, children }: PatternGroupsProps) => {
     const model = useModel();
     const origins = useListOrigins(model);

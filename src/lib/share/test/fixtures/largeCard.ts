@@ -1,19 +1,15 @@
 /**
- * A slot card read at the size cap of a chart: 24 series of 500 monthly
- * points, 12,000 values, built from the recorded read (`slotRead`) with only
- * its series swapped, so it keeps dfo-apis' shape.
+ * Reaches the size cap of a chart. Built from the recorded read (`slotRead`) with only its series
+ * swapped, so it keeps dfo-apis' shape.
  */
 import { DATASET_FRAME, slotRead } from '../../../studio/test/fixtures/component-read.ts';
 
 export const LARGE_SERIES = 24;
 export const LARGE_POINTS = 500;
 
-// Month `index` from January 1980, as `YYYY-MM`.
 const monthOf = (index: number): string =>
     `${1980 + Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
 
-/** The slot read of `componentId` at `revision`, drawn on `frame`, holding
- *  `LARGE_SERIES` series of `LARGE_POINTS` points each. */
 export const largeSlotRead = (componentId: string, revision = 2, frame = DATASET_FRAME) => {
     const body = slotRead(componentId, revision, DATASET_FRAME, frame);
     const component = body['resolved_payload'].component;

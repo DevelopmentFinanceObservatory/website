@@ -1,18 +1,13 @@
 /**
- * Outfit's advance widths, in thousandths of an em, for the characters a
- * table card sets: printable ASCII, Latin-1, dashes, quotes, the ellipsis and
- * the sort arrows. Read from the @fontsource/outfit WOFF files the app loads,
- * by `motion-kit/fontMetrics.ts`; `test/tableFit.test.ts` reads them again
- * and fails when a font update changes one. Kerning is left out, which makes
- * a measured string a fraction of a px wider than the browser's.
+ * In thousandths of an em, read from the @fontsource/outfit WOFF files by
+ * `motion-kit/fontMetrics.ts`. `test/tableFit.test.ts` fails when a font update changes one.
+ * Kerning is left out, so a measured string is a fraction of a px wider than the browser's.
  */
 
-/** The characters `OUTFIT_ADVANCES` covers, one advance per character in
- *  this order. */
+/** One advance per character, in this order. */
 export const OUTFIT_CHARS =
     ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~ ¡¢£¤¥¦§¨©ª«¬®¯°±²³´µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ–—‘’“”…↑↓';
 
-/** Each weight's advance for every character in `OUTFIT_CHARS`. */
 export const OUTFIT_ADVANCES: Record<300 | 400 | 500 | 700, readonly number[]> = {
     300: [
         215, 261, 374, 638, 592, 662, 648, 232, 306, 306, 488, 537, 274, 460, 289, 380, 657, 338,

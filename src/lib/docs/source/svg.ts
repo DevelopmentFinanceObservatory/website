@@ -1,29 +1,20 @@
 import sax from 'sax';
 
 /**
- * The SVG files a `figure` fence names (remark.ts), parsed, checked and
- * written out again for inlining in a page. An inlined SVG runs in the page's
- * own origin, so the file is parsed as XML and only an allowlisted tree is
- * written back: SVG drawing elements, their presentation attributes, `#id`
- * references within the file, and style text that loads and runs nothing.
- * Anything outside the allowlist refuses the file with an error naming it.
- *
- * A page holds both drawings of a figure, and may hold several figures, so
- * every id in a file and every reference to one takes a prefix unique to
- * that drawing on the page, and so does every @keyframes name. A `<style>`
- * element's rules reach the page's whole document, so every selector is
- * scoped to the drawing's root `<svg>` by that root's id.
+ * An inlined SVG runs in the page's origin, so a figure's file is parsed as XML and only an
+ * allowlisted tree is written back. Anything else refuses the file with an error naming it. A page
+ * can have several drawings and a `<style>` element reaches the whole document, so every id,
+ * reference and @keyframes name takes a prefix unique to the drawing, and every selector is scoped
+ * to its root `<svg>`.
  */
 
-/** The largest SVG file a page inlines. */
 export const FIGURE_SVG_MAX_BYTES = 1024 * 1024;
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const XLINK_NAMESPACE = 'http://www.w3.org/1999/xlink';
 
-// Drawing, text, paint server, clipping and filter elements. Script,
-// foreignObject, image, a, animation elements and feImage load or run
-// something, so they are absent.
+// Script, foreignObject, image, a, animation elements and feImage load or run something, so they
+// are absent.
 const ELEMENTS = new Set([
     'svg',
     'g',
@@ -68,7 +59,6 @@ const ELEMENTS = new Set([
     'feOffset',
 ]);
 
-// Attributes whose value is free text, written back as it is.
 const TEXT_ATTRIBUTES = new Set([
     'class',
     'role',
@@ -79,14 +69,11 @@ const TEXT_ATTRIBUTES = new Set([
     'aria-label',
 ]);
 
-// Attributes whose value is a list of ids in the file.
 const ID_LIST_ATTRIBUTES = new Set(['aria-labelledby', 'aria-describedby']);
 
-// Attributes whose value is one `#id` in the file.
 const HREF_ATTRIBUTES = new Set(['href', 'xlink:href']);
 
-// Geometry and presentation attributes, whose values are checked as CSS
-// values: `url(#id)` is the only reference they may hold.
+// Checked as CSS values: `url(#id)` is the only reference they may have.
 const VALUE_ATTRIBUTES = new Set([
     'style',
     'transform',
@@ -213,8 +200,7 @@ const DATA_ATTRIBUTE = /^data-[a-z0-9-]+$/;
 
 const ID = /^[A-Za-z_][\w-]*$/;
 
-// CSS functions a value or a rule may call. `url()` is allowed with a
-// `#id` alone; every other function that loads something is absent.
+// `url()` is allowed with a `#id` alone. Every other function that loads something is absent.
 const CSS_FUNCTIONS = new Set([
     'url',
     'var',
@@ -266,7 +252,6 @@ const CSS_FUNCTIONS = new Set([
     'sepia',
 ]);
 
-// At-rules a `<style>` element may hold.
 const AT_RULES = new Map<string, 'rules' | 'keyframes'>([
     ['media', 'rules'],
     ['supports', 'rules'],
@@ -298,23 +283,16 @@ const refuse = (what: string): never => {
 type Context = {
     prefix: string;
     references: Set<string>;
-    /** The id the root `<svg>` is written with, which scopes its rules. */
     scope: string;
-    /** The names the file's @keyframes rules define. */
     keyframes: Set<string>;
 };
 
-// Elements whose content is text alone.
 const TEXT_ONLY = new Set(['title', 'desc', 'style']);
 
-// A quoted CSS string. checkStylesheet has refused escapes and line breaks
-// in strings by the time this applies, so a string ends at its next quote.
 const CSS_STRING = /("[^"]*"|'[^']*')/;
 
-/** `selectors`, the comma list before a style rule's block, with each `#id`
- *  outside a string given the drawing's prefix and each selector scoped to
- *  the drawing: one that opens with the `svg` type binds that compound to
- *  the root, and any other matches inside the root. */
+/** A selector that opens with the `svg` type binds that compound to the root, and any other
+ *  matches inside the root. */
 const scopeSelectors = (selectors: string, context: Context): string => {
     const list = [''];
     let depth = 0;
@@ -356,9 +334,8 @@ const scopeSelectors = (selectors: string, context: Context): string => {
         .join(',');
 };
 
-/** `declarations`, the text of one rule's block, with each name in an
- *  `animation` or `animation-name` value that the file's @keyframes define
- *  given the drawing's prefix. */
+/** Prefixes the names in `animation` and `animation-name` values that the file's @keyframes
+ *  define. */
 const prefixAnimationNames = (declarations: string, context: Context): string =>
     declarations
         .split(CSS_STRING)
@@ -377,9 +354,8 @@ const prefixAnimationNames = (declarations: string, context: Context): string =>
         )
         .join('');
 
-/** CSS text with its comments removed and each `url(#id)` given the
- *  drawing's prefix. Refuses any function outside CSS_FUNCTIONS, a `url()`
- *  that is not a `#id`, and the patterns in REFUSED_CSS. */
+/** Refuses a function outside CSS_FUNCTIONS, a `url()` that is not a `#id`, and the patterns in
+ *  REFUSED_CSS. */
 const checkCss = (css: string, context: Context): string => {
     if (/\/\*(?![\s\S]*?\*\/)/.test(css)) {
         refuse('an unclosed CSS comment');
@@ -405,7 +381,6 @@ const checkCss = (css: string, context: Context): string => {
         }
     }
 
-    // Every url() is a #id by now, so each one is rewritten.
     return text.replace(
         new RegExp(URL_REFERENCE.source.slice(1), 'gi'),
         (_all: string, _quote: string, id: string) => {
@@ -416,10 +391,8 @@ const checkCss = (css: string, context: Context): string => {
     );
 };
 
-/** A `<style>` element's text: checkCss, then every selector scoped to the
- *  drawing (scopeSelectors) and every @keyframes name given its prefix.
- *  Only style rules and @media, @supports and @keyframes blocks are
- *  allowed, and a string may not run across a line. */
+/** Only style rules and @media, @supports and @keyframes blocks are allowed, and a string may
+ *  not run across a line. */
 const checkStylesheet = (css: string, context: Context): string => {
     const text = checkCss(css, context);
     const stack: ('rules' | 'keyframes' | 'declarations')[] = [];
@@ -529,10 +502,6 @@ const checkStylesheet = (css: string, context: Context): string => {
 
 type SvgElement = { name: string; attributes: Record<string, string> };
 
-/** The attributes of `element` as written back, checked and prefixed.
- *  The root's own name attributes and `aria-hidden` give way to
- *  `className`, `role="img"` and `alt`, and a root without an id takes
- *  `context.scope`. */
 const writeAttributes = (
     element: SvgElement,
     root: { className: string; alt: string } | null,
@@ -623,16 +592,8 @@ const writeAttributes = (
 };
 
 /**
- * `svg`, the text of the figure file `name`, as markup ready to sit in a
- * page: the root `<svg>` given `className`, `role="img"` and `alt` as its
- * `aria-label`, every id, reference and @keyframes name prefixed with
- * `idPrefix`, every style rule scoped to the root, and only allowlisted
- * elements, attributes and style text written back. A root without an id
- * of its own takes `${idPrefix}-root`, which no prefixed file id can equal.
- * A leading byte order mark, the XML prolog, the doctype and comments are
- * dropped. Throws an error naming `name` when the file is not well-formed
- * XML, has a root other than one `<svg>`, or holds anything outside the
- * allowlist.
+ * `svg` as markup ready to sit in a page. A root without an id takes `${idPrefix}-root`, which no
+ * prefixed file id can equal. Throws an error naming `name` when the file is refused.
  */
 export const sanitiseSvg = ({
     name,
@@ -647,7 +608,6 @@ export const sanitiseSvg = ({
     className: string;
     alt: string;
 }): string => {
-    // Only XML's own entities; @types/sax predates the option.
     const options: sax.SAXOptions & { strictEntities: boolean } = { strictEntities: true };
     const parser = sax.parser(true, options);
     const context: Context = {

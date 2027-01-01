@@ -1,7 +1,3 @@
-/**
- * The account key routes' CSRF check: a mutating request is refused unless
- * its `Origin` names the host it was sent to.
- */
 import '../../test/serverModules.ts';
 
 import assert from 'node:assert/strict';

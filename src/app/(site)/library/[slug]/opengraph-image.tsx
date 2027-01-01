@@ -16,21 +16,18 @@ import { REVALIDATE_SECONDS } from '@/lib/share/readBudgets';
 import { shorten } from '@/lib/shorten';
 import { CARD_SIZE, CARD_TYPE, SITE_NAME } from '@/lib/site';
 
-// Either card shows the DFO mark, and the page's own title names the artifact.
+// Either card shows the DFO mark, and the page's title names the artifact.
 export const alt = SITE_NAME;
 export const size = CARD_SIZE;
 export const contentType = CARD_TYPE;
 
-// Read per request, so a withdrawn artifact's card goes with it and
-// `next build` needs no database.
+// Read per request, so a withdrawn artifact's card goes with it and `next build` needs no database.
 export const dynamic = 'force-dynamic';
 
-// ImageResponse defaults to a one-year immutable cache, but the card changes
-// when an artifact is edited or withdrawn and the og:image URL does not.
+// ImageResponse defaults to a one-year immutable cache, but the card can change at one URL.
 const CACHE_CONTROL = `public, max-age=${REVALIDATE_SECONDS}, must-revalidate`;
 
-// The artifact at `slug`, or null when the lookup fails, so the preview is
-// the site's card.
+// Null when the lookup fails, so the preview is the site's card.
 const lookUp = async (slug: string) => {
     try {
         return await artifactBySlug(slug);
@@ -42,13 +39,10 @@ const lookUp = async (slug: string) => {
 };
 
 /**
- * A published artifact's link-preview card: its type, title and sources over
- * the DFO mark, on the site's ground, centred inside the 630px square Slack
- * crops a thumbnail to. A withdrawn or unknown slug, withdrawn data, a failed lookup, and
- * every slug while LIBRARY_ENABLED is off get the site's card, so the image
- * says nothing the page would not. A check with no answer keeps the artifact's card. The check reads the switch alone: the
- * image is fetched by link unfurlers, never by the admin who may preview the
- * Library, and a shared cache must not keep an admin's copy.
+ * A withdrawn or unknown slug, withdrawn data, a failed lookup, and every slug while
+ * LIBRARY_ENABLED is off get the site's card, so the image says nothing the page would not. A check
+ * with no answer keeps the artifact's card. It never reads the admin's session, since a shared
+ * cache must not keep an admin's copy.
  */
 const LibraryOpenGraphImage = async ({ params }: { params: Promise<{ slug: string }> }) => {
     const found = libraryEnabled() ? await lookUp((await params).slug) : null;

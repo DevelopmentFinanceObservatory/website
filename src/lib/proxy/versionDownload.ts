@@ -19,10 +19,7 @@ const withHeaders = (response: Response, headers: Record<string, string>): Respo
     return response;
 };
 
-/**
- * A 302 to a version's bundle, or to its CSV when it has none (serveVersionDownload), and a
- * problem otherwise, each with `headers`. `archived` reads the file of a version v2 does not know.
- */
+/** `archived` reads the file of a version v2 does not know. */
 export const versionDownloadResponse = async (
     req: NextRequest,
     { specId, contentVersion }: HistoricalVersion,

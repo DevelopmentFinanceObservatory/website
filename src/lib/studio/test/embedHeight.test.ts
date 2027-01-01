@@ -15,13 +15,9 @@ import {
 
 test("an embed's natural height adds what sits outside its scroll container", () => {
     const cases = [
-        // A canvas whose board ends at 900px, with a 28px live strip under the scroller.
         { contentBottom: 900, boxHeight: 592, viewportHeight: 620, natural: 928 },
-        // Fractional layout rounds up, so the frame at that height fits the content.
         { contentBottom: 700.4, boxHeight: 620, viewportHeight: 620, natural: 701 },
-        // A card that fills a container of fractional height asks for the frame it has.
         { contentBottom: 472.297, boxHeight: 472.297, viewportHeight: 500, natural: 500 },
-        // A chart that fills a container shorter than its chrome and flattest plot asks for both.
         {
             contentBottom: 272.3,
             boxHeight: 272.3,
@@ -29,7 +25,6 @@ test("an embed's natural height adds what sits outside its scroll container", ()
             contentMin: 410.5,
             natural: 439,
         },
-        // A chart whose container already holds its least height asks for the frame it has.
         {
             contentBottom: 600,
             boxHeight: 600,
@@ -51,7 +46,6 @@ test('a one-card embed measures the view it draws', () => {
         { kind: 'chart', view: 'chart-table', content: 'table' },
         { kind: 'table', view: 'chart-bar', content: 'chart' },
         { kind: 'table', view: 'chart-table', content: 'table' },
-        // A table whose data cannot chart draws itself.
         { kind: 'table', view: null, content: 'table' },
         { kind: 'key_number', view: null, content: 'key_number' },
         { kind: 'text', view: null, content: 'other' },
@@ -107,7 +101,6 @@ test('a frame that follows the posted height settles at a height its start does 
             }
         }
 
-        // Filling content never asks; content of its own height asks for one height.
         assert.deepEqual(
             [...settled],
             kind === 'fills' ? [] : kind === 'tall' ? [929] : [345],
@@ -118,21 +111,15 @@ test('a frame that follows the posted height settles at a height its start does 
 
 test('an embed posts when its content overflows or is below the height it last posted', () => {
     const cases = [
-        // Fits and has posted nothing: the host's own height holds.
         { natural: 440, viewportHeight: 440, sent: null, posts: null },
         { natural: 300, viewportHeight: 440, sent: null, posts: null },
-        // Overflows.
         { natural: 900, viewportHeight: 620, sent: null, posts: 900 },
         { natural: 1000, viewportHeight: 900, sent: 900, posts: 1000 },
-        // Fits the frame it asked for.
         { natural: 900, viewportHeight: 900, sent: 900, posts: null },
-        // Shrank: posts the smaller height, below the host's floor too.
         { natural: 700, viewportHeight: 900, sent: 900, posts: 700 },
         { natural: 400, viewportHeight: 620, sent: 700, posts: 400 },
-        // Within the slack of the height last posted.
         { natural: 898, viewportHeight: 900, sent: 900, posts: null },
         { natural: 897, viewportHeight: 900, sent: 900, posts: 897 },
-        // Grew again but fits the floor the host keeps.
         { natural: 500, viewportHeight: 620, sent: 400, posts: null },
     ];
 

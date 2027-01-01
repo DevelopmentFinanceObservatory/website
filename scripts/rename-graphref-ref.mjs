@@ -1,7 +1,6 @@
-// Renames `dcid` to `ref` on Search graph references in TS/JSON test files,
-// only where the object's key path ends in one of the Search wire paths that
-// carry a GraphRef, ProvenanceRef, AmbiguousEntityCandidate or EntityGroup.
-// Usage: node rename-graphref.mjs <worktree> [--write] <file>...
+// Renames `dcid` to `ref` on Search graph references in TS/JSON test files, only where the object's
+// key path ends in a Search wire path that has one.
+// Usage: node scripts/rename-graphref-ref.mjs <worktree> [--write] <file>...
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,8 +31,7 @@ const SKIP = new Set([
     ts.SyntaxKind.SatisfiesExpression, ts.SyntaxKind.TypeAssertionExpression,
 ]);
 
-// The key path down to `node` (an object literal), outermost first; '[]' for
-// an array element. Stops at anything that is not an object or array literal.
+// Outermost first, '[]' for an array element. Stops at a node that is no object or array literal.
 const pathOf = (node) => {
     const out = [];
     let at = node;
