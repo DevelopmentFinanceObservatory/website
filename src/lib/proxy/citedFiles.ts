@@ -13,7 +13,7 @@ import {
     type FileResult,
 } from '@/lib/search/storedFile';
 import { VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
-import { cachedShareCards, cachedSlotCheck } from '@/lib/share/cachedReads';
+import { cachedSlotCheck, freshShareCards } from '@/lib/share/cachedReads';
 import { savedCardFile } from '@/lib/studio/savedCardProxy';
 import { bundleOf, slotDataResponse } from '@/lib/studio/slotCards';
 
@@ -62,8 +62,9 @@ const versionFile = (
 
     if (!bundle) return `/v2/datasets/${specId}/versions/${contentVersion}/data?format=${format}`;
 
-    // This address falls back to the CSV of a version that has no bundle.
-    return format === 'csv' ? `/api/version-download/${specId}/${contentVersion}` : null;
+    return format === 'csv'
+        ? `/v2/datasets/${specId}/versions/${contentVersion}/data?format=bundle`
+        : null;
 };
 
 const datasetFile = async (
@@ -101,12 +102,22 @@ const datasetFile = async (
         specId: value('ops') || value('dataset'),
         contentVersion: value('ocv') || value('version'),
     });
-    const read = (): Promise<FileResult> => {
+    const read = async (): Promise<FileResult> => {
         if (path === CITED_FILE_PATHS.export) return readStoredExport(value('id'), req.signal);
 
-        return rendering
-            ? readStoredRendering(version(), rendering, req.signal)
-            : readExactHistoricalFile({ ...version(), digest: value('digest') }, req.signal);
+        if (!rendering) {
+            return readExactHistoricalFile({ ...version(), digest: value('digest') }, req.signal);
+        }
+
+        const stored = await readStoredRendering(version(), rendering, req.signal);
+
+        // A version kept for its citations can have its CSV alone.
+        return 'status' in stored &&
+            stored.status === 404 &&
+            rendering.format === 'csv' &&
+            rendering.bundle
+            ? readStoredRendering(version(), { ...rendering, bundle: false }, req.signal)
+            : stored;
     };
     const file = await read();
     const redirect = (location: string) =>
@@ -143,7 +154,7 @@ const slotFile = async (req: NextRequest, id: string, slot: string): Promise<Res
 
     // Version 1 took a frame without its card, which is then the card the slot shows.
     if (query.has('spec_id') && query.has('content_version') && !query.has('component_id')) {
-        const share = await cachedShareCards(shares, id).catch(() => null);
+        const share = await freshShareCards(shares, id).catch(() => null);
 
         if (!share) return unreachableProblem('The share could not be read.', {});
 
@@ -152,6 +163,12 @@ const slotFile = async (req: NextRequest, id: string, slot: string): Promise<Res
         if (shown) {
             query.set('component_id', shown.component_id);
             query.set('revision', String(shown.revision));
+        } else if (share.refused) {
+            // Without the frame, the read answers why the share shows nothing.
+            query.delete('spec_id');
+            query.delete('content_version');
+        } else {
+            return new Response(null, { status: 404 });
         }
     }
 

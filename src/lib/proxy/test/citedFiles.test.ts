@@ -107,13 +107,26 @@ test('a cited file address redirects to the stored file', async (t) => {
     }
 });
 
+test('a version stored without a bundle gives its CSV where the address asks for a bundle', async (t) => {
+    const calls: string[] = serve(t, () =>
+        calls.at(-1)?.endsWith('bundle=true') ? problemReply(404, 'version_unknown') : file(),
+    );
+    const answer = await get(`/api/datasets/${spec}/${cv}/file`);
+
+    assert.equal(answer.headers.get('location'), signed);
+    assert.deepEqual(calls, [
+        `${stored}/download?format=csv&bundle=true`,
+        `${stored}/download?format=csv&bundle=false`,
+    ]);
+});
+
 test('a file that is not stored is written by v2 for a dataset version, and is gone for a result', async (t) => {
     serve(t, () => problemReply(404, 'version_unknown'));
 
     const v2 = `/v2/datasets/${spec}/versions/${cv}/data`;
 
     for (const [query, written] of [
-        ['', `/api/version-download/${spec}/${cv}`],
+        ['', `${v2}?format=bundle`],
         ['?format=xlsx&bundle=False', `${v2}?format=xlsx`],
     ]) {
         const answer = await get(`/api/datasets/${spec}/${cv}/file${query}`);
@@ -239,4 +252,21 @@ test("a share slot's data address gives the rows of a card that its page shows, 
     assert.equal(closed.status, 410);
     assert.equal((await closed.json()).code, 'route_removed');
     assert.ok(calls.every((path) => !path.includes('/data')));
+});
+
+test('a slot address that names a frame alone answers as its share does where it shows no card', async (t) => {
+    const query = `?spec_id=${spec}&content_version=${cv}`;
+    let code = 'version_withdrawn';
+
+    serve(t, () => problemReply(code === 'not_found' ? 404 : 410, code));
+
+    for (code of ['version_withdrawn', 'not_found']) {
+        const answer = await get(`/api/presentation/shares/Ab3dEf7i/slots/1/data${query}`);
+
+        assert.equal(answer.status, 410);
+        assert.equal(
+            (await answer.json()).code,
+            code === 'not_found' ? 'route_removed' : 'version_withdrawn',
+        );
+    }
 });
