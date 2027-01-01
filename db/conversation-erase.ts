@@ -1,8 +1,6 @@
 import {
     and,
-    asc,
     count,
-    gt,
     inArray,
     isNotNull,
     isNull,
@@ -145,8 +143,9 @@ export type EraseCounts = {
 /**
  * Without `apply` it writes nothing, and counts the unsaved conversations as due too. A
  * conversation is marked erased only when the harness has nothing under it and it had no owner at
- * an earlier run, so a turn on its way to the harness as the owner went is caught. A failed batch
- * is sent again one by one.
+ * an earlier run, so a turn on its way to the harness as the owner went is caught. The conversations
+ * of a failed batch are sent again one by one after every batch has gone, and each run takes the
+ * queue in another order, so one that keeps failing does not hold up the same others every day.
  */
 export const eraseConversations = async (
     db: Db,
@@ -154,6 +153,7 @@ export const eraseConversations = async (
     { apply, signal }: { apply: boolean; signal?: AbortSignal },
 ): Promise<{ counts: EraseCounts; failure: unknown }> => {
     const counts: EraseCounts = { due: 0, unsaved: 0, erased: 0, absent: 0, busy: 0, failed: 0 };
+    const retries: string[] = [];
     let failure: unknown;
 
     const send = async (ids: string[]): Promise<void> => {
@@ -165,9 +165,7 @@ export const eraseConversations = async (
             signal?.throwIfAborted();
 
             if (ids.length > 1) {
-                for (const id of ids) {
-                    await send([id]);
-                }
+                retries.push(...ids);
 
                 return;
             }
@@ -207,29 +205,28 @@ export const eraseConversations = async (
 
     counts.unsaved = waiting?.count ?? 0;
 
-    let after = '';
-
-    for (;;) {
-        const due = await db
+    const due = (
+        await db
             .select({ id: studioSessionOwner.agentSessionId })
             .from(studioSessionOwner)
             .where(
                 and(
                     isNull(studioSessionOwner.erasedAt),
-                    gt(studioSessionOwner.agentSessionId, after),
                     or(isNull(studioSessionOwner.userId), apply ? undefined : unsaved(db)),
                 ),
             )
-            .orderBy(asc(studioSessionOwner.agentSessionId))
-            .limit(BATCH);
-        const last = due.at(-1);
+            .orderBy(sql`random()`)
+    ).map(({ id }) => id);
 
-        if (!last) {
-            return { counts, failure };
-        }
+    counts.due = due.length;
 
-        after = last.id;
-        counts.due += due.length;
-        await send(due.map(({ id }) => id));
+    for (let start = 0; start < due.length; start += BATCH) {
+        await send(due.slice(start, start + BATCH));
     }
+
+    for (const id of retries) {
+        await send([id]);
+    }
+
+    return { counts, failure };
 };
