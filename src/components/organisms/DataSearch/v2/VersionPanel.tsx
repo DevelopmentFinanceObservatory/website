@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useEffectEvent, useState } from 'react';
+import { use, useEffect, useEffectEvent, useState } from 'react';
 
 import styles from '../DataSearch.module.scss';
 
-import { PreviewGrid } from './PartView';
+import { PreviewGrid, SearchGuestContext } from './PartView';
 
 import Button from '@/components/atoms/Button/Button';
 import { useLeaveSignal } from '@/hooks/useLeaveSignal';
@@ -39,6 +39,7 @@ export const PartVersionActions = ({ dataset }: { dataset: string }) => {
     const [state, setState] = useState<
         { phase: 'idle' } | { phase: 'loading' } | { phase: 'failed'; text: string }
     >({ phase: 'idle' });
+    const guest = use(SearchGuestContext);
     const [copied, setCopied] = useState(false);
     const leaveSignal = useLeaveSignal();
 
@@ -53,7 +54,7 @@ export const PartVersionActions = ({ dataset }: { dataset: string }) => {
         } catch (error) {
             if (signal.aborted) return;
 
-            setState({ phase: 'failed', text: versionFailureText(error) });
+            setState({ phase: 'failed', text: versionFailureText(error, guest) });
         }
     };
 
@@ -208,6 +209,7 @@ export const OpenedLinkView = ({
 }: {
     link: { kind: 'share'; id: string } | { kind: 'datasets'; targets: VersionTarget[] };
 }) => {
+    const guest = use(SearchGuestContext);
     const [opened, setOpened] = useState<Opened>({ phase: 'loading' });
     const key = link.kind === 'share' ? `share:${link.id}` : JSON.stringify(link.targets);
 
@@ -226,7 +228,7 @@ export const OpenedLinkView = ({
                 : link.kind === 'datasets'
                   ? link.targets
                   : [];
-            const versions = await openVersions(targets, { signal });
+            const versions = await openVersions(targets, { signal, guest });
 
             return {
                 phase: 'ready',
@@ -235,7 +237,7 @@ export const OpenedLinkView = ({
                 withdrawnParts: share?.withdrawnParts ?? [],
             };
         } catch (error) {
-            return { phase: 'failed', text: versionFailureText(error) };
+            return { phase: 'failed', text: versionFailureText(error, guest) };
         }
     });
 

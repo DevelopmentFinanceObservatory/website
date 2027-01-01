@@ -471,12 +471,13 @@ test('canRetry: a problem is sent again only when its action is retry', () => {
     assert.equal(canRetry({ kind: 'transport', code: 'cut', message: 'cut' }), true);
 });
 
-test('canRetryPreview: every failed preview can be asked for again but one of withdrawn data', () => {
+test('canRetryPreview: every failed preview can be asked for again but one of withdrawn data or a spent allowance', () => {
     for (const [code, action, again] of [
         ['version_expired', 'fix', true],
         ['version_replaced', 'fix', true],
         ['request_invalid', 'stop', true],
         ['version_withdrawn', 'stop', false],
+        ['allowance_exhausted', 'retry', false],
     ] as const) {
         const problem = { type: 'about:blank', code, action, status: 410 };
 

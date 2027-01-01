@@ -1,6 +1,6 @@
 import type { ActionKeys } from '../actionKeys.ts';
 import { asRecord } from '../asRecord.ts';
-import type { SavedConversation } from '../chat/history.ts';
+import type { SavedConversation, ShareMark } from '../chat/history.ts';
 import type { ShareMode, StudioShareKind } from '../chat/shareMode.ts';
 import { CANVAS_EMPTY_CODE, pruneForShare } from '../chat/sharePrune.ts';
 import type { Widget } from '../chat/widgets.ts';
@@ -308,6 +308,53 @@ export const removeShare = async (
         return body?.retryable === false ? 'refused' : 'failed';
     } catch {
         return 'failed';
+    }
+};
+
+/** An earlier link of the conversation: how it was made, and the address and mode it has. */
+export type EarlierLink = ShareMark & { address: string; mode?: ShareMode };
+
+// The most links one read asks for (`GET /api/share`).
+const MAX_LINKS = 100;
+
+/** The links among `marks` that are in force and the caller's to remove, newest first, of the last
+ *  MAX_LINKS made. Null when they cannot be read. */
+export const earlierLinks = async (
+    fetcher: typeof fetch,
+    marks: readonly ShareMark[],
+): Promise<EarlierLink[] | null> => {
+    const recent = marks.toSorted((a, b) => b.at - a.at).slice(0, MAX_LINKS);
+
+    if (!recent.length) return [];
+
+    try {
+        const query = new URLSearchParams(recent.map(({ shareId }) => ['id', shareId]));
+        const response = await fetcher(`/api/share?${query}`);
+
+        if (!response.ok) return null;
+
+        const links = asRecord(await response.json())?.links;
+        const own = new Map(
+            (Array.isArray(links) ? links : []).map(asRecord).map((link) => [link?.id, link]),
+        );
+
+        return recent.flatMap((mark) => {
+            const link = own.get(mark.shareId);
+            // A conversation's share is always a snapshot.
+            const mode = mark.kind ? link?.mode : 'snapshot';
+
+            return link
+                ? [
+                      {
+                          ...mark,
+                          address: shareCodeOf(link.shareCode) ?? mark.shareId,
+                          ...((mode === 'live' || mode === 'snapshot') && { mode }),
+                      },
+                  ]
+                : [];
+        });
+    } catch {
+        return null;
     }
 };
 

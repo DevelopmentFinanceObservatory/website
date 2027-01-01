@@ -24,18 +24,25 @@ export const fetchHistory = async (q?: string): Promise<ConversationMeta[]> => {
     return body.conversations ?? [];
 };
 
-export const fetchConversation = async (id: string): Promise<SavedConversation | null> => {
+/** The account's saved conversation `id`, null when it has none. Throws when the answer does not say. */
+export const fetchConversation = async (
+    id: string,
+    signal?: AbortSignal,
+): Promise<SavedConversation | null> => {
     const res = await fetch(`/api/conversations/${encodeURIComponent(id)}`, {
         cache: 'no-store',
+        signal,
     });
 
-    if (!res.ok) {
+    if (res.status === 404 || res.status === 410) {
         return null;
     }
 
-    const body = (await res.json()) as { conversation?: SavedConversation };
+    if (!res.ok) {
+        throw new Error(`The conversation was answered ${res.status}.`);
+    }
 
-    return body.conversation ?? null;
+    return ((await res.json()) as { conversation: SavedConversation }).conversation;
 };
 
 /** What came of a save: `deleted` when the conversation was deleted, in

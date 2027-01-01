@@ -180,6 +180,7 @@ const StudioModals = ({
                 offerLive={sharesData}
                 createShare={createShare}
                 guest={guest}
+                marks={doc.shareMarks}
                 snapshot={shareSnapshot}
                 publish={
                     admin

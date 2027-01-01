@@ -82,6 +82,21 @@ test('a page writes the session part over the one it opened or wrote, and no new
     }
 });
 
+test('links shared from two pages of a conversation are both kept', () => {
+    const link = (shareId: string) => ({ messageIndex: 1, shareId, at: 1 });
+    const base = { ...opened, shareMarks: [link('First001')] };
+    const shared = (shareId: string) => ({
+        ...base,
+        shareMarks: [...base.shareMarks, link(shareId)],
+    });
+    const theirs = after(base, base, shared('Theirs01')).saved;
+
+    assert.deepEqual(
+        after(theirs, base, shared('Ours0001')).saved.shareMarks?.map(({ shareId }) => shareId),
+        ['First001', 'Theirs01', 'Ours0001'],
+    );
+});
+
 test('a map that goes from absent to empty is written, and back', () => {
     const empty = { ...opened, mine: {} };
 

@@ -1,9 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import type { useSavedRead } from './useSavedRead';
 
 import type { SavedConversation } from '@/lib/chat/history';
-import { type ConversationMeta, fetchConversation, fetchHistory } from '@/lib/chat/historyClient';
+import { type ConversationMeta, fetchHistory } from '@/lib/chat/historyClient';
 
 type UseLandingHistoryArgs = {
     // The landing is showing (the list is fetched every time it is).
@@ -13,6 +15,7 @@ type UseLandingHistoryArgs = {
     // A share never opens anything from history.
     disabled: boolean;
     onOpen: (saved: SavedConversation) => void;
+    savedRead: ReturnType<typeof useSavedRead>;
 };
 
 /**
@@ -24,11 +27,10 @@ export const useLandingHistory = ({
     openId,
     disabled,
     onOpen,
+    savedRead: { reading, read },
 }: UseLandingHistoryArgs) => {
     const [history, setHistory] = useState<ConversationMeta[]>([]);
-    // The history row being fetched (click → open), to ignore double-clicks.
-    const [openingId, setOpeningId] = useState<string | null>(null);
-    // Latest opener, so the one-shot arrival effect never goes stale.
+    // Latest opener, so a read opens with the page as it then is.
     const onOpenRef = useRef(onOpen);
 
     useEffect(() => {
@@ -53,42 +55,34 @@ export const useLandingHistory = ({
         };
     }, [onLanding]);
 
-    // /studio/<id>: open it as soon as the landing mounts (once).
-    const openedRef = useRef(false);
+    const open = useCallback(
+        (id: string) =>
+            void read(
+                id,
+                (saved) => onOpenRef.current(saved),
+                () => window.history.replaceState(null, '', '/studio'),
+            ),
+        [read],
+    );
+
+    // /studio/<id>: open it once, as soon as the landing mounts, and not again
+    // when the session goes and comes back.
+    const openedId = useRef<string>(undefined);
 
     useEffect(() => {
-        if (!openId || disabled || openedRef.current) {
-            return;
-        }
+        if (!openId || disabled || openedId.current === openId) return;
 
-        openedRef.current = true;
-        fetchConversation(openId).then((found) => {
-            if (found) {
-                onOpenRef.current(found);
-            } else {
-                // Gone (deleted, or not this account's) — stay on the landing.
-                window.history.replaceState(null, '', '/studio');
-            }
-        });
-    }, [openId, disabled]);
+        openedId.current = openId;
+        open(openId);
+    }, [openId, disabled, open]);
 
-    // History row → the full document from the account → open.
-    const openHistory = async (item: ConversationMeta) => {
-        if (openingId) {
-            return;
-        }
+    // An unmount ends the read (useSavedRead), so a mount after it asks again.
+    useEffect(
+        () => () => {
+            openedId.current = undefined;
+        },
+        [],
+    );
 
-        setOpeningId(item.id);
-
-        const saved = await fetchConversation(item.id);
-
-        if (saved) {
-            setOpeningId(null);
-            onOpenRef.current(saved);
-        } else {
-            setOpeningId(null);
-        }
-    };
-
-    return { history, openingId, openHistory };
+    return { history, reading, open };
 };

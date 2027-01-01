@@ -18,6 +18,7 @@ import { asRecord } from '../asRecord.ts';
 import { pause } from '../pause.ts';
 
 import type { OperationProgress } from './operationPoll.ts';
+import { spentAllowanceText } from './problemText.ts';
 import { refusalRetryable } from './refusalRetryable.ts';
 import { isProblem } from './v2/problem.ts';
 import type { FileDigest, Job, Problem, VersionFacts } from './v2/types.ts';
@@ -164,20 +165,20 @@ const A_MINUTE_S = 60;
  *  and pendingRefusal's do. */
 const ASKS_RETRY = /\b(retry|(try|ask|search) again)\b/i;
 
-/** What a refusal says: its own message as a sentence, then when to try
- *  again, where asking again can succeed and the message does not say. A
- *  longer wait than a minute is named only for the day's allowance, which
- *  starts again at midnight UTC. */
-export const refusalSentence = (error: Error): string => {
+/** What a refusal says: that an allowance is spent (spentAllowanceText), or its
+ *  own message as a sentence, then to try again in a minute, where that can
+ *  succeed and the message does not say so. */
+export const refusalSentence = (error: Error, guest = false): string => {
     const { retryable, code, problem } = error as Partial<VersionPathError>;
+    const spent = spentAllowanceText({ ...problem, code: code ?? undefined }, guest);
+
+    if (spent) return spent;
+
     const said = /[.!?]$/.test(error.message) ? error.message : `${error.message}.`;
 
-    if (!retryable || ASKS_RETRY.test(said)) return said;
-    if ((problem?.retry_after ?? 0) <= A_MINUTE_S && code !== 'allowance_exhausted') {
-        return `${said} Try again in a minute.`;
-    }
-
-    return code === 'allowance_exhausted' ? `${said} Try again tomorrow.` : said;
+    return retryable && !ASKS_RETRY.test(said) && (problem?.retry_after ?? 0) <= A_MINUTE_S
+        ? `${said} Try again in a minute.`
+        : said;
 };
 
 const refusal = (answer: unknown, status: number): VersionPathError => {

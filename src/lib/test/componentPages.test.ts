@@ -7,6 +7,7 @@ import {
     componentOf,
     componentRecordOf,
     mutatePage,
+    ownPages,
     readComponent,
     resolveComponentAlias,
 } from '../components/client.ts';
@@ -550,6 +551,38 @@ test('make-fixed reads one strong validator before sending one fix', async () =>
     assert.equal(requests[1]?.headers.get('if-match'), '"7374726f6e67"');
     assert.equal(requests[1]?.headers.get('content-type'), 'application/json');
     assert.equal(requests[1]?.body, '{"require_snapshot":true}');
+});
+
+test("the owner's pages are read from their listing until each one sought is found", async () => {
+    const urls: string[] = [];
+    const page = { ...PAYLOAD, kind: 'page', live: true, items: [], share_code: 'Ab3dEf7h' };
+    const other = (n: number) => ({ ...page, id: `${ID.slice(0, -1)}${n}` });
+    const pages = [
+        { items: [other(1), { ...other(2), published: false }], next_page_token: 'more' },
+        { items: [other(3)], next_page_token: 'rest' },
+    ];
+    const found = await ownPages(
+        {
+            base: APIS,
+            fetch: async (input, init) => {
+                urls.push(String(input));
+                assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer owner-token');
+
+                return componentJson(pages[urls.length - 1]);
+            },
+        },
+        [other(2).id, other(3).id],
+        'owner-token',
+    );
+
+    assert.deepEqual(
+        found.map(({ id, shareCode, live }) => [id, shareCode, live]),
+        [[other(3).id, 'Ab3dEf7h', true]],
+    );
+    assert.deepEqual(urls, [
+        `${APIS}/v2/components?owner=me&page_size=500`,
+        `${APIS}/v2/components?owner=me&page_size=500&page_token=more`,
+    ]);
 });
 
 test('a component alias accepts only its same-origin canonical 308', async () => {

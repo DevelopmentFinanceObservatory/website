@@ -43,7 +43,7 @@ const unflat = ({
 });
 
 // The marks on a conversation, whose entries stand alone: a map by card id or address, or a list of
-// cards, card ids or turns.
+// cards, share links, card ids or turns.
 const MARKS: ReadonlySet<string> = new Set([
     'views',
     'ratios',
@@ -55,6 +55,7 @@ const MARKS: ReadonlySet<string> = new Set([
     'pads',
     'mine',
     'textCards',
+    'shareMarks',
     'pinnedIds',
     'removedIds',
     'withheldTurns',
@@ -91,7 +92,10 @@ const same = (a: unknown, b: unknown): boolean =>
 const entriesOf = (value: unknown): Map<string, unknown> =>
     new Map(
         Array.isArray(value)
-            ? value.map((item) => [isObject(item) ? String(item.id) : String(item), item])
+            ? value.map((item) => [
+                  isObject(item) ? String(item.id ?? item.shareId) : String(item),
+                  item,
+              ])
             : Object.entries(value ?? {}),
     );
 

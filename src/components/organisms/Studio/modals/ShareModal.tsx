@@ -1,12 +1,14 @@
 'use client';
 
 import classNames from 'classnames';
-import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 
 import { useStudioVariant } from '../hooks/studioContext';
 import { useCopied } from '../hooks/useCopied';
 import { browserLiveDeps } from '../hooks/useLiveCards';
+import EarlierLinks from './EarlierLinks';
 import PublishPanel from './PublishPanel';
+import RemoveQuestion, { type RemoveState } from './RemoveQuestion';
 import styles from './ShareModal.module.scss';
 
 import Button from '@/components/atoms/Button/Button';
@@ -16,7 +18,7 @@ import SegmentedTabs from '@/components/molecules/SegmentedTabs/SegmentedTabs';
 import { useEmbedFallback } from '@/hooks/useEmbedFallback';
 import { useLeaveSignal } from '@/hooks/useLeaveSignal';
 import { actionKeys } from '@/lib/actionKeys';
-import type { SavedConversation } from '@/lib/chat/history';
+import type { SavedConversation, ShareMark } from '@/lib/chat/history';
 import type { ShareMode, StudioShareKind } from '@/lib/chat/shareMode';
 import type { CardRef, Widget } from '@/lib/chat/widgets';
 import { downloadBlob } from '@/lib/download';
@@ -70,7 +72,8 @@ import {
  * asked afresh.
  *
  * A signed-in owner can remove a link once it is made, and confirms it in the
- * dialog (`removeShare`). Opening the dialog again makes a new link.
+ * dialog (`removeShare`). Opening the dialog again makes a new link, and the
+ * ones made before are listed below it (./EarlierLinks).
  *
  * The server records `share.create` when it makes a link. Copying a link or
  * an embed code records `share.copy`, and a Data file saved to the device
@@ -105,6 +108,8 @@ type ShareModalProps = {
     // says what a guest cannot do with one (`guestLinkText`) and offers no
     // switch to a snapshot and no removal.
     guest: boolean;
+    // The links made from the conversation.
+    marks: readonly ShareMark[];
     // The conversation as it is saved, or null when there is none.
     snapshot: () => SavedConversation | null;
     // What an admin can publish to the Library: the cards on the sheet and
@@ -151,7 +156,6 @@ const COPY = {
     toSnapshot:
         'To stop live updates, make this link a snapshot. Everyone who has the link then sees the numbers it shows now, and they stay that way. This cannot be undone.',
     nowSnapshot: 'This link is now a snapshot. It keeps the numbers it showed when you switched.',
-    remove: 'Remove this link? Its page, every embed of it and its downloads stop working for everyone. This cannot be undone.',
     removed: 'This link is removed. To make a new one, close this dialog and open it again.',
     shareLimit: "This network has made today's links. Try again tomorrow.",
     tooLarge: 'This is too large to share as a link.',
@@ -262,6 +266,7 @@ const ShareModal = ({
     offerLive,
     createShare,
     guest,
+    marks,
     snapshot,
     publish,
 }: ShareModalProps) => {
@@ -286,8 +291,7 @@ const ShareModal = ({
     // The link whose removal is being confirmed, and where each removal stands,
     // by the same keys.
     const [confirming, setConfirming] = useState<string | null>(null);
-    const [removing, setRemoving] = useState<Record<string, 'busy' | 'refused' | 'failed'>>({});
-    const questionId = useId();
+    const [removing, setRemoving] = useState<Record<string, RemoveState>>({});
     const questionRef = useRef<HTMLDivElement>(null);
     const keepRef = useRef<HTMLElement>(null);
     const removeRef = useRef<HTMLElement>(null);
@@ -689,51 +693,17 @@ const ShareModal = ({
                             <>
                                 <hr className={styles.rule} />
                                 {confirming === key ? (
-                                    <div
+                                    <RemoveQuestion
                                         key="question"
                                         ref={questionRef}
-                                        className={styles.question}
-                                    >
-                                        <p id={questionId} className={styles.copyText}>
-                                            {COPY.remove}
-                                        </p>
-                                        {(removeState === 'failed' ||
-                                            removeState === 'refused') && (
-                                            <p className={styles.error} role="alert">
-                                                {removeState === 'failed'
-                                                    ? "Couldn't remove the link. Try again."
-                                                    : 'This link could not be removed.'}
-                                            </p>
-                                        )}
-                                        <div className={styles.actions}>
-                                            <Button
-                                                variant="bordered"
-                                                small
-                                                ref={keepRef}
-                                                aria-describedby={questionId}
-                                                onClick={() => {
-                                                    keptRef.current = true;
-                                                    setConfirming(null);
-                                                }}
-                                                disabled={removeState === 'busy'}
-                                            >
-                                                Keep link
-                                            </Button>
-                                            {removeState !== 'refused' && (
-                                                <Button
-                                                    variant="dark"
-                                                    small
-                                                    aria-describedby={questionId}
-                                                    onClick={removeLink}
-                                                    disabled={removeState === 'busy'}
-                                                >
-                                                    {removeState === 'busy'
-                                                        ? 'Removing…'
-                                                        : 'Remove link'}
-                                                </Button>
-                                            )}
-                                        </div>
-                                    </div>
+                                        keepRef={keepRef}
+                                        state={removeState}
+                                        onKeep={() => {
+                                            keptRef.current = true;
+                                            setConfirming(null);
+                                        }}
+                                        onRemove={removeLink}
+                                    />
                                 ) : (
                                     <Fragment key="actions">
                                         {canSwitch && !switchRefused && (
@@ -777,6 +747,11 @@ const ShareModal = ({
                             </>
                         )}
                     </>
+                )}
+                {!guest && (
+                    <div hidden={!kind}>
+                        <EarlierLinks marks={marks} />
+                    </div>
                 )}
             </div>
         </Modal>

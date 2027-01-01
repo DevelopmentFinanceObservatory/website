@@ -48,6 +48,7 @@ import {
 } from '../versionRequest.ts';
 import { isWithdrawn } from '../withdrawn.ts';
 
+import { spentAllowanceText } from '../problemText.ts';
 import { DatasetsRequestError } from './datasets.ts';
 import type { PreviewRows, ShownPart } from './run.ts';
 import type { Coverage, DatasetRef, FileDigest, NextRequest, Problem, Warning } from './types.ts';
@@ -280,6 +281,8 @@ export type OpenVersionOptions = {
     base?: string;
     signal?: AbortSignal;
     fetchImpl?: Fetch;
+    /** Whether the reader is signed out, for the limit a refusal names. */
+    guest?: boolean;
 } & Pick<RequestVersionOptions, 'sleep' | 'now' | 'deadlineMs'>;
 
 const DATASET_HREF = /^\/v2\/datasets\/([^/?#]+)(?:[/?#]|$)/;
@@ -457,7 +460,8 @@ const openTarget = async (
             failure:
                 code === VERSION_WITHDRAWN
                     ? null
-                    : (error instanceof Error && error.message) || UNREAD,
+                    : ((problem && spentAllowanceText(problem, options.guest ?? false)) ??
+                      ((error instanceof Error && error.message) || UNREAD)),
         };
     }
 };
@@ -564,9 +568,9 @@ export const latestFileHref = async (
     (await requestVersionFile(dataset, fileChoice(format), { base: SEARCH_BASE, ...options })).open;
 
 /** What a failed read or download of a version says (refusalSentence). */
-export const versionFailureText = (error: unknown): string =>
+export const versionFailureText = (error: unknown, guest: boolean): string =>
     error instanceof Error && error.message
-        ? refusalSentence(error)
+        ? refusalSentence(error, guest)
         : 'The data could not be read.';
 
 /** One definite part of a v2 answer a share names, with the `cv_` its

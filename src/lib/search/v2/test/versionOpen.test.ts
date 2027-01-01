@@ -409,6 +409,26 @@ test("a part's download requests the latest version and opens the file the facts
     });
 });
 
+test('a spent allowance is said in the words of the site, with what an account changes', () => {
+    const said = (guest: boolean, allowance?: string, retry_after?: number) =>
+        versionFailureText(
+            Object.assign(new Error('the API says'), {
+                code: 'allowance_exhausted',
+                retryable: true,
+                problem: { retry_after, params: { allowance } },
+            }),
+            guest,
+        );
+    const build = said(false, 'build', 40_000);
+
+    assert.match(build, /datasets.*00:00 UTC/);
+    assert.match(said(false, 'model_spend', 90), /searches.*2 minutes/);
+    assert.match(said(false), /00:00 UTC/);
+    assert.equal(said(true, 'build', 40_000).startsWith(`${build} Sign in`), true);
+    // An account has the same limit on charts.
+    assert.equal(said(true, 'component_writes'), said(false, 'component_writes'));
+});
+
 test('a failed download says when to try again, once, and only where that can help', () => {
     const retry = { retryable: true };
     const after = (retry_after: number, code = 'service_unavailable') => ({
@@ -421,12 +441,6 @@ test('a failed download says when to try again, once, and only where that can he
         ['The store failed.', retry, 'The store failed. Try again in a minute.'],
         ['the limit is used', after(60), 'the limit is used. Try again in a minute.'],
         ['the limit is used', after(61), 'the limit is used.'],
-        [
-            "today's builds are used",
-            after(40_000, 'allowance_exhausted'),
-            "today's builds are used. Try again tomorrow.",
-        ],
-        ['All used.', { ...retry, code: 'allowance_exhausted' }, 'All used. Try again tomorrow.'],
         ['The store failed.', { retryable: false }, 'The store failed.'],
         ['writing failed; retry', retry, 'writing failed; retry.'],
         ['Not ready. Try again in 30 seconds.', retry, 'Not ready. Try again in 30 seconds.'],
@@ -434,7 +448,7 @@ test('a failed download says when to try again, once, and only where that can he
     ] as const) {
         const error = Object.assign(new Error(message), fields);
 
-        assert.equal(versionFailureText(error), said);
+        assert.equal(versionFailureText(error, false), said);
     }
 });
 

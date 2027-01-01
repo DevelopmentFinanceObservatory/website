@@ -16,8 +16,9 @@ import {
     type ShareRecord,
     type SharesBackend,
 } from './apisShares';
+import type { ShareMode } from './shareMode';
 import type { ShareKind } from './sharePrune';
-import { ownsShare, shareTokensFenced } from './shareTokens';
+import { heldShares, ownsShare, shareTokensFenced } from './shareTokens';
 
 import { apisFetch, apisFirstPartyFetch } from '@/lib/apisAuth';
 import { deleteAccountComponents } from '@/lib/auth/componentAccounts';
@@ -26,6 +27,7 @@ import {
     ComponentError,
     isCodeOfPage,
     mutatePage,
+    ownPages,
     resolveComponentAlias,
 } from '@/lib/components/client';
 import {
@@ -272,6 +274,33 @@ export const writeOwnShare = async (
     }
 
     return ownerShareWrite({ db, backend, expire }, write);
+};
+
+/** A link its owner can remove. A v1 share states no `mode`. */
+export type OwnLink = { id: string; shareCode?: string; mode?: ShareMode };
+
+/** Which of the shares `ids` are in force and `userId`'s to remove. */
+export const ownLinks = async (
+    incoming: Headers,
+    { ids, userId }: { ids: string[]; userId: string },
+): Promise<OwnLink[]> => {
+    const { pages = [], shares = [] } = Object.groupBy(ids, (id) =>
+        COMPONENT_ID.test(id) ? 'pages' : 'shares',
+    );
+    const token = componentPagesEnabled() ? visitorToken(incoming, userId) : undefined;
+    const [held, own] = await Promise.all([
+        shares.length ? heldShares(db, { userId, shareIds: shares }) : [],
+        token ? ownPages(sharesBackendFor(incoming), pages, token).catch(asSharesError) : [],
+    ]);
+
+    return [
+        ...held.map((id) => ({ id })),
+        ...own.map(({ id, shareCode, live }): OwnLink => ({
+            id,
+            ...(shareCode && { shareCode }),
+            mode: live ? 'live' : 'snapshot',
+        })),
+    ];
 };
 
 /** Withdraw `userId`'s components, then take down every share they keep a

@@ -65,7 +65,9 @@ for (const kind of kinds) {
 }
 
 test('pruneForShare: a conversation share keeps the chat and the canvas', () => {
-    assert.deepEqual(pruneForShare(saved, 'conversation'), {
+    const shareMarks = [{ messageIndex: 1, shareId: 'Other123', at: 1 }];
+
+    assert.deepEqual(pruneForShare({ ...saved, shareMarks }, 'conversation'), {
         ...saved,
         sessionId: null,
         componentRefs: [],
@@ -331,9 +333,11 @@ test('pruneForShare: a canvas share keeps the rows of its cards, less the ones t
 const slots = [{ slot: 1, card: { component_id: 'cmp_a', revision: 1 } }];
 
 test('shareForViewer: a share whose payload lists no canvas passes through', () => {
+    const { shareMarks, ...unmarked } = board;
+
     for (const share of [
         // Its transcript shows every card.
-        { kind: 'conversation', payload: { ...board, removedIds: REMOVED }, slots },
+        { kind: 'conversation', payload: { ...unmarked, removedIds: REMOVED }, slots },
         { kind: 'search', payload: { query: 'child mortality' }, slots: [] },
         // The SDK's, whose author put every slot there.
         { kind: 'canvas', payload: null, slots },
@@ -341,6 +345,11 @@ test('shareForViewer: a share whose payload lists no canvas passes through', () 
         { kind: 'card', payload: null, slots: [...slots, { ...slots[0], slot: 2 }] },
     ]) {
         assert.equal(shareForViewer(share), share, share.kind);
+
+        // An older share can name its owner's other links.
+        const marked = { ...share, payload: { ...share.payload, shareMarks } };
+
+        assert.deepEqual(shareForViewer(marked).payload, share.payload ?? {}, share.kind);
     }
 });
 
