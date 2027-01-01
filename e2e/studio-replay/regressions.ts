@@ -1138,6 +1138,30 @@ export const REGRESSIONS: Regression[] = [
                 },
             },
             {
+                name: 'a canvas that comes back hides the figures withdrawn meanwhile',
+                layout,
+                scenario: () => loadScenario('chart'),
+                run: async (session) => {
+                    const { page } = session;
+                    const card = page.locator(`[data-card-id="${CHART}"]`).first();
+
+                    await playTurn(session, 1);
+                    assert.notEqual(await card.locator('canvas').count(), 0);
+                    await leaveToSignIn(page, start);
+                    await page.route('**/v2/datasets/*/versions/*', (route) =>
+                        route.fulfill({ status: 410, json: { code: 'version_withdrawn' } }),
+                    );
+                    await page.goBack();
+                    await card
+                        .getByText('This version of the data was withdrawn.')
+                        .waitFor({ timeout: SHOW_MS });
+                    assert.equal(await card.locator('canvas').count(), 0);
+                    await visible(page, 'This answer is hidden because data it used was withdrawn.')
+                        .first()
+                        .waitFor({ timeout: SHOW_MS });
+                },
+            },
+            {
                 name: 'a guest is asked while a question or a plan waits, and can answer it on return',
                 layout,
                 scenario: () => loadScenario('plan'),

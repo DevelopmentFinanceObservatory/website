@@ -857,7 +857,7 @@ test('an embed draws one card alone, a page as laid out and any other page as a 
         plain.widgets.map(({ kind }: { kind: string }) => kind),
         ['table', 'text', 'table'],
     );
-    assert.equal(plain.widgets[0].rows[0].includes('42'), true);
+    assert.deepEqual(plain.widgets[0].rows[0].at(-1), { text: '42', value: 42 });
     assert.deepEqual(Object.keys(plain.unavailable), ['card-3']);
     assert.match(plain.unavailable['card-3'], /too large/);
 

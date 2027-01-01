@@ -24,6 +24,7 @@ const rowsCsv = (rows: readonly Record<string, unknown>[]): string => {
     );
 };
 
+/** The data of a published share, or the problem in its place. */
 export const componentShareCsv = async (
     backend: ComponentBackend,
     id: string,

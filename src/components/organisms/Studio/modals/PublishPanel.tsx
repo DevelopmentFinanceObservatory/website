@@ -81,9 +81,9 @@ type PublishPanelProps = {
     // The cards on the sheet, and each one's title as its face shows it.
     widgets: readonly Widget[];
     titleOf: (id: string) => string;
-    // The conversation as it is saved, which the publish sends, or null when
-    // there is none to send.
-    snapshot: () => SavedConversation | null;
+    // The conversation as the publish sends it, or null when there is none to
+    // send.
+    snapshot: () => Promise<SavedConversation | null>;
     // The conversation as the dialog last read it, and a call to read it again.
     saved: SavedConversation | null;
     readSaved: () => void;
@@ -169,18 +169,19 @@ const PublishPanel = ({
             return;
         }
 
-        const conversation = snapshot();
-
-        if (!conversation) {
-            setError(COPY.failed);
-
-            return;
-        }
-
         setBusy(true);
         setError(null);
         setRefusals(null);
         setSlugError(null);
+
+        const conversation = await snapshot();
+
+        if (!conversation) {
+            setBusy(false);
+            setError(COPY.failed);
+
+            return;
+        }
 
         const single = picked !== CANVAS;
         const slot = publishKeySlot(picked, mode, chosen.value);

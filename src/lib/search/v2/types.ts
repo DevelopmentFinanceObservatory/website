@@ -239,16 +239,16 @@ export type DefinitionSet = {
 };
 
 /** A scope option id on a rule axis: `<axis>:<option>`, such as
- *  `provider:inclusive`. */
+ *  `flow_scope:inclusive`. */
 export type ScopeOptionId = string;
 
 /** The scope axes whose options are rules, each listed whole. */
-export type RuleAxis = 'sector' | 'region' | 'measure_basis' | 'provider' | 'donor' | 'recipient';
+export type RuleAxis = 'sector' | 'region' | 'measure_basis' | 'flow_scope' | 'donor' | 'recipient';
 
 /** The base's whole on one axis; `option` names the whole the axis offers,
  *  and its absence the whole the axis declares. */
 export type EditWhole = {
-    axis: 'provider' | 'donor' | 'recipient';
+    axis: 'flow_scope' | 'donor' | 'recipient';
     option?: ScopeOptionId;
 };
 
@@ -312,6 +312,9 @@ export type Coverage = {
     /** The calendar years the part's series hold data in, whatever window the
      *  part reads. `gap_years` is absent where the gaps are not known. */
     years_with_data?: { from: number; to: number; gap_years?: number[] };
+    /** Members with data on each side the question left open, newest year
+     *  first. */
+    recent_years?: { year: number; providers?: number; recipients?: number }[];
 };
 
 /** A run of years the data holds back: `partial` for years the source has
@@ -1121,6 +1124,8 @@ export type ComponentLinks = {
 type ComponentBase = {
     id: ComponentId;
     kind: ComponentKind;
+    /** On a page: the code of its public address, `/s/{share_code}`. */
+    share_code?: string;
     revision: number;
     /** How a line or bar is shown, its kind where absent or unknown. */
     view?: ComponentView | OtherString;

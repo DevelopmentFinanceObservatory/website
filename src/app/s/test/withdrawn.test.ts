@@ -1,3 +1,5 @@
+// Before the CSV route, which loads next/cache.
+import '../../../lib/test/nextCacheStub.ts';
 import '../../../lib/test/serverModules.ts';
 
 import assert from 'node:assert/strict';
@@ -6,6 +8,7 @@ import { registerHooks } from 'node:module';
 import test from 'node:test';
 import {
     apisReplies,
+    codedPageJson,
     COMPONENT_BASE,
     componentJson,
     problemReply,
@@ -29,6 +32,7 @@ registerHooks({
 });
 
 const { config, proxy } = await import('../../../proxy.ts');
+const { GET: shareCsv } = await import('../[id]/data.csv/route.ts');
 const { NextRequest } = await import('next/server.js');
 const { unstable_doesMiddlewareMatch } =
     await import('next/dist/experimental/testing/server/index.js');
@@ -88,6 +92,11 @@ test('a withdrawn alias blocks cached page, embed and slot responses without red
         assert.equal(response.headers.get('cache-control'), 'private, no-store');
         assert.equal(response.headers.get('x-robots-tag'), 'noindex');
         assert.equal(response.headers.has('etag'), false);
+        assert.equal(
+            response.headers.get('access-control-allow-origin'),
+            url.includes('/data.csv') ? '*' : null,
+            url,
+        );
         assert.ok(response.headers.get('content-type')?.includes(representation), url);
         if (method === 'HEAD') assert.equal(await response.text(), '');
         else if (representation === 'html') {
@@ -297,4 +306,49 @@ test('historical share metadata withdrawal blocks pages with only the versions s
         if (method === 'HEAD') assert.equal(await response.text(), '');
     }
     assert.deepEqual(calls, [SHARE_READ, SHARE_READ]);
+});
+
+test("every answer of a share's CSV route is readable from any origin", async (t) => {
+    process.env.V2_COMPONENTS_ENABLED = 'true';
+    t.after(() => {
+        delete process.env.V2_COMPONENTS_ENABLED;
+    });
+
+    const page = () =>
+        codedPageJson({
+            ...COMPONENT_BASE,
+            id: PAGE_ID,
+            kind: 'page',
+            items: [],
+            live: true,
+            share_code: SHARE,
+        });
+    const answers: Record<string, () => Response> = {
+        [ALIAS]: () => new Response(null, { status: 308, headers: { Location: PAGE } }),
+        [PAGE]: page,
+    };
+
+    t.mock.method(
+        globalThis,
+        'fetch',
+        apisReplies(async (input: string | URL) => {
+            const answer = answers[new URL(input).pathname];
+
+            return answer ? answer() : problemReply(404, 'not_found');
+        }),
+    );
+
+    for (const [id, query, status] of [
+        [SHARE, '?slot=1', 307],
+        ['Unknown1', '?slot=1', 404],
+        [PAGE_ID, '?slot=1', 404],
+    ] as const) {
+        const { status: got, headers } = await shareCsv(request(`/s/${id}/data.csv${query}`), {
+            params: Promise.resolve({ id }),
+        });
+
+        assert.equal(got, status, `${id}${query}`);
+        assert.equal(headers.get('access-control-allow-origin'), '*', id);
+        assert.equal(headers.get('access-control-expose-headers'), 'Link, Retry-After', id);
+    }
 });

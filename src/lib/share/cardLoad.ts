@@ -57,7 +57,7 @@ import {
     REVALIDATE_SECONDS,
     UNCONFIRMED_CARD_MAX_AGE_MS,
 } from './readBudgets.ts';
-import { freshnessOf, sameCard, type SlotFreshness } from './servedCard.ts';
+import { sameCard, type SlotFreshness } from './servedCard.ts';
 
 // dfo-apis statuses that say the share or its slot is gone or cannot be
 // drawn. A refusal under one of them is permanent unless dfo-apis marks it
@@ -252,7 +252,7 @@ const readEntry = async (
             state: 'read',
             card,
             frame: read.frame,
-            freshness: freshnessOf(read.body['freshness']),
+            freshness: read.freshness,
             redrawn: !sameFrame(stored, drawnFrame(card)),
             etag: read.etag,
             readAt: Date.now(),
@@ -469,7 +469,7 @@ class Unstored extends Error {
 // The version of what a cached `CardEntry` holds. A change to what an entry
 // stores takes a new version, so an entry written before it is read by no
 // page.
-const CARD_ENTRY_VERSION = 'v6';
+const CARD_ENTRY_VERSION = 'v7';
 
 // Whether an entry read at `readAt` may stand with no verdict from dfo-apis.
 const standsUnconfirmed = ({ readAt }: { readAt: number }): boolean =>
@@ -610,9 +610,14 @@ export const cachedCardLoad = async (
 
 /** What a read of a card gives a reader of its info and values alone
  *  (`cachedCardValues`): the card's info and its values, with rows made on
- *  demand, in place of a drawn card. */
+ *  demand, in place of a drawn card, and its frame's freshness. */
 export type ValuesLoad =
-    | { state: 'valued'; info: CardInfo | undefined; values: CardValues }
+    | {
+          state: 'valued';
+          info: CardInfo | undefined;
+          values: CardValues;
+          freshness: SlotFreshness | null;
+      }
     | { state: 'absent'; reason: 'no_data' }
     | FailedLoad;
 
@@ -635,7 +640,9 @@ export const cachedCardValues = async (
 
     const valued = liveCardValuesOf(held, entry.card);
 
-    return valued ? { state: 'valued', ...valued } : { state: 'absent', reason: 'no_data' };
+    return valued
+        ? { state: 'valued', ...valued, freshness: entry.freshness }
+        : { state: 'absent', reason: 'no_data' };
 };
 
 /**
