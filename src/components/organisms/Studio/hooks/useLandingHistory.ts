@@ -65,10 +65,24 @@ export const useLandingHistory = ({
         [read],
     );
 
-    // /studio/<id>: open it as soon as the landing mounts.
+    // /studio/<id>: open it once, as soon as the landing mounts, and not again
+    // when the session goes and comes back.
+    const openedId = useRef<string>(undefined);
+
     useEffect(() => {
-        if (openId && !disabled) open(openId);
+        if (!openId || disabled || openedId.current === openId) return;
+
+        openedId.current = openId;
+        open(openId);
     }, [openId, disabled, open]);
+
+    // An unmount ends the read (useSavedRead), so a mount after it asks again.
+    useEffect(
+        () => () => {
+            openedId.current = undefined;
+        },
+        [],
+    );
 
     return { history, reading, open };
 };

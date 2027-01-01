@@ -310,6 +310,7 @@ test('a saved conversation opens unless the reader began something since, and on
     });
     const calls: string[] = [];
     let behind = false;
+    let guest = false;
     let answer: (reply: Response | Error) => void = () => {};
 
     t.mock.method(globalThis, 'fetch', (url: unknown, init?: RequestInit) => {
@@ -339,7 +340,7 @@ test('a saved conversation opens unless the reader began something since, and on
         behind = false;
 
         const hook = renderHook(() =>
-            useStudio({ openId, guest: false } as Parameters<typeof UseStudio>[0]),
+            useStudio({ openId, guest } as Parameters<typeof UseStudio>[0]),
         );
 
         await hook.settle();
@@ -378,6 +379,25 @@ test('a saved conversation opens unless the reader began something since, and on
             assert.ok(!calls.includes('POST /api/studio/cancel'));
             hook.unmount();
         }
+    }
+
+    // The session goes and comes back: the address is not read again.
+    {
+        const { hook, asked } = await open('old');
+        const reads = () => calls.filter((call) => call === 'GET /api/conversations/old').length;
+
+        hook.result().mode.begin('A new question');
+        await hook.settle();
+        assert.equal(reads(), 1);
+
+        for (guest of [true, false]) {
+            hook.rerender();
+            await hook.settle();
+        }
+
+        assert.equal(reads(), 1);
+        assert.deepEqual(asked(), ['A new question']);
+        hook.unmount();
     }
 
     // Only an answer that there is none gives the address up. Any other can be asked again, and
