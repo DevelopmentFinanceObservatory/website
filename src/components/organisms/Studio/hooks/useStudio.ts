@@ -73,6 +73,8 @@ import {
     citeLinkOnce,
     logRefusedDescriptions,
 } from '@/lib/studio/infoPanel';
+import { guestCheckBlocks, readGuestCheck } from '@/lib/studio/guestCheck';
+import { useGuestCheck } from '@/lib/studio/useGuestCheck';
 import {
     addGuestPrompts,
     GUEST_PROMPTS,
@@ -202,7 +204,8 @@ export type StudioModel = {
     /** A canvas-only or one-card share: no chat, the sheet takes the width. */
     solo: boolean;
     guest: boolean;
-    /** A guest past the free prompts, queued ones counted. */
+    /** A guest past the free prompts, queued ones counted, or whose bot check
+     *  did not pass. */
     walled: boolean;
     /** The free prompts a day the wall names. */
     guestPrompts: number;
@@ -549,11 +552,12 @@ export const useStudio = ({
     }, [guest, sentCount, refundedCount]);
 
     // Queued prompts hold their place in the limit until sent or removed.
-    const walled = guestOutOfPrompts({
+    const outOfPrompts = guestOutOfPrompts({
         guest,
         used: guestUsed + conversation.queued.length,
         allowance: guestPrompts,
     });
+    const walled = guestCheckBlocks(useGuestCheck()) || outOfPrompts;
     // Every prompt (landing, follow-up, card menu, a clicked chip) goes
     // through here: past the limit a guest's is dropped, the rest are counted
     // as usage (turn, intent and a typed prompt's length, never the text). A
@@ -582,7 +586,7 @@ export const useStudio = ({
             source,
         });
 
-        if (!event) {
+        if (!event || guestCheckBlocks(readGuestCheck())) {
             return false;
         }
 
@@ -687,11 +691,11 @@ export const useStudio = ({
     const wallTracked = useRef(false);
 
     useEffect(() => {
-        if (walled && !wallTracked.current) {
+        if (outOfPrompts && !wallTracked.current) {
             wallTracked.current = true;
             track('guest.wall_hit', { prompts: guestUsed, variant });
         }
-    }, [walled, guestUsed, variant]);
+    }, [outOfPrompts, guestUsed, variant]);
 
     useEffect(() => {
         logRefusedDescriptions(sharedSaved?.widgets ?? []);
