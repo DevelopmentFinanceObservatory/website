@@ -176,20 +176,20 @@ const DataSearchV2 = ({
     };
 
     // An edit can replace the control that made it, which drops the keyboard
-    // focus to the body. It goes to the part the edit answered.
+    // focus to the body. It goes to the part the edit answered, or to the page
+    // where the edit asks a new question.
     useEffect(() => {
         const index = actedRef.current;
+        const section = sectionRef.current;
 
-        if (index === null || phase !== 'answered' || search.actions[index]?.phase === 'loading') {
-            return;
-        }
+        if (index === null || search.actions[index]?.phase === 'loading') return;
 
         actedRef.current = null;
 
         if (document.activeElement === document.body) {
-            sectionRef.current
-                ?.querySelector<HTMLElement>(`[data-part="${index}"]`)
-                ?.focus({ preventScroll: true });
+            const target = section?.querySelector<HTMLElement>(`[data-part="${index}"]`) ?? section;
+
+            target?.focus({ preventScroll: true });
         }
     }, [phase, search.parts, search.actions, sectionRef]);
 
@@ -419,6 +419,7 @@ const DataSearchV2 = ({
         search.parts.map(({ index, part }) => (
             <PartView
                 key={index}
+                index={index}
                 part={part}
                 place={place}
                 prefix={severalParts ? (part.question ?? null) : null}
@@ -479,7 +480,12 @@ const DataSearchV2 = ({
     return (
         <SearchGuestContext value={guest}>
             <SearchCatalogueContext value={catalogue}>
-                <section ref={sectionRef} className={styles.section} data-nav-dark="true">
+                <section
+                    ref={sectionRef}
+                    className={classNames(styles.section, partStyles.answer)}
+                    tabIndex={-1}
+                    data-nav-dark="true"
+                >
                     {openedLink && (
                         <div className={styles.result}>
                             <div className={classNames(styles.hero, styles.heroBare)}>

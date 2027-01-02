@@ -18,10 +18,19 @@ import {
     type YearsChoice,
 } from '@/lib/search/v2/view';
 
-// Radix holds Tab inside its menus; between the form's fields it moves as usual.
-const onFieldKey = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key === 'Tab') event.stopPropagation();
-    else stopMenuFieldTypeahead(event);
+// Radix cancels Tab inside its menus, so the form moves it between its fields,
+// round from the last to the first.
+const onFieldKey = (event: KeyboardEvent<HTMLInputElement | HTMLButtonElement>) => {
+    if (event.key !== 'Tab') {
+        stopMenuFieldTypeahead(event);
+        return;
+    }
+
+    const fields = [...(event.currentTarget.form?.querySelectorAll<HTMLElement>(':enabled') ?? [])];
+    const at = fields.indexOf(event.currentTarget) + (event.shiftKey ? -1 : 1);
+
+    event.preventDefault();
+    fields.at(at % fields.length)?.focus();
 };
 
 const YearsForm = ({

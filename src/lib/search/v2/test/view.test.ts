@@ -1177,11 +1177,18 @@ test('the years menu opens on the years read, and each pick fits the contract', 
 
     const since = yearsChoice({ coverage }, token('period', 'since 2015'));
 
-    assert.deepEqual([since.from, since.to], ['2015', '']);
+    assert.deepEqual([since.from, since.to, since.all], ['2015', '', false]);
 
-    const one = yearsChoice({ coverage }, token('period', 'in 2020'));
+    for (const [text, from, to, all] of [
+        ['in 2020', '2020', '2020', false],
+        ['in March 2012', '2012', '2012', false],
+        ['until 2020', '', '2020', false],
+        ['since 1960', '1960', '', true],
+    ] as const) {
+        const choice = yearsChoice({ coverage }, token('period', text));
 
-    assert.deepEqual([one.from, one.to], ['2020', '2020']);
+        assert.deepEqual([choice.from, choice.to, choice.all], [from, to, all], text);
+    }
 
     const windowOf = (from: string, to: string) => {
         const action = yearsAction(DEFINITE, from, to);
@@ -1240,21 +1247,25 @@ test('what the sentence and the page state is listed once', () => {
             {
                 code: 'members_absent_from_graph',
                 severity: 'info',
-                detail: 'Missing: Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10',
+                detail: '3 series are missing: Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10',
             },
+            { code: 'direction_discarded', severity: 'warning', detail: 'in other words' },
         ] as unknown as Warning[],
+        departures: [
+            { code: 'direction_discarded', detail: 'No recipients' },
+        ] as Part['departures'],
     };
     const assumed = whyRows(part).filter(({ text }) => text.includes('Current US dollars'));
 
     assert.equal(assumed.length, 1);
     assert.deepEqual(
         openLines(part).map(({ code }) => code),
-        ['break_in_series'],
+        ['direction_discarded', 'break_in_series'],
     );
 
     const { notes } = aboutAnswer(part, null);
 
-    assert.ok(notes.includes('A note') && !notes.some((note) => /a break|Amount_/i.test(note)));
+    assert.deepEqual(notes, ['A note', '3 series are missing.']);
 });
 
 test("the panel reads the answer until the version's facts are in", () => {

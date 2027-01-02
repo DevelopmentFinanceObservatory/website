@@ -503,18 +503,24 @@ export type YearsChoice = {
 export const yearsChoice = ({ coverage }: Pick<Part, 'coverage'>, token: Token): YearsChoice => {
     const text = token.text.trim();
     const named = (text.match(/\b\d{4}\b/g) ?? []).map(Number);
-    const open = named.length === 1 && !/^(in )?\d{4}$/i.test(text);
-    const since = /^(since|from)\b/i.test(text);
     const served = named.length === 0;
-    const from = served ? (coverage?.from ?? null) : open && !since ? null : Math.min(...named);
-    const to = served ? (coverage?.to ?? null) : open && since ? null : Math.max(...named);
+    const from = served
+        ? (coverage?.from ?? null)
+        : /^until\b/i.test(text)
+          ? null
+          : Math.min(...named);
+    const to = served ? (coverage?.to ?? null) : /^since\b/i.test(text) ? null : Math.max(...named);
     const years = coverage?.years_with_data;
 
     return {
         from: from === null ? '' : String(from),
         to: to === null ? '' : String(to),
         data: years ? { from: years.from, to: years.to } : null,
-        all: years !== undefined && from === years.from && to === years.to,
+        all:
+            years !== undefined &&
+            (from !== null || to !== null) &&
+            (from ?? years.from) <= years.from &&
+            (to ?? years.to) >= years.to,
     };
 };
 
@@ -1142,8 +1148,6 @@ const nameLines = (names: readonly Name[]): WhyLine[] =>
                 name.kind !== 'code' && 'origin' in name && name.origin === origin,
         );
 
-        if (named.length === 0) return [];
-
         // A name the graph has no label for is worded by its id, which says nothing.
         const labels = [
             ...new Set(
@@ -1151,6 +1155,10 @@ const nameLines = (names: readonly Name[]): WhyLine[] =>
             ),
         ];
         const nodes = [...new Set(named.flatMap((name) => (name.node ? [name.node] : [])))];
+
+        // The provider's own report is said without the source's name too.
+        if (named.length === 0 || (labels.length === 0 && origin !== 'provider_reported'))
+            return [];
 
         return [
             {
@@ -1359,6 +1367,7 @@ const whyLines = (part: Part): WhyLine[] => [
     })),
     ...partWarnings(part).flatMap((warning, index, warnings): WhyLine[] =>
         warning.code === 'loose_match' ||
+        part.departures?.some(({ code }) => code === warning.code) ||
         savedEditPart(warning) !== null ||
         (warning.code === WITHDRAWN_CODE && marksWithdrawal(part)) ||
         (warning.code === WITHDRAWAL_CHECK_FAILED &&
@@ -1409,8 +1418,8 @@ export type AboutAnswer = {
     facts: AboutFact[];
     /** what the answer assumed, each with the edit that clears it */
     assumed: WhyLine[];
-    /** the warnings not in the open (openLines), the runs of years held back, and a source that is the
-     *  provider's own report */
+    /** the warnings not in the open (openLines), the runs of years held back,
+     *  and a source that is the provider's own report */
     notes: string[];
     /** the axes the total can be split by */
     inside: string[];
@@ -1501,8 +1510,9 @@ const aboutFacts = (part: Part): AboutFact[] => {
     return facts.map((fact, index) => ({ key: `${index}:${fact.label}`, ...fact }));
 };
 
-/** The sources a version cites, or, until one is read, those the
- *  sentence names, else the one in force, with the part's licence where it names one source. */
+/** The sources a version cites, or, until one is read, those the sentence
+ *  names, else the one in force, with the part's licence where it names one
+ *  source. */
 const aboutSources = (part: Part, version: VersionSummary | null): AboutSource[] => {
     const cited = (version?.citation ?? []).flatMap((entry): AboutSource[] =>
         entry.source

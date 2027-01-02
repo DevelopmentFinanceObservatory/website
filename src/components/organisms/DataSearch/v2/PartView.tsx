@@ -1325,6 +1325,7 @@ export type PartPlace = 'inline' | 'several' | 'only';
  * withdrawn has its sentence and a line that says so.
  */
 export const PartView = ({
+    index,
     part,
     place,
     prefix,
@@ -1341,6 +1342,9 @@ export const PartView = ({
     onStudio,
     onPanelStudio,
 }: {
+    /** the part's place in the answer; an edited part's own `index` is the one it
+     *  has in the edit's answer */
+    index: number;
     part: Part;
     place: PartPlace;
     /** the part's question, when the answer has several parts */
@@ -1471,7 +1475,7 @@ export const PartView = ({
             <article
                 className={partStyles.answer}
                 tabIndex={-1}
-                data-part={part.index}
+                data-part={index}
                 data-status={part.status}
             >
                 {body}
@@ -1483,7 +1487,7 @@ export const PartView = ({
         <article
             className={classNames(partStyles.answer, place === 'several' && partStyles.part)}
             tabIndex={-1}
-            data-part={part.index}
+            data-part={index}
             data-status={part.status}
         >
             <div className={classNames(styles.hero, !held && styles.heroBare)}>

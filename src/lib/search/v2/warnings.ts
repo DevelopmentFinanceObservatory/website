@@ -81,12 +81,16 @@ const codeWords = (code: string): string => {
  *  words. */
 const GRAPH_ID = /\b(dc|provenance|country|dfo)\/\w|\b(?=\w*_)\w{32,}/;
 
-/** A warning's line. A warning reads its detail as the API wrote it, which
- *  names the members it is about, whether or not the page knows its code; one
- *  with none, or whose detail names members by their graph ids, reads the code's text (WARNING_TEXT), or the code in words, then
- *  the members its `params` name. */
+/** A warning's line: its detail as the API wrote it, without a closing list of
+ *  graph ids. One with no detail, or with an id elsewhere in it, reads the
+ *  code's text (WARNING_TEXT), or the code in words, then the members its
+ *  `params` name. */
 export const warningText = (warning: Warning): string => {
-    if (warning.detail && !GRAPH_ID.test(warning.detail)) return warning.detail;
+    const detail = warning.detail?.replace(/: [^:]*$/, (list) =>
+        GRAPH_ID.test(list) ? '.' : list,
+    );
+
+    if (detail && !GRAPH_ID.test(detail)) return detail;
 
     const members = labelsOf(warning.params?.members);
     const text = WARNING_TEXT[warning.code] ?? codeWords(warning.code);
