@@ -18,7 +18,7 @@ import {
 import styles from '../DataSearch.module.scss';
 import ReadingCards from './ReadingCards';
 import SearchAnswer from '../SearchAnswer';
-import SearchHint from './SearchHint';
+import SearchHint from '../v2/SearchHint';
 import SearchCards from './SearchCards';
 import SearchPanel from '../SearchPanel';
 import SearchShareModal from '../SearchShareModal';

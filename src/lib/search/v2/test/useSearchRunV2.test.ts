@@ -288,6 +288,8 @@ const versionPath = (request: Sent): Response | null => {
         assert.equal(request.url.searchParams.get('format'), 'json');
         return json(ROWS);
     }
+    const facts = new RegExp(`/datasets/([^/]+)/versions/${VERSION}$`).exec(request.url.pathname);
+    if (facts) return json(versionFacts({ id: VERSION, dataset: facts[1]! }));
     return null;
 };
 
@@ -321,13 +323,19 @@ test("an answer reads no rows; preview reads a dataset's rows once, when asked",
     await hook.settle();
 
     const preview = hook.result().previews[id];
-    assert.deepEqual(preview, { phase: 'ready', version: VERSION, dataset: id, rows: ROWS });
+    assert.deepEqual(preview, {
+        phase: 'ready',
+        version: VERSION,
+        dataset: id,
+        rows: ROWS,
+        summary: versionFacts({ id: VERSION, dataset: id }),
+    });
     // The table PartView shows under the preview value.
     assert.ok(preview?.phase === 'ready');
     assert.deepEqual(previewTable(preview.rows), {
         columns: [
-            { key: 'time_period', label: 'Time period' },
-            { key: 'stat_var_label', label: 'Stat var' },
+            { key: 'time_period', label: 'Year' },
+            { key: 'stat_var_label', label: 'Variable' },
             { key: 'value', label: 'Value' },
         ],
         rows: [['2022', 'Aid disbursed', '1.5']],
@@ -413,6 +421,7 @@ test('a preview whose version is building waits the Retry-After, then follows th
         version: VERSION,
         dataset: mapped,
         rows: ROWS,
+        summary: versionFacts({ id: VERSION, dataset: mapped }),
     });
     assert.deepEqual(
         sent.map((request) => `${request.method} ${request.url.pathname}`),
@@ -421,6 +430,7 @@ test('a preview whose version is building waits the Retry-After, then follows th
             `GET ${JOB}`,
             `GET ${JOB}`,
             `GET /v2/datasets/${mapped}/versions/${VERSION}/data`,
+            `GET /v2/datasets/${mapped}/versions/${VERSION}`,
         ],
     );
     hook.unmount();
@@ -603,6 +613,7 @@ test('a part action at an index leaves a preview in flight to finish', async () 
         version: VERSION,
         dataset: id,
         rows: ROWS,
+        summary: versionFacts({ id: VERSION, dataset: id }),
     });
     hook.unmount();
 });

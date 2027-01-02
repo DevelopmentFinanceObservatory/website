@@ -2,7 +2,17 @@
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import classNames from 'classnames';
-import { createContext, use, useEffect, useEffectEvent, useRef, useState } from 'react';
+import {
+    createContext,
+    Fragment,
+    use,
+    useEffect,
+    useEffectEvent,
+    useId,
+    useRef,
+    useState,
+    type ReactNode,
+} from 'react';
 
 import styles from '../DataSearch.module.scss';
 import DepartureList, { type DepartureItem } from '../DepartureList';
@@ -16,6 +26,11 @@ import {
     SlotMenu,
     stopMenuFieldTypeahead,
 } from '../SlotMenu';
+
+import { AboutAnswer } from './AboutAnswer';
+import partStyles from './AnswerParts.module.scss';
+import { DatasetPanel } from './DatasetPanel';
+import { YearsMenu } from './YearsMenu';
 
 import Button from '@/components/atoms/Button/Button';
 import { useIsPhone } from '@/hooks/useMediaQuery';
@@ -39,6 +54,11 @@ import {
 } from '@/lib/search/v2/useOptionPicker';
 import {
     alsoAvailable,
+    axisTitle,
+    newestFirst,
+    openLines,
+    placedAxes,
+    tokenAxes,
     activeBaseYears,
     BASE_YEAR_ROLE,
     type Callout,
@@ -57,7 +77,6 @@ import {
     looseMatch,
     measureMenu,
     noDataCallout,
-    offersUnitScope,
     partLabels,
     type PickerRole,
     pickerClearAction,
@@ -67,7 +86,6 @@ import {
     pickerRole,
     partTotal,
     previewTable,
-    previewView,
     datasetScope,
     type ScopeAxis,
     scopeOptions,
@@ -104,23 +122,6 @@ const MenuHeading = ({ children }: { children: string }) => (
     <p className={styles.slotMenuTitle}>{children}</p>
 );
 
-/** The measure token's menu: the other measures and the nearest readings
- *  with data. The related measures are under "Also available". */
-const MeasureMenu = ({ part, label, onAct }: { part: Part; label: string; onAct: ActV2 }) => {
-    const menu = measureMenu(part);
-    const empty = menu.measures.length === 0 && menu.nearest.length === 0;
-
-    if (empty) return <span>{label}</span>;
-
-    return (
-        <SlotMenu label={label} title="Measure" ariaLabel={`Measure: ${label}`}>
-            <EntryRows entries={menu.measures} editKind="measure" onAct={onAct} />
-            {menu.nearest.length > 0 && <MenuHeading>Nearest with data</MenuHeading>}
-            <EntryRows entries={menu.nearest} editKind="dataset" onAct={onAct} />
-        </SlotMenu>
-    );
-};
-
 /** The answer's own scope options on one axis, as menu rows. */
 const ScopeRows = ({ axis, onAct }: { axis: ScopeAxis; onAct: ActV2 }) =>
     axis.options.map((option) => (
@@ -129,24 +130,66 @@ const ScopeRows = ({ axis, onAct }: { axis: ScopeAxis; onAct: ActV2 }) =>
             asChild
             disabled={!option.action}
             onSelect={() => {
-                if (option.action) onAct(option.action, 'slot');
+                if (option.action) onAct(option.action, editKindOf(option.action));
             }}
         >
             <OptionRow
                 checked={option.active}
                 muted={!option.available}
                 meta={option.years}
-                detail={option.rateGap ?? option.about}
+                detail={
+                    option.available
+                        ? (option.rateGap ?? option.about)
+                        : 'Not available for this data'
+                }
             >
                 {option.label}
             </OptionRow>
         </DropdownMenu.Item>
     ));
 
+/** The measure token's menu: the other measures, the kind of payment and the
+ *  flows counted where the answer gives a choice (`axes`), and the nearest
+ *  readings with data. The related measures are under "Also available". */
+const MeasureMenu = ({
+    part,
+    label,
+    axes,
+    onAct,
+}: {
+    part: Part;
+    label: string;
+    axes: ScopeAxis[];
+    onAct: ActV2;
+}) => {
+    const menu = measureMenu(part);
+    const empty = menu.measures.length === 0 && menu.nearest.length === 0 && axes.length === 0;
+
+    if (empty) return <span>{label}</span>;
+
+    return (
+        <SlotMenu label={label} title="Measure" ariaLabel={`Measure: ${label}`}>
+            <EntryRows entries={menu.measures} editKind="measure" onAct={onAct} />
+            {axes.map((axis) => (
+                <Fragment key={axis.axis}>
+                    <MenuHeading>{axisTitle(axis.axis)}</MenuHeading>
+                    <ScopeRows axis={axis} onAct={onAct} />
+                </Fragment>
+            ))}
+            {menu.nearest.length > 0 && <MenuHeading>Nearest with data</MenuHeading>}
+            <EntryRows entries={menu.nearest} editKind="dataset" onAct={onAct} />
+        </SlotMenu>
+    );
+};
+
 /** A scope token's menu: the answer's own scope options on the token's
  *  axis. */
 const ScopeMenu = ({ axis, label, onAct }: { axis: ScopeAxis; label: string; onAct: ActV2 }) => (
-    <SlotMenu label={label} title={axis.axis} ariaLabel={`${axis.axis}: ${label}`}>
+    <SlotMenu
+        label={label}
+        title={axisTitle(axis.axis)}
+        ariaLabel={`${axisTitle(axis.axis)}: ${label}`}
+    >
         <ScopeRows axis={axis} onAct={onAct} />
     </SlotMenu>
 );
@@ -627,17 +670,9 @@ const CurrencyPicker = ({
     );
 };
 
-/** The scope axis a token is about: `unit:` reads the `unit` axis. */
-const tokenAxis = (token: Token, axes: ScopeAxis[]): ScopeAxis | null => {
-    const about = token.about?.replace(/:$/, '');
-
-    return about ? (axes.find((axis) => axis.axis === about) ?? null) : null;
-};
-
-/** One run of the sentence's tokens: the measure token, the unit token,
- *  role and slot tokens and scope tokens as menus, any other token as its
- *  words (a unit token too when the answer states no unit scope alternative). A unit, role or slot token's picker needs the part's dataset, so
- *  only a definite part has one. */
+/** One run of the sentence's tokens, each that has a choice as a menu and any
+ *  other as its words. Every menu but a unit or source token's scope options
+ *  needs the part's dataset, so only a definite part has it. */
 const TokenRun = ({
     part,
     tokens,
@@ -657,14 +692,28 @@ const TokenRun = ({
     }
 
     return tokens.map((token, index) => {
-        const axis = tokenAxis(token, axes);
+        const own = tokenAxes(token, axes);
+        const [axis] = own;
         const role = pickerRole(token);
 
         if (token.kind === 'measure' && part.status === 'definite') {
-            return <MeasureMenu key={index} part={part} label={token.text} onAct={onAct} />;
+            return (
+                <MeasureMenu key={index} part={part} label={token.text} axes={own} onAct={onAct} />
+            );
         }
 
-        if (token.kind === 'unit' && part.status === 'definite' && offersUnitScope(part)) {
+        if (token.kind === 'period' && part.status === 'definite') {
+            return (
+                <YearsMenu
+                    key={index}
+                    part={part}
+                    token={token}
+                    onPick={(action) => onAct(action, editKindOf(action))}
+                />
+            );
+        }
+
+        if (token.kind === 'unit' && part.status === 'definite' && axis) {
             return (
                 <CurrencyPicker
                     key={index}
@@ -685,7 +734,7 @@ const TokenRun = ({
                     dataset={part.dataset.id}
                     role={role}
                     token={token}
-                    seed={axis}
+                    seed={null}
                     options={options}
                     onAct={onAct}
                 />
@@ -700,7 +749,7 @@ const TokenRun = ({
     });
 };
 
-/** The class each segment's block takes: the heading is the part's <h2>. */
+/** The class each segment's block takes: the heading is the part's heading. */
 const SEGMENT_CLASS: Record<Exclude<TokenSegment, 'heading'>, string | undefined> = {
     coverage: styles.coverageLead,
     byline: styles.byline,
@@ -710,33 +759,44 @@ const SEGMENT_CLASS: Record<Exclude<TokenSegment, 'heading'>, string | undefined
 
 /**
  * The part's sentence, drawn from its tokens alone: each run of one segment
- * (sentenceBlocks) as a block, the heading as the part's <h2> after the
- * part's question when the answer has several, the coverage, byline,
- * departure and assumption runs each as a paragraph in sentence order. A
- * part with no tokens shows its sentence, else its question, as the
+ * (sentenceBlocks) as a block, the heading after the part's question when the
+ * answer has several, every other run as a paragraph in sentence order. A
+ * departure run is left out where the part lists its departures, each with its
+ * Change. A part with no tokens shows its sentence, else its question, as the
  * heading.
  */
 const PartSentence = ({
     part,
     prefix,
+    heading: Heading,
     options,
     onAct,
 }: {
     part: Part;
     prefix: string | null;
+    heading: 'h1' | 'h2';
     options: ReadOptions;
     onAct: ActV2;
 }) => {
-    const blocks = sentenceBlocks(part);
+    const listed = (part.departures?.length ?? 0) > 0;
+    const blocks = sentenceBlocks(part).filter(({ segment }) => segment !== 'departure' || !listed);
     const axes = scopeOptions(part);
     const lead = prefix && `${prefix}: `;
 
+    // The reader's own question is the heading just above.
+    if (
+        !prefix &&
+        (part.status === 'candidates' || (blocks.length === 0 && part.status !== 'definite'))
+    ) {
+        return part.sentence && <p className={styles.stepsLine}>{part.sentence}</p>;
+    }
+
     if (blocks.length === 0) {
         return (
-            <h2 className={styles.sentence}>
+            <Heading className={styles.sentence}>
                 {lead}
                 {part.sentence ?? part.question}
-            </h2>
+            </Heading>
         );
     }
 
@@ -755,10 +815,10 @@ const PartSentence = ({
 
         if (block.segment === 'heading') {
             return (
-                <h2 key={index} className={styles.sentence} data-segment="heading">
+                <Heading key={index} className={styles.sentence} data-segment="heading">
                     {index === firstHeading && lead}
                     {run}
-                </h2>
+                </Heading>
             );
         }
 
@@ -991,10 +1051,10 @@ const previewFailureText = (failure: RunFailure, guest: boolean): string => {
     return 'The rows could not be read.';
 };
 
-/** The first rows of the part's version (route 8, then route 11), with
- *  SearchTable's markup: a control that asks for them, a loading line, the
- *  failure, with a control that asks again where that can help (canRetryPreview),
- *  or the table. */
+/** The rows of the part's version (route 8, then route 11): a control that asks
+ *  for them where the page does not read them by itself, a loading line, the
+ *  failure, with a control that asks again where that can help
+ *  (canRetryPreview), or the table. */
 const PreviewRowsTable = ({
     preview,
     total,
@@ -1007,15 +1067,35 @@ const PreviewRowsTable = ({
 }) => {
     const guest = use(SearchGuestContext);
 
-    if (preview?.phase === 'ready') return <PreviewGrid rows={{ ...preview.rows, total }} />;
+    if (preview?.phase === 'ready') {
+        const { rows, summary } = preview;
+        const whole = rows.next_page_token === undefined;
+
+        // Part of a file stays in the file's order: its newest rows are unread.
+        return (
+            <PreviewGrid
+                rows={{
+                    ...rows,
+                    items: whole ? newestFirst(rows.items) : rows.items,
+                    total: {
+                        ...total,
+                        dimensions: [...(total?.dimensions ?? []), ...(summary.dimensions ?? [])],
+                    },
+                }}
+                count={whole ? rows.items.length : (summary.coverage?.rows ?? null)}
+            />
+        );
+    }
 
     return (
         <div className={styles.results}>
             <p className={styles.resultsTitle}>Results Preview</p>
             {!preview && (
-                <Button variant="outline" small onClick={onPreview}>
-                    Show the first rows
-                </Button>
+                <div className={styles.resultsEmpty}>
+                    <Button variant="outline" small onClick={onPreview}>
+                        Show the first rows
+                    </Button>
+                </div>
             )}
             {preview?.phase === 'loading' && (
                 <p className={styles.resultsEmpty} role="status">
@@ -1041,12 +1121,19 @@ const PreviewRowsTable = ({
 // Phone: a little air past the widest cell of each column, as SearchTable.
 const PHONE_CELL_PAD = 12;
 
+const ROWS_A_TIME = 10;
+
+const countFormat = new Intl.NumberFormat('en-US');
+
 /** A version's first rows in SearchTable's markup: the sticky head outside
  *  the scroll box, which follows the rows' sideways scroll, and on a phone a
  *  hidden copy of the head inside it, so the measured column template fits
- *  the labels as well as the cells. */
-export const PreviewGrid = ({ rows }: { rows: PreviewPage }) => {
+ *  the labels as well as the cells. With `count`, how many rows the version
+ *  holds (null when unknown), the rows show ten at a time. */
+export const PreviewGrid = ({ rows, count }: { rows: PreviewPage; count?: number | null }) => {
     const table = previewTable(rows);
+    const [limit, setLimit] = useState(ROWS_A_TIME);
+    const shown = count === undefined ? table.rows : table.rows.slice(0, limit);
     const phone = useIsPhone();
     const bodyRef = useRef<HTMLDivElement>(null);
     const headRef = useRef<HTMLDivElement>(null);
@@ -1084,7 +1171,7 @@ export const PreviewGrid = ({ rows }: { rows: PreviewPage }) => {
         observer.observe(body);
 
         return () => observer.disconnect();
-    }, [phone, rows]);
+    }, [phone, rows, limit]);
 
     const syncHead = () => {
         if (headRef.current && bodyRef.current) {
@@ -1107,15 +1194,17 @@ export const PreviewGrid = ({ rows }: { rows: PreviewPage }) => {
                 ? phoneTemplate
                 : `repeat(${table.columns.length}, minmax(0, 1fr))`,
     };
+    const title =
+        count !== undefined
+            ? `Results Preview ${shown.length}${count === null ? '' : ` of ${countFormat.format(count)}`}`
+            : table.more
+              ? `Results Preview, first ${shown.length} rows`
+              : `Results Preview, ${shown.length} ${shown.length === 1 ? 'row' : 'rows'}`;
     const valueClass = (key: string) => (key === 'value' ? styles.usd : undefined);
 
     return (
         <div className={styles.results}>
-            <p className={styles.resultsTitle}>
-                {table.more
-                    ? `Results Preview, first ${table.rows.length} rows`
-                    : `Results Preview, ${table.rows.length} ${table.rows.length === 1 ? 'row' : 'rows'}`}
-            </p>
+            <p className={styles.resultsTitle}>{title}</p>
             <div className={styles.table}>
                 <div className={styles.tableHeadStick}>
                     <div
@@ -1144,7 +1233,7 @@ export const PreviewGrid = ({ rows }: { rows: PreviewPage }) => {
                             ))}
                         </div>
                     )}
-                    {table.rows.map((cells, row) => (
+                    {shown.map((cells, row) => (
                         <div key={row} className={styles.tableRow} style={gridTemplate}>
                             {cells.map((cell, col) => (
                                 <span
@@ -1159,6 +1248,21 @@ export const PreviewGrid = ({ rows }: { rows: PreviewPage }) => {
                     ))}
                 </div>
             </div>
+            {count !== undefined &&
+                (shown.length < table.rows.length ? (
+                    <div className={partStyles.more}>
+                        <Button variant="outline" onClick={() => setLimit(limit + ROWS_A_TIME)}>
+                            Load more
+                        </Button>
+                    </div>
+                ) : (
+                    table.more && (
+                        <p className={styles.resultsEmpty}>
+                            These are the first {countFormat.format(table.rows.length)} rows.
+                            Download the file for the rest.
+                        </p>
+                    )
+                ))}
         </div>
     );
 };
@@ -1174,67 +1278,124 @@ const actionNote = (action: PartAction | undefined, guest: boolean): string | nu
     return null;
 };
 
+const AlsoAvailable = ({
+    part,
+    placed,
+    onAct,
+}: {
+    part: Part;
+    placed: ReadonlySet<string>;
+    onAct: ActV2;
+}) => {
+    const entries = alsoAvailable(part, placed);
+    const { relatedTitle } = measureMenu(part);
+
+    if (entries.length === 0) return null;
+
+    return (
+        <div className={styles.byline}>
+            <SlotMenu label="Also available" title="Also available" ariaLabel="Also available">
+                {relatedTitle && <MenuHeading>{relatedTitle}</MenuHeading>}
+                {entries.map((entry) => (
+                    <DropdownMenu.Item
+                        key={entry.key}
+                        asChild
+                        onSelect={() => onAct(entry.action, editKindOf(entry.action))}
+                    >
+                        <OptionRow meta={entry.meta} detail={entry.detail}>
+                            {entry.label}
+                        </OptionRow>
+                    </DropdownMenu.Item>
+                ))}
+            </SlotMenu>
+        </div>
+    );
+};
+
+/** Where a part stands on the page: `inline` in the answer's own frame, a
+ *  frame of its own among `several`, or the `only` data of the answer, whose
+ *  sentence is the page's heading. */
+export type PartPlace = 'inline' | 'several' | 'only';
+
 /**
- * One part of a v2 answer: its sentence with the measure, role and scope
- * menus, its own preview reading, the first rows of its version when
- * asked, "Also
- * available", the Why rows, and the part's callout or candidate cards. A
- * part whose data was withdrawn has its sentence and a line that says so.
+ * One part of a v2 answer: its sentence with a menu on each value that has a
+ * choice, its notes, and its callout or candidate cards. A definite part has
+ * the dataset's panel beside it, "About this answer", and the rows of its
+ * version below. Any other part lists every Why row. A part whose data was
+ * withdrawn has its sentence and a line that says so.
  */
 export const PartView = ({
     part,
+    place,
     prefix,
+    lead,
+    actions,
+    after,
     action,
     preview,
     options,
     onPreview,
     onAct,
     onPickReading,
+    onShare,
     onStudio,
+    onPanelStudio,
 }: {
     part: Part;
+    place: PartPlace;
     /** the part's question, when the answer has several parts */
     prefix: string | null;
+    /** what stands over the sentence, in the page's own actions, and under
+     *  the part, where the part is the whole answer */
+    lead?: ReactNode;
+    actions?: ReactNode;
+    after?: ReactNode;
     action: PartAction | undefined;
     /** the rows read for the part's dataset; undefined until asked */
     preview: PreviewRows | undefined;
     /** route 7's read, for the role pickers */
     options: ReadOptions;
-    /** asks for the first rows of the part's dataset */
+    /** asks for the rows of the part's dataset */
     onPreview: (dataset: SpecId) => void;
     onAct: ActV2;
     onPickReading: (card: CandidateCard) => void;
+    onShare?: () => void;
+    /** a callout's Studio button, and the panel's */
     onStudio?: () => void;
+    onPanelStudio?: () => void;
 }) => {
+    const [aboutOpen, setAboutOpen] = useState(false);
+    const aboutId = useId();
     const withdrawn = isWithdrawn(part);
-    const value = part.status === 'definite' && !withdrawn ? previewView(part.preview) : null;
-    const also = withdrawn ? [] : alsoAvailable(part);
-    const { relatedTitle } = measureMenu(part);
+    const held = part.status === 'definite' && !withdrawn ? part : null;
+    const version = preview?.phase === 'ready' ? preview.summary : null;
     const callout = noDataCallout(part);
     const candidates = candidateCards(part);
-    const loose = looseMatch(part);
     const note = actionNote(action, use(SearchGuestContext));
-    const why: DepartureItem[] = (withdrawn ? [] : whyRows(part)).map((line) => {
-        const lineAction = line.action;
-
-        return {
-            key: line.key,
-            prefix,
-            text: line.text,
-            action: lineAction
-                ? {
-                      label: 'Change',
-                      run: () => onAct(lineAction, editKindOf(lineAction)),
-                      studio: false,
-                  }
-                : null,
-        };
-    });
-
-    return (
-        <article data-part={part.index} data-status={part.status}>
-            {loose && <p className={styles.closestLead}>Closest match</p>}
-            <PartSentence part={part} prefix={prefix} options={options} onAct={onAct} />
+    const lines = withdrawn ? [] : held ? openLines(held) : whyRows(part);
+    const why: DepartureItem[] = lines.map(({ key, text, action: lineAction }) => ({
+        key,
+        prefix,
+        text,
+        action: lineAction
+            ? {
+                  label: 'Change',
+                  run: () => onAct(lineAction, editKindOf(lineAction)),
+                  studio: false,
+              }
+            : null,
+    }));
+    const body = (
+        <>
+            {lead}
+            {looseMatch(part) && <p className={styles.closestLead}>Closest match</p>}
+            <PartSentence
+                part={part}
+                prefix={prefix}
+                heading={place === 'only' ? 'h1' : 'h2'}
+                options={options}
+                onAct={onAct}
+            />
             {Array.from(savedEditNotices(part.warnings), ([index, text]) => (
                 <p key={index} className={styles.stepsLine} role="status">
                     {text}
@@ -1245,50 +1406,94 @@ export const PartView = ({
                     {note}
                 </p>
             )}
-            {value && (
-                <p className={styles.stepsLine}>
-                    {[value.label, value.period].filter(Boolean).join(' · ')}
-                    {': '}
-                    {value.value}
-                    {value.unit && ` ${value.unit}`}
-                </p>
-            )}
+            <DepartureList items={why} />
             {withdrawn && (
                 <div className={styles.results}>
                     <p className={styles.resultsTitle}>Results Preview</p>
                     <p className={styles.resultsEmpty}>{WITHDRAWN_TEXT}</p>
                 </div>
             )}
-            {part.status === 'definite' && !withdrawn && (
-                <PreviewRowsTable
-                    preview={preview}
-                    total={partTotal(part)}
-                    onPreview={() => onPreview(part.dataset.id)}
+            {!withdrawn && (
+                <AlsoAvailable
+                    part={part}
+                    placed={placedAxes(part, scopeOptions(part))}
+                    onAct={onAct}
                 />
             )}
-            {also.length > 0 && (
-                <SlotMenu label="Also available" title="Also available" ariaLabel="Also available">
-                    {relatedTitle && <MenuHeading>{relatedTitle}</MenuHeading>}
-                    {also.map((entry) => (
-                        <DropdownMenu.Item
-                            key={entry.key}
-                            asChild
-                            onSelect={() => onAct(entry.action, editKindOf(entry.action))}
-                        >
-                            <OptionRow meta={entry.meta} detail={entry.detail}>
-                                {entry.label}
-                            </OptionRow>
-                        </DropdownMenu.Item>
-                    ))}
-                </SlotMenu>
-            )}
-            <DepartureList items={why} />
             {callout && <RefusalCallout callout={callout} onAct={onAct} onStudio={onStudio} />}
             {candidates && (
                 <CandidateList
                     cards={candidates.cards}
                     total={candidates.total}
                     onPick={onPickReading}
+                />
+            )}
+            {held && (
+                <>
+                    <div className={styles.actions}>
+                        {actions}
+                        <Button
+                            variant="plain"
+                            icon="chevron-down"
+                            className={actions ? styles.quietAction : undefined}
+                            data-open={aboutOpen}
+                            aria-expanded={aboutOpen}
+                            aria-controls={aboutId}
+                            onClick={() => setAboutOpen(!aboutOpen)}
+                        >
+                            About this answer
+                        </Button>
+                    </div>
+                    <div
+                        id={aboutId}
+                        className={classNames(
+                            partStyles.accordion,
+                            aboutOpen && partStyles.accordionOpen,
+                        )}
+                        inert={!aboutOpen}
+                    >
+                        <div className={partStyles.accordionInner}>
+                            <AboutAnswer part={held} version={version} onAct={onAct} />
+                        </div>
+                    </div>
+                </>
+            )}
+            {after}
+        </>
+    );
+
+    if (place === 'inline') {
+        return (
+            <article data-part={part.index} data-status={part.status}>
+                {body}
+            </article>
+        );
+    }
+
+    return (
+        <article
+            className={place === 'several' ? partStyles.part : undefined}
+            data-part={part.index}
+            data-status={part.status}
+        >
+            <div className={classNames(styles.hero, !held && styles.heroBare)}>
+                <div className={classNames(styles.heroMain, partStyles.main)}>{body}</div>
+                {held && (
+                    <DatasetPanel
+                        key={held.dataset.id}
+                        part={held}
+                        version={version}
+                        onShare={onShare}
+                        onStudio={onPanelStudio}
+                    />
+                )}
+            </div>
+            {held && (
+                <PreviewRowsTable
+                    key={held.dataset.id}
+                    preview={preview}
+                    total={partTotal(held)}
+                    onPreview={() => onPreview(held.dataset.id)}
                 />
             )}
         </article>

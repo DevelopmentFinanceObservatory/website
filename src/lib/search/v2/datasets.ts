@@ -37,6 +37,7 @@ import type {
     Problem,
     RowPage,
     SpecId,
+    VersionSummary,
 } from './types.ts';
 import { namedWithdrawal } from '../withdrawn.ts';
 import type { YearSpan } from '../../yearSpans.ts';
@@ -172,12 +173,18 @@ const isRowPage = (value: unknown): value is RowPage =>
     value.items.every(isFrameRow) &&
     (value.next_page_token === undefined || typeof value.next_page_token === 'string');
 
-/** The members of route 8's version facts a preview reads: the version and
- *  the dataset whose rows it holds. */
-export type PreviewVersion = { id: string; dataset: { id: SpecId } };
+/** The members of a version's facts (routes 8 and 10) a preview reads: the
+ *  version, the dataset whose rows it holds, and its summary. */
+export type PreviewVersion = { id: string; dataset: { id: SpecId } } & VersionSummary;
 
 const isPreviewVersion = (value: unknown): value is PreviewVersion =>
     isRecord(value) &&
+    (value.cite_text === undefined || typeof value.cite_text === 'string') &&
+    (value.citation === undefined ||
+        (Array.isArray(value.citation) && value.citation.every(isRecord))) &&
+    (value.coverage === undefined || isRecord(value.coverage)) &&
+    (value.dimensions === undefined ||
+        (Array.isArray(value.dimensions) && value.dimensions.every(isRecord))) &&
     typeof value.id === 'string' &&
     value.id !== '' &&
     isRecord(value.dataset) &&
@@ -300,9 +307,12 @@ export const readOptionsPage = async (
     return { page, complete: !page.partial };
 };
 
-/** The rows a preview shows, and so the rows it reads: route 11's first
- *  page at this size. */
-export const PREVIEW_ROWS = 10;
+/** The rows a preview reads: route 11's largest page. */
+export const PREVIEW_ROWS = 500;
+
+/** The most rows a preview is read for unasked. Reading it builds the dataset's
+ *  version, so a larger one waits for the reader to ask. */
+export const AUTO_PREVIEW_ROWS = 50_000;
 
 /** Route 11's address for the first `pageSize` of `version`'s rows as
  *  JSON. */
@@ -412,6 +422,23 @@ export const requestPreviewVersion = async (
 
     return readJson(response, 'The version request', isPreviewVersion, signal);
 };
+
+/** Route 10: the facts of `version`, which a job names by id alone. */
+export const readPreviewVersion = async (
+    dataset: SpecId,
+    version: string,
+    { signal, fetchImpl = globalFetch }: DatasetsRequestOptions = {},
+): Promise<PreviewVersion> =>
+    readJson(
+        await apisCall(
+            fetchImpl,
+            `${SEARCH_BASE}${DATASETS_PATH}/${encodeURIComponent(dataset)}/versions/${encodeURIComponent(version)}`,
+            { signal },
+        ),
+        'The version read',
+        isPreviewVersion,
+        signal,
+    );
 
 /** A job read: `succeeded` with the version it made and the dataset its
  *  result's `href` names (null when it names none), or still running, to be

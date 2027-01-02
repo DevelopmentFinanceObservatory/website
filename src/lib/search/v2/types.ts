@@ -968,6 +968,21 @@ export type VersionFacts = {
     changed?: string[];
 } & Retained;
 
+/** What a search part reads of its version's facts: the exact count, and the
+ *  citation. */
+export type VersionSummary = {
+    coverage?: Coverage;
+    dimensions?: { name: string; count?: number }[];
+    cite_text?: string;
+    citation?: {
+        ref?: string;
+        source?: string;
+        publisher?: string;
+        licence?: string;
+        licence_url?: string;
+    }[];
+};
+
 /** What a succeeded job made: the version and its files. `requested` is the
  *  version asked for when it differs. */
 export type JobResult = {

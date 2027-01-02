@@ -69,20 +69,11 @@ const ColumnChoice = ({ href, optional }: { href: string; optional: readonly str
 };
 
 /**
- * A version's row of `downloads`, the CSV's first, then `children`. With
- * `csv`, which finds the CSV, a button after the CSV's opens a choice of the
- * columns to keep in it. The version's first row names the file's columns, and
- * is read when the choice opens, and again on the next opening if that failed.
+ * The choice of the columns to keep in the CSV that `csv` finds: `toggle` opens
+ * and closes `panel`. The version's first row names the file's columns, and is
+ * read when the choice opens, and again on the next opening if that failed.
  */
-export const FileActions = ({
-    csv,
-    downloads: [first, ...others],
-    children,
-}: {
-    csv: ((signal: AbortSignal) => Promise<CsvFile>) | undefined;
-    downloads: readonly ReactNode[];
-    children?: ReactNode;
-}) => {
+export const useCsvColumns = (csv: ((signal: AbortSignal) => Promise<CsvFile>) | undefined) => {
     const guest = use(SearchGuestContext);
     const leaveSignal = useLeaveSignal();
     const panelId = useId();
@@ -108,6 +99,48 @@ export const FileActions = ({
         }
     };
 
+    const toggle = () => {
+        setOpen(!open);
+
+        if (csv && !open && (!columns || columns.phase === 'failed')) void read(csv);
+    };
+
+    const panel = csv && (
+        <div id={panelId} className={styles.csvColumns} hidden={!open}>
+            {columns?.phase === 'loading' && <p role="status">Reading the columns…</p>}
+            {columns?.phase === 'failed' && (
+                <p className={styles.errorLine} role="alert">
+                    {columns.text}
+                </p>
+            )}
+            {columns?.phase === 'ready' &&
+                (columns.optional.length > 0 ? (
+                    <ColumnChoice href={columns.href} optional={columns.optional} />
+                ) : (
+                    <p>This file has no columns to leave out.</p>
+                ))}
+        </div>
+    );
+
+    return { open, toggle, panelId, panel };
+};
+
+/**
+ * A version's row of `downloads`, the CSV's first, then `children`. With
+ * `csv`, which finds the CSV, a button after the CSV's opens the choice of its
+ * columns (useCsvColumns).
+ */
+export const FileActions = ({
+    csv,
+    downloads: [first, ...others],
+    children,
+}: {
+    csv: ((signal: AbortSignal) => Promise<CsvFile>) | undefined;
+    downloads: readonly ReactNode[];
+    children?: ReactNode;
+}) => {
+    const columns = useCsvColumns(csv);
+
     return (
         <>
             <div className={styles.actions}>
@@ -116,13 +149,9 @@ export const FileActions = ({
                     <Button
                         variant="outline"
                         small
-                        aria-expanded={open}
-                        aria-controls={panelId}
-                        onClick={() => {
-                            setOpen(!open);
-
-                            if (!open && (!columns || columns.phase === 'failed')) void read(csv);
-                        }}
+                        aria-expanded={columns.open}
+                        aria-controls={columns.panelId}
+                        onClick={columns.toggle}
                     >
                         Choose CSV columns
                     </Button>
@@ -130,22 +159,7 @@ export const FileActions = ({
                 {others}
                 {children}
             </div>
-            {csv && (
-                <div id={panelId} className={styles.csvColumns} hidden={!open}>
-                    {columns?.phase === 'loading' && <p role="status">Reading the columns…</p>}
-                    {columns?.phase === 'failed' && (
-                        <p className={styles.errorLine} role="alert">
-                            {columns.text}
-                        </p>
-                    )}
-                    {columns?.phase === 'ready' &&
-                        (columns.optional.length > 0 ? (
-                            <ColumnChoice href={columns.href} optional={columns.optional} />
-                        ) : (
-                            <p>This file has no columns to leave out.</p>
-                        ))}
-                </div>
-            )}
+            {columns.panel}
         </>
     );
 };

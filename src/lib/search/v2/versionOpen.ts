@@ -263,6 +263,7 @@ export type OpenedFacts = {
     warnings?: Warning[];
     files?: Record<string, FactsFile>;
     citation?: { source?: string; url?: string; licence?: string }[];
+    cite_text?: string;
     next?: NextRequest[];
 };
 

@@ -555,7 +555,13 @@ test("a v2 answer's share body names each part's drawn version under the dataset
             },
         ],
         {
-            [SPEC]: { phase: 'ready', version: CV, dataset: MAPPED, rows: { items: [] } },
+            [SPEC]: {
+                phase: 'ready',
+                version: CV,
+                dataset: MAPPED,
+                rows: { items: [] },
+                summary: {},
+            },
             [OTHER]: { phase: 'loading' },
         },
     );
