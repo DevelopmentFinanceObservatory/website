@@ -1,8 +1,8 @@
 {
     "source": {
         "note": "Recorded from dfo-apis's tests/apis/search/v2_identity/test_slot_edit_journey.py (test_a_slot_item_edit_stores_on_route_5_and_reads_on_routes_6_4_and_7) with DFO_V2_IDENTITY=true: each exchange is the request the test sent and the app's response, as served. Each option in an option page states its edit as an `edits` list with one `set` entry. Rerecord when the v2 contract changes the option, edit or dataset shapes.",
-        "apis_commit": "6e2ba71134918257ac005facc1962966f4b1dfb4",
-        "contract_sha256": "d173431a1d78a425128590986c61da34067380d420081960b9118900d71e867e"
+        "apis_commit": "431b4f375690a609a7f23766c21e535ec3af580e",
+        "contract_sha256": "17cf9d742acbee1ee45e4cc4a33dc88ee1b2897d5ef459fc2c7ab516276ebdc0"
     },
     "exchanges": {
         "baseAnswer": {

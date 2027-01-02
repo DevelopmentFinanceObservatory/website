@@ -207,6 +207,8 @@ export type StudioModel = {
     /** A guest past the free prompts, queued ones counted, or whose bot check
      *  did not pass. */
     walled: boolean;
+    /** The guest's last free prompts wait for the bot check and are not spent. */
+    promptsWaiting: boolean;
     /** The free prompts a day the wall names. */
     guestPrompts: number;
     /** Below the phone breakpoint (false on the server and in hydration). */
@@ -535,12 +537,25 @@ export const useStudio = ({
 
     const guestCheck = useGuestCheck();
     const checked = guestCheckClear(guestCheck);
+    // Prompts asked that wait for the bot check. An answer to a plan or a
+    // question waits for it too and is no prompt.
+    const [held, setHeld] = useState(0);
 
     useEffect(() => {
         // A question that waits for the bot check is not sent yet.
         if (!checked && !reopeningRef.current) {
             sentRef.current = Math.min(sentRef.current, sentCount);
-            refundedRef.current = Math.min(refundedRef.current, refundedCount);
+
+            const unsent = sentCount - sentRef.current;
+
+            // A stopped question that leaves the transcript (droppedRefunds)
+            // gives back a prompt that `unsent` no longer has, so refunds
+            // past `unsent` are settled.
+            refundedRef.current = Math.max(
+                Math.min(refundedRef.current, refundedCount),
+                refundedCount - unsent,
+            );
+            setHeld(unsent - (refundedCount - refundedRef.current));
 
             return;
         }
@@ -550,6 +565,7 @@ export const useStudio = ({
 
         sentRef.current = sentCount;
         refundedRef.current = refundedCount;
+        setHeld(0);
 
         if (reopeningRef.current) {
             reopeningRef.current = false;
@@ -566,10 +582,11 @@ export const useStudio = ({
     // does the one that waits for the bot check.
     const outOfPrompts = guestOutOfPrompts({
         guest,
-        used: guestUsed + conversation.queued.length + (!checked && conversation.thinking ? 1 : 0),
+        used: guestUsed + conversation.queued.length + held,
         allowance: guestPrompts,
     });
     const walled = guestCheckBlocks(guestCheck) || outOfPrompts;
+    const promptsWaiting = outOfPrompts && !checked && guestUsed < guestPrompts;
     // Every prompt (landing, follow-up, card menu, a clicked chip) goes
     // through here: past the limit a guest's is dropped, the rest are counted
     // as usage (turn, intent and a typed prompt's length, never the text). A
@@ -590,7 +607,7 @@ export const useStudio = ({
         const event = promptEvent({
             guest,
             allowance: guestPrompts,
-            used: readGuestUsed(),
+            used: readGuestUsed() + held,
             queued,
             sent: sentCount,
             intent,
@@ -1327,6 +1344,7 @@ export const useStudio = ({
         solo,
         guest,
         walled,
+        promptsWaiting,
         guestPrompts,
         phone,
         chat: shownChat,
