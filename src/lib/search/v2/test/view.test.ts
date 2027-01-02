@@ -1265,7 +1265,7 @@ test('what the sentence and the page state is listed once', () => {
 
     const { notes } = aboutAnswer(part, null);
 
-    assert.deepEqual(notes, ['A note', '3 series are missing.']);
+    assert.deepEqual(notes, ['Defaulted', 'A note', '3 series are missing.']);
 });
 
 test("the panel reads the answer until the version's facts are in", () => {
