@@ -39,7 +39,6 @@ import type {
 import { asRecord } from '../asRecord.ts';
 import { refusalRetryable } from '../search/refusalRetryable.ts';
 import { warningsOf } from '../search/v2/warnings.ts';
-import { guestCheckClear, guestCheckEnd, readGuestCheck } from './guestCheck.ts';
 import { SIGN_IN_REQUIRED } from './studioAccess.ts';
 import { isTextTooLong, TEXT_TOO_LONG_MESSAGE } from './interruptText.ts';
 import { type LiveCard, periodFieldsOf } from './liveBackend.ts';
@@ -157,22 +156,6 @@ const streamStudio = async (
     { onFrame, onTurnIndex, onKeepAlive, onRefusal, onUnreachable }: StreamHandlers,
     signal?: AbortSignal,
 ): Promise<void> => {
-    // As the proxy refuses a guest whose check has not passed.
-    if (!guestCheckClear(readGuestCheck()) && !(await guestCheckEnd(signal))) {
-        const detail = 'The bot check did not pass, so this was not sent.';
-        const proxy = {
-            code: 'guest_verification_required',
-            upstreamStatus: null,
-            retryAfterSeconds: null,
-        };
-
-        if (!onRefusal?.({ status: 403, detail, error: null, proxy })) {
-            onFrame(transportError(detail));
-        }
-
-        return;
-    }
-
     let res: Response;
 
     try {

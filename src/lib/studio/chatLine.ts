@@ -212,6 +212,9 @@ export const stoppedReply = (preamble: string): string => preamble.trim() || STO
 // it (whileBusy).
 export const BUSY_LINE = 'Waiting for the conversation to be free';
 
+// The line while a guest's question waits for the bot check.
+export const CHECKING_GUEST = 'Waiting for the bot check';
+
 /**
  * The line across a wait for the conversation to be free, from the line
  * showing (`current`) and the wait's `seconds`, null when the wait ends.

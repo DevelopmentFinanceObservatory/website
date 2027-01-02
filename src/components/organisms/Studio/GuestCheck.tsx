@@ -9,8 +9,8 @@ import { setGuestCheck } from '@/lib/studio/guestCheck';
 import { registerStudioGuest } from '@/lib/studio/guestRegistration';
 import { useGuestCheck } from '@/lib/studio/useGuestCheck';
 
-// A script that a network drops without an error never calls back.
-const SILENCE_MS = 15_000;
+// A challenge that a network drops without an error may never call back.
+const SILENCE_MS = 45_000;
 
 const Attempt = ({ siteKey }: { siteKey: string }) => {
     const [asking, setAsking] = useState(false);
@@ -55,7 +55,7 @@ const Attempt = ({ siteKey }: { siteKey: string }) => {
                 onUnavailable={() => {
                     if (!registering.current) setGuestCheck('failed');
                 }}
-                onInteraction={() => setAsking(true)}
+                onInteraction={setAsking}
             />
         </div>
     );

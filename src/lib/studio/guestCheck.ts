@@ -36,31 +36,32 @@ export const guestCheckBlocks = ({ status }: GuestCheck): boolean =>
 export const guestCheckClear = ({ status }: GuestCheck): boolean =>
     status === 'none' || status === 'passed';
 
-/** Waits while the check runs, then says whether a question may be sent.
- *  Rejects with an AbortError when `signal` aborts first. */
-export const guestCheckEnd = (signal?: AbortSignal): Promise<boolean> =>
-    new Promise((resolve, reject) => {
-        const stop = () => {
-            unsubscribe();
-            signal?.removeEventListener('abort', onAbort);
-        };
-        const onAbort = () => {
-            stop();
-            reject(new DOMException('The wait was aborted.', 'AbortError'));
-        };
+// The status that ends the wait, or null once `signal` aborts.
+const waitFor = (
+    ended: (status: GuestCheckStatus) => boolean,
+    signal: AbortSignal,
+): Promise<GuestCheckStatus | null> =>
+    new Promise((resolve) => {
         const onChange = () => {
-            if (check.status === 'pending') return;
+            if (!signal.aborted && !ended(check.status)) return;
 
-            stop();
-            resolve(guestCheckClear(check));
+            unsubscribe();
+            signal.removeEventListener('abort', onChange);
+            resolve(signal.aborted ? null : check.status);
         };
         const unsubscribe = subscribeGuestCheck(onChange);
 
-        if (signal?.aborted) {
-            onAbort();
-            return;
-        }
-
-        signal?.addEventListener('abort', onAbort);
+        signal.addEventListener('abort', onChange);
         onChange();
     });
+
+/** Waits for the check to pass, through failed ones that are tried again.
+ *  False once `signal` aborts or the visitor leaves the Studio. */
+export const guestAccess = async (signal: AbortSignal): Promise<boolean> =>
+    (await waitFor((status) => status === 'passed' || status === 'none', signal)) === 'passed' &&
+    !signal.aborted;
+
+/** Waits until the check is not running, or `signal` aborts. */
+export const guestCheckEnd = async (signal: AbortSignal): Promise<void> => {
+    await waitFor((status) => status !== 'pending', signal);
+};

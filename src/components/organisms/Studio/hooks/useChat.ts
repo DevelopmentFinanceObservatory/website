@@ -54,6 +54,7 @@ import {
 } from '@/lib/studio/cardUnit';
 import {
     busyWaitLine,
+    CHECKING_GUEST,
     createStallWatch,
     createStepLine,
     createWorkingGrace,
@@ -64,6 +65,7 @@ import {
     WORKING,
     type ChatLine,
 } from '@/lib/studio/chatLine';
+import { guestAccess, guestCheckClear, readGuestCheck } from '@/lib/studio/guestCheck';
 import {
     createCanvasEdits,
     refusedRemoves,
@@ -2181,6 +2183,28 @@ export const useChat = (
                     abortRef.current = controller;
                     haltRef.current = halt;
                     runningRef.current = running;
+
+                    if (!guestCheckClear(readGuestCheck())) {
+                        let before: ChatLine | null = null;
+
+                        setState((prev) => {
+                            before = lineOf(prev);
+
+                            return withLine(prev, CHECKING_GUEST);
+                        });
+
+                        if (!(await guestAccess(controller.signal))) {
+                            // A Stop frees the queue. A visitor who left the
+                            // Studio sends nothing more.
+                            failed = !controller.signal.aborted;
+
+                            return;
+                        }
+
+                        setState((prev) =>
+                            prev.status === CHECKING_GUEST ? withChatLine(prev, before) : prev,
+                        );
+                    }
 
                     if (ready) {
                         await Promise.race([

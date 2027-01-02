@@ -15,19 +15,39 @@ declare global {
 
 const SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 
+// A network can drop the request without an error.
+const SCRIPT_TIMEOUT_MS = 15_000;
+
 // next/script keeps a failed load, so a later mount could not try again.
 let loading: Promise<void> | null = null;
+let failures = 0;
 const loadTurnstile = (): Promise<void> =>
     (loading ??= new Promise((resolve, reject) => {
         const script = document.createElement('script');
 
-        script.src = SCRIPT_SRC;
+        // The browser joins a request for the same address to one that hangs.
+        script.src = failures ? `${SCRIPT_SRC}&retry=${failures}` : SCRIPT_SRC;
         script.async = true;
-        script.onload = () => resolve();
-        script.onerror = () => {
+
+        const fail = () => {
+            clearTimeout(timer);
             script.remove();
             loading = null;
+            failures += 1;
             reject(new Error('The Turnstile script did not load.'));
+        };
+        const timer = setTimeout(fail, SCRIPT_TIMEOUT_MS);
+
+        script.onerror = fail;
+        script.onload = () => {
+            // A content blocker can answer with an empty script.
+            if (!window.turnstile) {
+                fail();
+                return;
+            }
+
+            clearTimeout(timer);
+            resolve();
         };
         document.head.append(script);
     }));
@@ -38,8 +58,8 @@ type TurnstileProps = {
     onToken: (token: string | null) => void;
     /** The script did not load (offline, blocked) or the check failed, so no token will come until it recovers. */
     onUnavailable: () => void;
-    /** Cloudflare asks the visitor to act. */
-    onInteraction?: () => void;
+    /** Cloudflare asks the visitor to act (true), or the visitor has (false). */
+    onInteraction?: (asking: boolean) => void;
 };
 
 /**
@@ -66,7 +86,8 @@ const Turnstile = ({ siteKey, onToken, onUnavailable, onInteraction }: Turnstile
             sitekey: siteKey,
             appearance: 'interaction-only',
             callback: (token: string) => handlers.current.onToken(token),
-            'before-interactive-callback': () => handlers.current.onInteraction?.(),
+            'before-interactive-callback': () => handlers.current.onInteraction?.(true),
+            'after-interactive-callback': () => handlers.current.onInteraction?.(false),
             'expired-callback': () => handlers.current.onToken(null),
             'error-callback': () => {
                 handlers.current.onToken(null);

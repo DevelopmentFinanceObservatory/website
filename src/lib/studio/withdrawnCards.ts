@@ -87,7 +87,7 @@ export const withdrawnData = async (
     fetchImpl: Fetch = globalFetch,
 ): Promise<string[]> => {
     // A guest's own card answers only once the guest is known.
-    await guestCheckEnd();
+    await guestCheckEnd(AbortSignal.timeout(CHECK_TIMEOUT_MS));
 
     const gate = gateOf(LIVE_REFRESH_CONCURRENCY);
 

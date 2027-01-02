@@ -1,55 +1,41 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { type GuestCheckStatus, setGuestCheck } from '../guestCheck.ts';
-import { runTurn, type StreamRefusal } from '../studioClient.ts';
+import { guestAccess, guestCheckEnd, retryGuestCheck, setGuestCheck } from '../guestCheck.ts';
 
-test('a question waits for the bot check, and leaves the page only once it passed', async (t) => {
+const settled = async (promise: Promise<unknown>) => {
+    const waiting = Symbol();
+    const first = await Promise.race([
+        promise,
+        new Promise((resolve) => setImmediate(resolve, waiting)),
+    ]);
+
+    return first === waiting ? 'waiting' : first;
+};
+
+test('a question waits through failed checks, and a Stop or leaving drops it', async (t) => {
     t.after(() => setGuestCheck('none'));
 
-    const fetched = t.mock.method(globalThis, 'fetch', async () => new Response(''));
-    const settle = () => new Promise((resolve) => setImmediate(resolve));
-    const ask = (signal?: AbortSignal) => {
-        const refusals: StreamRefusal[] = [];
-        const turn = runTurn(
-            'c1',
-            'Aid to Kenya',
-            {
-                onFrame: () => {},
-                onRefusal: (refusal) => {
-                    refusals.push(refusal);
-
-                    return true;
-                },
-            },
-            signal,
-        );
-
-        return { turn, refusals };
-    };
-
-    setGuestCheck('pending');
-    const early = ask();
-    await settle();
-    assert.equal(fetched.mock.callCount(), 0);
-    setGuestCheck('passed');
-    await early.turn;
-    assert.equal(fetched.mock.callCount(), 1);
-
-    for (const status of ['failed', 'limited', 'off'] satisfies GuestCheckStatus[]) {
-        setGuestCheck('pending');
-        const { turn, refusals } = ask();
-        setGuestCheck(status);
-        await turn;
-        assert.equal(refusals[0]?.proxy?.code, 'guest_verification_required', status);
-    }
-
-    setGuestCheck('pending');
     const stop = new AbortController();
-    const stopped = ask(stop.signal);
+
+    setGuestCheck('pending');
+    const question = guestAccess(new AbortController().signal);
+    const stopped = guestAccess(stop.signal);
+
+    assert.equal(await settled(question), 'waiting');
+    setGuestCheck('failed');
+    assert.equal(await settled(question), 'waiting');
+    await guestCheckEnd(new AbortController().signal);
     stop.abort();
-    await assert.rejects(stopped.turn, { name: 'AbortError' });
+    assert.equal(await settled(stopped), false);
+    retryGuestCheck();
     setGuestCheck('passed');
-    await settle();
-    assert.equal(fetched.mock.callCount(), 1);
+    assert.equal(await settled(question), true);
+
+    setGuestCheck('pending');
+    const left = guestAccess(new AbortController().signal);
+    setGuestCheck('none');
+    setGuestCheck('pending');
+    setGuestCheck('passed');
+    assert.equal(await settled(left), false);
 });
