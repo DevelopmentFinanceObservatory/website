@@ -1,6 +1,5 @@
 'use client';
 
-import Script from 'next/script';
 import { useCallback, useEffect, useRef } from 'react';
 
 type TurnstileApi = {
@@ -16,12 +15,43 @@ declare global {
 
 const SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 
+// A network can drop the request without an error.
+const SCRIPT_TIMEOUT_MS = 15_000;
+
+// next/script keeps a failed load, so a later mount could not try again.
+let loading: Promise<void> | null = null;
+let failures = 0;
+
+// The next mount asks for the script again.
+const dropLoad = (load: Promise<void>) => {
+    if (loading === load) {
+        loading = null;
+        failures += 1;
+    }
+};
+
+const loadTurnstile = (): Promise<void> =>
+    (loading ??= new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+
+        // The browser joins a request for the same address to one that hangs.
+        script.src = failures ? `${SCRIPT_SRC}&retry=${failures}` : SCRIPT_SRC;
+        script.async = true;
+        script.onerror = () => reject(new Error('The Turnstile script did not load.'));
+        // A content blocker can answer with an empty script.
+        script.onload = () =>
+            window.turnstile ? resolve() : reject(new Error('The Turnstile script is empty.'));
+        document.head.append(script);
+    }));
+
 type TurnstileProps = {
     siteKey: string;
     /** A fresh token, or null once it expires or the check fails. */
     onToken: (token: string | null) => void;
     /** The script did not load (offline, blocked) or the check failed, so no token will come until it recovers. */
     onUnavailable: () => void;
+    /** Cloudflare asks the visitor to act (true), or the visitor has (false). */
+    onInteraction?: (asking: boolean) => void;
 };
 
 /**
@@ -30,13 +60,13 @@ type TurnstileProps = {
  * is good for one request, so remount the widget (change its `key`) to get
  * the next one.
  */
-const Turnstile = ({ siteKey, onToken, onUnavailable }: TurnstileProps) => {
+const Turnstile = ({ siteKey, onToken, onUnavailable, onInteraction }: TurnstileProps) => {
     const container = useRef<HTMLDivElement>(null);
     const widget = useRef<string | null>(null);
-    const handlers = useRef({ onToken, onUnavailable });
+    const handlers = useRef({ onToken, onUnavailable, onInteraction });
 
     useEffect(() => {
-        handlers.current = { onToken, onUnavailable };
+        handlers.current = { onToken, onUnavailable, onInteraction };
     });
 
     const render = useCallback(() => {
@@ -48,6 +78,8 @@ const Turnstile = ({ siteKey, onToken, onUnavailable }: TurnstileProps) => {
             sitekey: siteKey,
             appearance: 'interaction-only',
             callback: (token: string) => handlers.current.onToken(token),
+            'before-interactive-callback': () => handlers.current.onInteraction?.(true),
+            'after-interactive-callback': () => handlers.current.onInteraction?.(false),
             'expired-callback': () => handlers.current.onToken(null),
             'error-callback': () => {
                 handlers.current.onToken(null);
@@ -56,12 +88,28 @@ const Turnstile = ({ siteKey, onToken, onUnavailable }: TurnstileProps) => {
         });
     }, [siteKey]);
 
-    // A remount after the script has loaded renders here. The first mount
-    // renders from the script's onReady.
     useEffect(() => {
-        render();
+        let left = false;
+        const load = loadTurnstile();
+        const fail = () => {
+            clearTimeout(timer);
+            dropLoad(load);
+
+            if (!left) handlers.current.onUnavailable();
+        };
+        const timer = setTimeout(fail, SCRIPT_TIMEOUT_MS);
+
+        // A script later than the limit still draws the widget.
+        load.then(() => {
+            clearTimeout(timer);
+
+            if (!left) render();
+        }, fail);
 
         return () => {
+            left = true;
+            clearTimeout(timer);
+
             if (widget.current) {
                 window.turnstile?.remove(widget.current);
                 widget.current = null;
@@ -69,17 +117,7 @@ const Turnstile = ({ siteKey, onToken, onUnavailable }: TurnstileProps) => {
         };
     }, [render]);
 
-    return (
-        <>
-            <Script
-                id="cf-turnstile"
-                src={SCRIPT_SRC}
-                onReady={render}
-                onError={() => handlers.current.onUnavailable()}
-            />
-            <div ref={container} />
-        </>
-    );
+    return <div ref={container} />;
 };
 
 export default Turnstile;

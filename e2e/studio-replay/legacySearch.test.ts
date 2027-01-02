@@ -330,6 +330,31 @@ test(
     },
 );
 
+/** The two reads the page makes of each definite part of `answer`: its version,
+ *  then the version's rows. */
+const rowReads = (answer: ReturnType<typeof generatedAnswer>) => {
+    const version = `cv_${'a1'.repeat(16)}`;
+    const handlers: Record<string, Handler> = {};
+    const expected: string[] = [];
+
+    for (const part of answer.parts) {
+        if (part.status !== 'definite') continue;
+
+        const versions = `/v2/datasets/${part.dataset.id}/versions`;
+        const rows = `${versions}/${version}/data`;
+
+        handlers[versions] = (route) =>
+            route.fulfill({ json: versionFacts({ dataset: part.dataset.id, id: version }) });
+        handlers[rows] = (route) =>
+            route.fulfill({
+                json: { items: [{ stat_var: 'Count_Person', time_period: '2020', value: 31415 }] },
+            });
+        expected.push(`POST ${versions}`, `GET ${rows}`);
+    }
+
+    return { handlers, expected };
+};
+
 test('native old edited link displays its restored answer without v1', replay, async (t) => {
     const restored = streamFixtures.keepAlive;
     assert.equal(restored.ends.kind, 'answer');
@@ -347,7 +372,9 @@ test('native old edited link displays its restored answer without v1', replay, a
             },
         ],
     });
+    const reads = rowReads(restored.ends.answer);
     const { page, calls, errors } = await view(t, new URLSearchParams({ s: encoded }), {
+        ...reads.handlers,
         '/api/search-restore': (route) => {
             assert.deepEqual(route.request().postDataJSON(), { permalink: encoded });
             return route.fulfill({
@@ -357,7 +384,8 @@ test('native old edited link displays its restored answer without v1', replay, a
         },
     });
     await page.getByText('Kenya', { exact: true }).first().waitFor();
-    assert.deepEqual(calls, ['POST /api/search-restore']);
+    await page.getByText('31,415', { exact: true }).waitFor();
+    assert.deepEqual(calls, ['POST /api/search-restore', ...reads.expected]);
     assert.deepEqual(errors, []);
 });
 
@@ -390,7 +418,9 @@ test('a restored link shows each stale edit beside its part or question', replay
             },
         ],
     });
+    const reads = rowReads(answer);
     const { page, calls, errors } = await view(t, new URLSearchParams({ s: encoded }), {
+        ...reads.handlers,
         '/api/search-restore': (route) =>
             route.fulfill({
                 contentType: 'text/event-stream',
@@ -417,7 +447,8 @@ test('a restored link shows each stale edit beside its part or question', replay
     await page.getByRole('status').filter({ hasText: missing }).waitFor();
     assert.equal(await page.getByText(present, { exact: true }).count(), 1);
     assert.equal(await page.getByText(missing, { exact: true }).count(), 1);
-    assert.deepEqual(calls, ['POST /api/search-restore']);
+    await page.getByText('31,415', { exact: true }).waitFor();
+    assert.deepEqual(calls, ['POST /api/search-restore', ...reads.expected]);
     assert.deepEqual(errors, []);
 });
 

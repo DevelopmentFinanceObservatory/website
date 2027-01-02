@@ -53,6 +53,8 @@ import {
     readOptionsPage,
     readPreviewJob,
     readRows,
+    type PreviewVersion,
+    readPreviewVersion,
     requestPreviewVersion,
 } from './datasets.ts';
 import {
@@ -399,6 +401,7 @@ export const useSearchRunV2 = ({
             (async () => {
                 let job = previewJobs.current.get(dataset) ?? null;
                 let version: string | null = null;
+                let facts: PreviewVersion | null = null;
                 let rowsOf = dataset;
                 let wait = 0;
 
@@ -408,6 +411,7 @@ export const useSearchRunV2 = ({
                             signal: within(PREVIEW_DEADLINE_MS),
                         });
 
+                        facts = requested;
                         version = requested.id;
                         rowsOf = requested.dataset.id;
                     } catch (error) {
@@ -440,9 +444,12 @@ export const useSearchRunV2 = ({
 
                 previewJobs.current.delete(dataset);
 
-                const rows = await readRows(rowsOf, version!, {
-                    signal: within(PREVIEW_DEADLINE_MS),
-                });
+                const signal = within(PREVIEW_DEADLINE_MS);
+                const [rows, summary] = await Promise.all([
+                    readRows(rowsOf, version!, { signal }),
+                    // The rows show without the version's facts, on the answer's own.
+                    facts ?? readPreviewVersion(rowsOf, version!, { signal }).catch(() => ({})),
+                ]);
 
                 send({
                     type: 'previewReady',
@@ -450,6 +457,7 @@ export const useSearchRunV2 = ({
                     version: version!,
                     versionDataset: rowsOf,
                     rows,
+                    summary,
                 });
             })().catch((error: unknown) => {
                 // A read from a run already replaced leaves the current

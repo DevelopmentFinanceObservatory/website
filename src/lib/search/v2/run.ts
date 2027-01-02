@@ -51,6 +51,7 @@ import type {
     Route,
     RowPage,
     SpecId,
+    VersionSummary,
 } from './types.ts';
 
 export type RunPhase = 'idle' | 'interpreting' | 'interpreted' | 'answered' | 'failed';
@@ -111,7 +112,13 @@ export type PartAction =
  *  key for a mapped id. */
 export type PreviewRows =
     | { phase: 'loading' }
-    | { phase: 'ready'; version: string; dataset: SpecId; rows: RowPage }
+    | {
+          phase: 'ready';
+          version: string;
+          dataset: SpecId;
+          rows: RowPage;
+          summary: VersionSummary;
+      }
     | { phase: 'failed'; failure: RunFailure };
 
 export type RunState = {
@@ -164,6 +171,7 @@ export type RunEvent =
           version: string;
           versionDataset: SpecId;
           rows: RowPage;
+          summary: VersionSummary;
       }
     | { type: 'previewFailed'; dataset: SpecId; failure: RunFailure };
 
@@ -322,6 +330,7 @@ export const runReducer = (state: RunState, event: RunEvent): RunState => {
                         version: event.version,
                         dataset: event.versionDataset,
                         rows: event.rows,
+                        summary: event.summary,
                     },
                 },
             };

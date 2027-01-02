@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 
 import styles from '../DataSearch.module.scss';
 
+import partStyles from './AnswerParts.module.scss';
+
 const SEEN_KEY = 'dfo.search.refineHintSeen';
 
 // Whether this browser has already been told. A functional preference — it
@@ -71,8 +73,10 @@ const SearchHint = () => {
     }
 
     return (
-        <p className={styles.hint}>
-            <span className={styles.hintBubble}>Tap underlined values to refine your results</span>
+        <p className={partStyles.hint}>
+            <span className={partStyles.hintBubble}>
+                Tap underlined values to refine your results
+            </span>
         </p>
     );
 };

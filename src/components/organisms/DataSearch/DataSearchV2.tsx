@@ -19,11 +19,14 @@ import SearchShareModal from './SearchShareModal';
 import StudioOffer from './StudioOffer';
 import {
     PartView,
+    type PartPlace,
     RefusalCallout,
     SearchCatalogueContext,
     SearchGuestContext,
 } from './v2/PartView';
-import { OpenedLinkView, PartVersionActions } from './v2/VersionPanel';
+import partStyles from './v2/AnswerParts.module.scss';
+import SearchHint from './v2/SearchHint';
+import { OpenedLinkView } from './v2/VersionPanel';
 
 import Button from '@/components/atoms/Button/Button';
 import DataPrompt from '@/components/molecules/DataPrompt/DataPrompt';
@@ -49,6 +52,7 @@ import { problemText } from '@/lib/search/problemText';
 import { ROUTE_TO_STUDIO } from '@/lib/search/studioHandoff';
 import { guestPromptsSeen, type RouteStayTrigger } from '@/lib/search/studioRoute';
 import { useDataSearchV2 } from '@/lib/search/v2/useDataSearchV2';
+import { AUTO_PREVIEW_ROWS } from '@/lib/search/v2/datasets';
 import { canRetry, type RunFailure } from '@/lib/search/v2/run';
 import type { ViewAction } from '@/lib/search/v2/view';
 import {
@@ -81,12 +85,12 @@ const failureText = (failure: RunFailure | null, guest: boolean): string =>
  * The search page on the v2 answer (route 4), chosen by data/page.tsx while
  * V2_SEARCH_ENABLED is on. It takes DataSearch's props and markup: the idle
  * prompt, the interpretation skeleton while the parts stream, each part
- * with its menus, preview and Why rows, the callouts and candidate cards,
+ * with its menus, panel, notes and rows, the callouts and candidate cards,
  * a declined answer's callout, and the failed state. The Studio route
  * offers Studio or moves to it as DataSearch does, with the trace id of
  * route 4's `accepted` event. Every data read is on the `/v2` version path
  * (src/lib/search/v2/versionOpen): a definite part downloads its dataset's
- * latest version's files and copies its permalink (PartVersionActions), the
+ * latest version's files and copies its permalink (DatasetPanel), the
  * answer shares its parts' datasets and versions, and a share, a version
  * link or a dataset permalink opens as its versions' facts (OpenedLinkView).
  * An edited permalink (`s`) restores its saved edits through the site.
@@ -161,13 +165,33 @@ const DataSearchV2 = ({
     };
 
     // An ask with a question of its own puts that question in the URL.
+    const actedRef = useRef<number | null>(null);
     const act = (index: number, action: ViewAction, editKind: EditKind) => {
         if (action.kind === 'ask' && action.request.question !== undefined) {
             writeQuery(action.request.question);
         }
 
+        actedRef.current = index;
         search.act(index, action, editKind);
     };
+
+    // An edit can replace the control that made it, which drops the keyboard
+    // focus to the body. It goes to the part the edit answered, or to the page
+    // where the edit asks a new question.
+    useEffect(() => {
+        const index = actedRef.current;
+        const section = sectionRef.current;
+
+        if (index === null || search.actions[index]?.phase === 'loading') return;
+
+        actedRef.current = null;
+
+        if (document.activeElement === document.body) {
+            const target = section?.querySelector<HTMLElement>(`[data-part="${index}"]`) ?? section;
+
+            target?.focus({ preventScroll: true });
+        }
+    }, [phase, search.parts, search.actions, sectionRef]);
 
     // The homepage's `via` is read and stripped.
     const submitRef = useRef(submit);
@@ -210,6 +234,25 @@ const DataSearchV2 = ({
         },
         [],
     );
+
+    // Reading a dataset's rows builds its version, so the page reads by itself
+    // only what is small, and only for an answer that stays on this page.
+    const unread =
+        phase === 'answered' && move !== 'auto'
+            ? search.parts.flatMap(({ part }) =>
+                  part.status === 'definite' &&
+                  !isWithdrawn(part) &&
+                  !search.previews[part.dataset.id] &&
+                  (part.coverage?.rows ?? Infinity) <= AUTO_PREVIEW_ROWS
+                      ? [part.dataset.id]
+                      : [],
+              )
+            : [];
+    const readRows = useEffectEvent(() => unread.forEach((dataset) => search.preview(dataset)));
+    const unreadKey = unread.join();
+    useEffect(() => {
+        if (unreadKey) readRows();
+    }, [unreadKey]);
 
     const startNew = useCallback(() => {
         // The saved link can use v2 even while bare /data serves the v1 editor.
@@ -289,7 +332,13 @@ const DataSearchV2 = ({
         search.parts.every(({ part }) => isWithdrawn(part));
     const studioCard = studioOffered && !allWithdrawn;
     const onStudio = studioOffered || !studioSeed ? undefined : search.studioClick;
-    const severalParts = search.parts.length > 1;
+    const severalParts =
+        Math.max(search.parts.length, phase === 'answered' ? 0 : interpreted.length) > 1;
+    const held = search.parts.flatMap(({ part }) =>
+        part.status === 'definite' && !isWithdrawn(part) ? [part] : [],
+    );
+    const place: PartPlace =
+        held.length === 0 || move === 'auto' ? 'inline' : severalParts ? 'several' : 'only';
     const spent =
         search.failure?.kind === 'problem' && search.failure.problem.code === 'allowance_exhausted';
     const savedAnswerNotices = [...savedEditNotices(search.answer?.warnings)].filter(
@@ -318,10 +367,125 @@ const DataSearchV2 = ({
             : result;
     };
 
+    const eyebrow = held.length > 0 ? 'Your Dataset' : 'Your Query';
+    const answered = phase === 'answered' && move !== 'auto';
+    const share = answered && sharedParts.length > 0 ? () => setShareOpen(true) : undefined;
+    // A definite answer hands its datasets to Studio, as the v1 panel's Studio
+    // button does; a route that offers Studio shows its own card instead.
+    const studio = share && onStudio;
+    const startNewButton = answered && (
+        <Button variant="outline" onClick={startNew}>
+            Start New
+        </Button>
+    );
+
+    const notices = (
+        <>
+            {move !== 'auto' &&
+                savedAnswerNotices.map(([index, text]) => (
+                    <p key={index} className={styles.stepsLine} role="status">
+                        {text}
+                    </p>
+                ))}
+            {move === 'auto' ? (
+                <StudioMove
+                    armed={moveArmed}
+                    onStart={() => {}}
+                    onElapsed={search.moveToStudio}
+                    onStay={() => stay('button')}
+                />
+            ) : (
+                search.stayed &&
+                studioCard && (
+                    <StudioOffer
+                        onStudio={search.studioClick}
+                        inPlace
+                        focusOnMount={search.stayed.trigger === 'button'}
+                    />
+                )
+            )}
+        </>
+    );
+
+    const offer = studioCard && !search.stayed && move !== 'auto' && (
+        <StudioOffer
+            onStudio={search.studioClick}
+            onData={move === 'out_of_prompts' ? () => stay('out_of_prompts') : undefined}
+        />
+    );
+
+    const parts =
+        move !== 'auto' &&
+        search.parts.map(({ index, part }) => (
+            <PartView
+                key={index}
+                index={index}
+                part={part}
+                place={place}
+                prefix={severalParts ? (part.question ?? null) : null}
+                {...(place === 'only' && {
+                    lead: (
+                        <>
+                            <p className={styles.eyebrow}>{eyebrow}</p>
+                            {notices}
+                            <SearchHint />
+                        </>
+                    ),
+                    actions: startNewButton,
+                    after: offer,
+                    onShare: share,
+                    onPanelStudio: studio,
+                })}
+                action={search.actions[index]}
+                preview={part.status === 'definite' ? search.previews[part.dataset.id] : undefined}
+                options={search.options}
+                onPreview={search.preview}
+                onAct={(action, editKind) => act(index, action, editKind)}
+                onPickReading={(card) => {
+                    actedRef.current = index;
+                    search.pickReading(index, card);
+                }}
+                onStudio={onStudio}
+            />
+        ));
+
+    const closing = (
+        <>
+            {move !== 'auto' && declined && (
+                <RefusalCallout
+                    callout={declined}
+                    onAct={(action, editKind) => act(0, action, editKind)}
+                    onStudio={onStudio}
+                />
+            )}
+            {offer}
+            {answered && (
+                <div className={styles.actions}>
+                    {share && (
+                        <Button variant="outline" onClick={share}>
+                            Share
+                        </Button>
+                    )}
+                    {studio && (
+                        <Button variant="outline" onClick={studio}>
+                            Studio
+                        </Button>
+                    )}
+                    {startNewButton}
+                </div>
+            )}
+        </>
+    );
+
     return (
         <SearchGuestContext value={guest}>
             <SearchCatalogueContext value={catalogue}>
-                <section ref={sectionRef} className={styles.section} data-nav-dark="true">
+                <section
+                    ref={sectionRef}
+                    className={classNames(styles.section, partStyles.answer)}
+                    tabIndex={-1}
+                    data-nav-dark="true"
+                >
                     {openedLink && (
                         <div className={styles.result}>
                             <div className={classNames(styles.hero, styles.heroBare)}>
@@ -437,145 +601,58 @@ const DataSearchV2 = ({
                         phase === 'interpreted' ||
                         phase === 'answered') && (
                         <div className={styles.result}>
-                            <div className={classNames(styles.hero, styles.heroBare)}>
-                                <div className={styles.heroMain}>
-                                    <p className={styles.eyebrow}>
-                                        {search.parts.some(({ part }) => part.status === 'definite')
-                                            ? 'Your Dataset'
-                                            : 'Your Query'}
-                                    </p>
-                                    <h1 className={styles.query}>{displayQuery}</h1>
-
-                                    {move !== 'auto' &&
-                                        savedAnswerNotices.map(([index, text]) => (
-                                            <p
-                                                key={index}
-                                                className={styles.stepsLine}
-                                                role="status"
-                                            >
-                                                {text}
-                                            </p>
-                                        ))}
-
-                                    {move === 'auto' ? (
-                                        <StudioMove
-                                            armed={moveArmed}
-                                            onStart={() => {}}
-                                            onElapsed={search.moveToStudio}
-                                            onStay={() => stay('button')}
-                                        />
-                                    ) : (
-                                        search.stayed &&
-                                        studioCard && (
-                                            <StudioOffer
-                                                onStudio={search.studioClick}
-                                                inPlace
-                                                focusOnMount={search.stayed.trigger === 'button'}
-                                            />
-                                        )
-                                    )}
-
-                                    {move !== 'auto' && search.parts.length === 0 && !declined && (
-                                        <>
-                                            <p className={styles.stepsLine} aria-live="polite">
-                                                Resolving
-                                                {interpreted.length > 1 &&
-                                                    ` — ${search.stream.progress} of ${interpreted.length} parts`}
-                                                …
-                                            </p>
-                                            {interpreted.length > 1 && (
-                                                <ul
-                                                    className={styles.departures}
-                                                    aria-hidden="true"
-                                                >
-                                                    {interpreted.map((part) => (
-                                                        <li key={part.index}>{part.question}</li>
-                                                    ))}
-                                                </ul>
+                            {place === 'only' ? (
+                                parts
+                            ) : (
+                                <>
+                                    <div className={classNames(styles.hero, styles.heroBare)}>
+                                        <div className={styles.heroMain}>
+                                            <p className={styles.eyebrow}>{eyebrow}</p>
+                                            <h1 className={styles.query}>{displayQuery}</h1>
+                                            {notices}
+                                            {move !== 'auto' &&
+                                                search.parts.length === 0 &&
+                                                !declined && (
+                                                    <>
+                                                        <p
+                                                            className={styles.stepsLine}
+                                                            aria-live="polite"
+                                                        >
+                                                            Resolving
+                                                            {interpreted.length > 1 &&
+                                                                ` — ${search.stream.progress} of ${interpreted.length} parts`}
+                                                            …
+                                                        </p>
+                                                        {interpreted.length > 1 && (
+                                                            <ul
+                                                                className={styles.departures}
+                                                                aria-hidden="true"
+                                                            >
+                                                                {interpreted.map((part) => (
+                                                                    <li key={part.index}>
+                                                                        {part.question}
+                                                                    </li>
+                                                                ))}
+                                                            </ul>
+                                                        )}
+                                                    </>
+                                                )}
+                                            {place === 'inline' && (
+                                                <>
+                                                    {parts}
+                                                    {closing}
+                                                </>
                                             )}
+                                        </div>
+                                    </div>
+                                    {place === 'several' && (
+                                        <>
+                                            {parts}
+                                            <div className={partStyles.closing}>{closing}</div>
                                         </>
                                     )}
-
-                                    {move !== 'auto' &&
-                                        search.parts.map(({ index, part }) => (
-                                            <div key={index}>
-                                                <PartView
-                                                    part={part}
-                                                    prefix={
-                                                        severalParts
-                                                            ? (part.question ?? null)
-                                                            : null
-                                                    }
-                                                    action={search.actions[index]}
-                                                    preview={
-                                                        part.status === 'definite'
-                                                            ? search.previews[part.dataset.id]
-                                                            : undefined
-                                                    }
-                                                    options={search.options}
-                                                    onPreview={search.preview}
-                                                    onAct={(action, editKind) =>
-                                                        act(index, action, editKind)
-                                                    }
-                                                    onPickReading={(card) =>
-                                                        search.pickReading(index, card)
-                                                    }
-                                                    onStudio={onStudio}
-                                                />
-                                                {part.status === 'definite' &&
-                                                    !isWithdrawn(part) && (
-                                                        <PartVersionActions
-                                                            key={part.dataset.id}
-                                                            dataset={part.dataset.id}
-                                                        />
-                                                    )}
-                                            </div>
-                                        ))}
-
-                                    {move !== 'auto' && declined && (
-                                        <RefusalCallout
-                                            callout={declined}
-                                            onAct={(action, editKind) => act(0, action, editKind)}
-                                            onStudio={onStudio}
-                                        />
-                                    )}
-
-                                    {studioCard && !search.stayed && move !== 'auto' && (
-                                        <StudioOffer
-                                            onStudio={search.studioClick}
-                                            onData={
-                                                move === 'out_of_prompts'
-                                                    ? () => stay('out_of_prompts')
-                                                    : undefined
-                                            }
-                                        />
-                                    )}
-
-                                    {phase === 'answered' && move !== 'auto' && (
-                                        <div className={styles.actions}>
-                                            {sharedParts.length > 0 && (
-                                                <Button
-                                                    variant="outline"
-                                                    onClick={() => setShareOpen(true)}
-                                                >
-                                                    Share
-                                                </Button>
-                                            )}
-                                            {/* A definite answer hands its datasets to Studio, as
-                                            the v1 panel's Studio button does; a route that
-                                            offers Studio shows its own card instead. */}
-                                            {sharedParts.length > 0 && onStudio && (
-                                                <Button variant="outline" onClick={onStudio}>
-                                                    Studio
-                                                </Button>
-                                            )}
-                                            <Button variant="outline" onClick={startNew}>
-                                                Start New
-                                            </Button>
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
+                                </>
+                            )}
                         </div>
                     )}
 

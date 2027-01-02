@@ -4,16 +4,12 @@ import { use, useEffect, useEffectEvent, useState } from 'react';
 
 import styles from '../DataSearch.module.scss';
 
+import { CiteAs } from './AboutAnswer';
 import { FileActions } from './FileActions';
 import { PreviewGrid, SearchGuestContext } from './PartView';
 
 import Button from '@/components/atoms/Button/Button';
-import { useLeaveSignal } from '@/hooks/useLeaveSignal';
-import { downloadFile } from '@/lib/download';
 import {
-    datasetLinkHref,
-    DOWNLOAD_FORMATS,
-    latestFile,
     openVersions,
     openedShareOf,
     seriesRows,
@@ -25,74 +21,9 @@ import {
     type OpenedShare,
     type OpenedVersion,
     type UnopenedVersion,
-    type VersionDownloadLink,
     type VersionTarget,
 } from '@/lib/search/v2/versionOpen';
 import { withdrawnLinkText } from '@/lib/search/withdrawn';
-
-/**
- * A definite part's version actions on the v2 answer: a download of each
- * file of its dataset's latest version (route 8, then route 11's 302 to
- * storage), and a copy of its permalink (`/data?spec=`), which opens the
- * dataset, edited or not, at its latest version.
- */
-export const PartVersionActions = ({ dataset }: { dataset: string }) => {
-    const [state, setState] = useState<
-        { phase: 'idle' } | { phase: 'loading' } | { phase: 'failed'; text: string }
-    >({ phase: 'idle' });
-    const guest = use(SearchGuestContext);
-    const [copied, setCopied] = useState(false);
-    const leaveSignal = useLeaveSignal();
-
-    const download = async (format: VersionDownloadLink['format']) => {
-        const signal = leaveSignal();
-
-        setState({ phase: 'loading' });
-
-        try {
-            downloadFile((await latestFile(dataset, format, { signal })).open);
-            setState({ phase: 'idle' });
-        } catch (error) {
-            if (signal.aborted) return;
-
-            setState({ phase: 'failed', text: versionFailureText(error, guest) });
-        }
-    };
-
-    const copyLink = async () => {
-        await navigator.clipboard.writeText(
-            new URL(datasetLinkHref([dataset]), window.location.origin).href,
-        );
-        setCopied(true);
-    };
-
-    return (
-        <FileActions
-            csv={(signal) => latestFile(dataset, 'csv', { signal })}
-            downloads={DOWNLOAD_FORMATS.map(({ format, label }) => (
-                <Button
-                    key={format}
-                    variant="outline"
-                    small
-                    disabled={state.phase === 'loading'}
-                    onClick={() => void download(format)}
-                >
-                    {`Download ${label}`}
-                </Button>
-            ))}
-        >
-            <Button variant="outline" small onClick={() => void copyLink()}>
-                {copied ? 'Link Copied' : 'Copy Link'}
-            </Button>
-            {state.phase === 'loading' && (
-                <p className={styles.stepsLine} aria-live="polite">
-                    Preparing the file…
-                </p>
-            )}
-            {state.phase === 'failed' && <p className={styles.errorLine}>{state.text}</p>}
-        </FileActions>
-    );
-};
 
 const SavedFile = ({ href }: { href: string }) => (
     <Button variant="outline" small href={href} prefetch={false} download>
@@ -166,6 +97,7 @@ const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
                     total: { ...facts.coverage, dimensions: facts.dimensions },
                 }}
             />
+            {facts.cite_text && <CiteAs text={facts.cite_text} />}
             <FileActions
                 csv={
                     csv &&

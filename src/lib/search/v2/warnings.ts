@@ -52,6 +52,7 @@ const WARNING_TEXT: Record<string, string> = {
     unit_per_series: 'Each series is in its own unit',
     sums_components: 'The series adds its components together',
     splices_components: 'The series joins its components end to end',
+    members_absent_from_graph: 'Some of the series asked for are not in the data',
     saved_edit_stale: 'A saved edit no longer matches this answer',
 };
 
@@ -76,12 +77,20 @@ const codeWords = (code: string): string => {
     return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-/** A warning's line. A warning reads its detail as the API wrote it, which
- *  names the members it is about, whether or not the page knows its code; one
- *  with none reads the code's text (WARNING_TEXT), or the code in words, then
- *  the members its `params` name. */
+/** A graph id in a sentence: a path such as `dc/base/X`, or a long id of joined
+ *  words. */
+const GRAPH_ID = /\b(dc|provenance|country|dfo)\/\w|\b(?=\w*_)\w{32,}/;
+
+/** A warning's line: its detail as the API wrote it, without a closing list of
+ *  graph ids. One with no detail, or with an id elsewhere in it, reads the
+ *  code's text (WARNING_TEXT), or the code in words, then the members its
+ *  `params` name. */
 export const warningText = (warning: Warning): string => {
-    if (warning.detail) return warning.detail;
+    const detail = warning.detail?.replace(/: [^:]*$/, (list) =>
+        GRAPH_ID.test(list) ? '.' : list,
+    );
+
+    if (detail && !GRAPH_ID.test(detail)) return detail;
 
     const members = labelsOf(warning.params?.members);
     const text = WARNING_TEXT[warning.code] ?? codeWords(warning.code);

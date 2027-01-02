@@ -1,9 +1,9 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
-import GuestVerification from './GuestVerification';
+import GuestCheck from './GuestCheck';
 
 import { StudioProvider } from './hooks/studioContext';
 import { type StudioProps, useStudio } from './hooks/useStudio';
@@ -39,20 +39,17 @@ const Studio = ({
     guestVerification,
     ...props
 }: StudioProps & {
+    /** set for a guest whose visit still needs the bot check */
     guestVerification?: { siteKey: string | null };
 }) => {
-    const [verified, setVerified] = useState(false);
-
-    if (props.guest && !props.shared && guestVerification && !verified) {
-        return (
-            <GuestVerification
-                siteKey={guestVerification.siteKey}
-                onVerified={() => setVerified(true)}
-            />
-        );
-    }
-
-    return <StudioBody {...props} />;
+    return (
+        <>
+            {props.guest && !props.shared && guestVerification && (
+                <GuestCheck siteKey={guestVerification.siteKey} />
+            )}
+            <StudioBody {...props} />
+        </>
+    );
 };
 
 export default Studio;

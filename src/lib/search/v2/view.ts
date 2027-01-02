@@ -48,12 +48,14 @@ import type {
     OptionItem,
     OptionOther,
     Part,
+    PartDefinite,
     PartPreview,
     Refusal,
     SettledBy,
     SpecId,
     Token,
     TokenSegment,
+    VersionSummary,
     Warning,
 } from './types.ts';
 import type { DescriptionUnit } from '../../studio/description.ts';
@@ -410,23 +412,62 @@ export const datasetScope = ({ axis, options }: ScopeAxis): ScopeAxis => ({
     options: options.filter(({ action }) => action?.kind !== 'edit'),
 });
 
-/** The answer states unit scope alternatives (relation `scope`, axis `unit`):
- *  the part's unit token opens the currency picker only then, else it is
- *  plain words. */
-export const offersUnitScope = (part: Part): boolean =>
-    scopeOptions(part).some(({ axis }) => axis === 'unit');
+/** Each scope axis in words, as a menu's title and a fact's label. */
+const AXIS_TITLES: Record<string, string> = {
+    unit: 'Unit',
+    source: 'Source',
+    measure_basis: 'Kind of payment',
+    flow_scope: 'Flows counted',
+    sector: 'Sector',
+    region: 'Region',
+    donor: 'Donors',
+    recipient: 'Recipients',
+};
+
+export const axisTitle = (axis: string): string =>
+    AXIS_TITLES[axis] ?? sentenceCase(axisWords(axis));
+
+/** The axes each kind of sentence token changes. */
+const TOKEN_AXES: Record<string, readonly string[]> = {
+    unit: ['unit'],
+    source: ['source'],
+    measure: ['measure_basis', 'flow_scope'],
+};
+
+/** The scope axes `token` opens, each with a choice to make: an axis whose
+ *  options all lack an action has none, but for the unit, whose picker reads
+ *  more currencies than the answer lists. */
+export const tokenAxes = (token: Token, axes: readonly ScopeAxis[]): ScopeAxis[] =>
+    (TOKEN_AXES[token.kind] ?? []).flatMap(
+        (name) =>
+            axes.find(
+                ({ axis, options }) =>
+                    axis === name && (name === 'unit' || options.some(({ action }) => action)),
+            ) ?? [],
+    );
+
+/** The axes the sentence's own menus hold in full. A definite part's unit
+ *  token is left out: its picker lists currencies alone. */
+export const placedAxes = (part: Part, axes: readonly ScopeAxis[]): Set<string> =>
+    new Set(
+        (part.tokens ?? [])
+            .flatMap((token) => tokenAxes(token, axes).slice(0, part.status === 'definite' ? 2 : 1))
+            .map(({ axis }) => axis)
+            .filter((axis) => axis !== 'unit' || part.status !== 'definite'),
+    );
 
 /** "Also available": the related measures, then the `alternate` readings,
  *  each its dataset, then every scope option the answer offers an edit for
- *  that has data. */
-export const alsoAvailable = (part: Part): ViewEntry[] => [
+ *  that has data, but for the axes in `placed`, which the sentence's own
+ *  menus hold. */
+export const alsoAvailable = (part: Part, placed: ReadonlySet<string> = new Set()): ViewEntry[] => [
     ...measureMenu(part).related,
     ...ofRelation(part, 'alternate').map((alternative) =>
         datasetEntry(alternative, null, alternative.sentence ?? alternative.reason ?? null),
     ),
-    ...scopeOptions(part).flatMap(({ options }) =>
+    ...scopeOptions(part).flatMap(({ axis, options }) =>
         options.flatMap((option) =>
-            option.action && option.available
+            option.action && option.available && !placed.has(axis)
                 ? [
                       {
                           key: option.key,
@@ -441,6 +482,101 @@ export const alsoAvailable = (part: Part): ViewEntry[] => [
         ),
     ),
 ];
+
+// ---------------------------------------------------------------------------
+// Years
+// ---------------------------------------------------------------------------
+
+export type YearsChoice = {
+    /** the years the part reads, as the inputs open */
+    from: string;
+    to: string;
+    /** the years its series hold data in, when the answer states them */
+    data: { from: number; to: number } | null;
+    /** the part reads every year with data */
+    all: boolean;
+};
+
+/** What a period token's menu opens with: the years the token's words name,
+ *  else the years served. Words that name one side alone ("since 2015") leave
+ *  the other open, as the part's window is. */
+export const yearsChoice = ({ coverage }: Pick<Part, 'coverage'>, token: Token): YearsChoice => {
+    const text = token.text.trim();
+    const named = (text.match(/\b\d{4}\b/g) ?? []).map(Number);
+    const served = named.length === 0;
+    const from = served
+        ? (coverage?.from ?? null)
+        : /^until\b/i.test(text)
+          ? null
+          : Math.min(...named);
+    const to = served ? (coverage?.to ?? null) : /^since\b/i.test(text) ? null : Math.max(...named);
+    const years = coverage?.years_with_data;
+
+    return {
+        from: from === null ? '' : String(from),
+        to: to === null ? '' : String(to),
+        data: years ? { from: years.from, to: years.to } : null,
+        all:
+            years !== undefined &&
+            (from !== null || to !== null) &&
+            (from ?? years.from) <= years.from &&
+            (to ?? years.to) >= years.to,
+    };
+};
+
+/** The held-back years the part serves, which an edit of its window has to ask
+ *  for again, since the edit replaces the window whole. */
+const servedRuns = ({ coverage }: Pick<PartDefinite, 'coverage'>): { include?: string[] } => {
+    const kinds = new Set(
+        (coverage?.held_back_runs ?? [])
+            .filter(({ served }) => served)
+            .map(({ partial }) => (partial ? 'partial' : 'projected')),
+    );
+
+    return kinds.size > 0 ? { include: [...kinds] } : {};
+};
+
+const yearOf = (text: string): number | null | undefined => {
+    if (text.trim() === '') return null;
+
+    return /^\d{4}$/.test(text.trim()) ? Number(text) : undefined;
+};
+
+/** The edit that reads `from` to `to`, an empty side left open and two years
+ *  in the wrong order swapped. Null when both are empty or one is no year. */
+export const yearsAction = (
+    part: Pick<PartDefinite, 'coverage' | 'dataset'>,
+    from: string,
+    to: string,
+): ViewAction | null => {
+    const first = yearOf(from);
+    const last = yearOf(to);
+
+    if (first === undefined || last === undefined || (first === null && last === null)) return null;
+
+    const swapped = first !== null && last !== null && first > last;
+    const [start, end] = swapped ? [last, first] : [first, last];
+
+    return {
+        kind: 'edit',
+        edit: {
+            base: part.dataset.id,
+            set: {
+                window: {
+                    kind: 'range',
+                    ...servedRuns(part),
+                    ...(start !== null && { from: start }),
+                    ...(end !== null && { to: end }),
+                },
+            },
+        },
+    };
+};
+
+export const allYearsAction = (part: Pick<PartDefinite, 'coverage' | 'dataset'>): ViewAction => ({
+    kind: 'edit',
+    edit: { base: part.dataset.id, set: { window: { kind: 'all', ...servedRuns(part) } } },
+});
 
 // ---------------------------------------------------------------------------
 // Role pickers (route 7)
@@ -1012,10 +1148,17 @@ const nameLines = (names: readonly Name[]): WhyLine[] =>
                 name.kind !== 'code' && 'origin' in name && name.origin === origin,
         );
 
-        if (named.length === 0) return [];
-
-        const labels = [...new Set(named.map((name) => name.label))];
+        // A name the graph has no label for is worded by its id, which says nothing.
+        const labels = [
+            ...new Set(
+                named.flatMap(({ label }) => (/^(provenance|dc)\//.test(label) ? [] : [label])),
+            ),
+        ];
         const nodes = [...new Set(named.flatMap((name) => (name.node ? [name.node] : [])))];
+
+        // The provider's own report is said without the source's name too.
+        if (named.length === 0 || (labels.length === 0 && origin !== 'provider_reported'))
+            return [];
 
         return [
             {
@@ -1023,7 +1166,7 @@ const nameLines = (names: readonly Name[]): WhyLine[] =>
                 key: `name:${origin}`,
                 code: origin,
                 about: null,
-                text: `${lead}: ${labels.join(', ')}`,
+                text: labels.length > 0 ? `${lead}: ${labels.join(', ')}` : lead,
                 nodes,
                 action: null,
             },
@@ -1040,10 +1183,13 @@ const SETTLED_LEADS: Record<SettledBy, string> = {
 };
 
 /** One line per rule axis the part states what settled: the active
- *  option's label, led by how it was settled. */
+ *  option's label, led by how it was settled. A name line already states an
+ *  option that one of the part's names has the label of. */
 const scopeLines = (part: Part): WhyLine[] =>
     ofRelation(part, 'scope').flatMap((alternative): WhyLine[] =>
-        alternative.active && alternative.settled_by
+        alternative.active &&
+        alternative.settled_by &&
+        !part.names?.some((name) => 'label' in name && name.label === alternative.label)
             ? [
                   {
                       kind: 'scope',
@@ -1121,32 +1267,43 @@ const uniqueKeys = (lines: WhyLine[]): WhyLine[] => {
     });
 };
 
-/** An axis property in words: camel case split, a leading `crs` dropped
- *  (crsTypeOfFinance reads "type of finance"). */
+/** An axis property in words: camel case split, a leading table name dropped
+ *  (crsTypeOfFinance reads "type of finance", dac2aAidType "aid type"). */
 const axisWords = (axis: string): string =>
-    (axis.startsWith('crs') ? axis.slice(3) : axis)
+    axis
+        .replace(/^(crs|dac\d[ab]?)(?=[A-Z])/, '')
+        .replaceAll('_', ' ')
         .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
         .toLowerCase();
+
+const sentenceCase = (words: string): string => `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 
 /** One line per axis a definite part leaves open: how many values its data
  *  holds there, and how many of its series state none. An axis bound to
  *  several codes is not open. */
-const openAxisLines = (part: Part): WhyLine[] =>
+const openAxes = (part: Part): { axis: string; summable: boolean; text: string }[] =>
     part.status === 'definite'
         ? (part.open_axes ?? [])
               .filter(({ bound }) => !bound)
-              .map((open) => ({
-                  kind: 'open_axis',
-                  key: `open_axis:${open.axis}`,
-                  code: open.axis,
-                  about: open.axis,
-                  text: `Left open: ${axisWords(open.axis)}, ${open.distinct} ${
-                      open.distinct === 1 ? 'value' : 'values'
-                  }${open.unstated > 0 ? `, ${open.unstated} unstated` : ''}`,
-                  nodes: [],
-                  action: null,
+              .map(({ axis, distinct, summable, unstated }) => ({
+                  axis,
+                  summable,
+                  text: `${axisWords(axis)}, ${distinct} ${distinct === 1 ? 'value' : 'values'}${
+                      unstated > 0 ? `, ${unstated} unstated` : ''
+                  }`,
               }))
         : [];
+
+const openAxisLines = (part: Part): WhyLine[] =>
+    openAxes(part).map(({ axis, text }) => ({
+        kind: 'open_axis',
+        key: `open_axis:${axis}`,
+        code: axis,
+        about: axis,
+        text: `Left open: ${text}`,
+        nodes: [],
+        action: null,
+    }));
 
 /** A definite part's licence, when the answer names one. */
 const licenceLines = (part: Part): WhyLine[] =>
@@ -1210,6 +1367,7 @@ const whyLines = (part: Part): WhyLine[] => [
     })),
     ...partWarnings(part).flatMap((warning, index, warnings): WhyLine[] =>
         warning.code === 'loose_match' ||
+        part.departures?.some(({ code }) => code === warning.code) ||
         savedEditPart(warning) !== null ||
         (warning.code === WITHDRAWN_CODE && marksWithdrawal(part)) ||
         (warning.code === WITHDRAWAL_CHECK_FAILED &&
@@ -1242,8 +1400,257 @@ const whyLines = (part: Part): WhyLine[] => [
 export const whyRows = (part: Part): WhyLine[] => uniqueKeys(whyLines(part));
 
 // ---------------------------------------------------------------------------
+// About this answer
+// ---------------------------------------------------------------------------
+
+export type AboutFact = { key: string; label: string; value: string; note: string | null };
+
+export type AboutSource = {
+    name: string;
+    /** the source's graph node, when the version names it */
+    node: NodeId | null;
+    publisher: string | null;
+    licence: { label: string; url: string | null } | null;
+};
+
+/** The "About this answer" panel of a definite part. */
+export type AboutAnswer = {
+    facts: AboutFact[];
+    /** what the answer assumed, each with the edit that clears it */
+    assumed: WhyLine[];
+    /** the warnings not in the open (openLines), the runs of years held back,
+     *  and a source that is the provider's own report */
+    notes: string[];
+    /** the axes the total can be split by */
+    inside: string[];
+    /** the other axes left open, whose values do not add up */
+    open: string[];
+    sources: AboutSource[];
+    cite: string;
+};
+
+const TOKEN_TITLES: Record<string, string> = {
+    measure: 'Measure',
+    provider: 'Provider',
+    recipient: 'Recipient',
+    place: 'Place',
+    period: 'Years',
+    unit: 'Unit',
+    method: 'Method',
+};
+
+const PICKED = 'Picked by the search.';
+
+const SETTLED_NOTES: Record<SettledBy, string | null> = {
+    asked: null,
+    assumed: PICKED,
+    carried: 'Carried from earlier.',
+    held: 'Kept from the dataset.',
+};
+
+/** What each token of the sentence states, then the rule axes the sentence
+ *  does not word, the names left out, and the publisher codes. */
+const aboutFacts = (part: Part): AboutFact[] => {
+    const tokens = (part.tokens ?? []).flatMap((token): Omit<AboutFact, 'key'>[] => {
+        const property = token.kind === 'slot' ? slotProperty(token.about) : null;
+        const label = property ? sentenceCase(axisWords(property)) : TOKEN_TITLES[token.kind];
+
+        return label
+            ? [
+                  {
+                      label,
+                      value: sentenceCase(token.text.trim()),
+                      note: token.origin === 'assumed' ? PICKED : null,
+                  },
+              ]
+            : [];
+    });
+    // A purpose slot words the sector, and the panel lists the sources apart.
+    const worded = new Set([
+        'unit',
+        'source',
+        ...(part.tokens?.some(({ about }) => /purpose/i.test(slotProperty(about) ?? ''))
+            ? ['sector']
+            : []),
+    ]);
+    const rules = ofRelation(part, 'scope').flatMap((option): Omit<AboutFact, 'key'>[] =>
+        option.active && option.settled_by && !worded.has(option.axis)
+            ? [
+                  {
+                      label: axisTitle(option.axis),
+                      value: sentenceCase(option.label),
+                      note: SETTLED_NOTES[option.settled_by] ?? null,
+                  },
+              ]
+            : [],
+    );
+    const excluded = (part.names ?? []).flatMap((name) =>
+        'origin' in name && name.origin === 'excluded' ? [name.label] : [],
+    );
+    const codes = (part.names ?? []).flatMap((name): Omit<AboutFact, 'key'>[] =>
+        name.kind === 'code' && 'exact' in name
+            ? [
+                  {
+                      label: 'Publisher code',
+                      value: name.text,
+                      note: name.exact ? 'This series exactly.' : 'Not this series alone.',
+                  },
+              ]
+            : [],
+    );
+    const facts = [
+        ...tokens,
+        ...rules,
+        ...(excluded.length > 0
+            ? [{ label: 'Left out', value: [...new Set(excluded)].join(', '), note: null }]
+            : []),
+        ...codes,
+    ];
+
+    return facts.map((fact, index) => ({ key: `${index}:${fact.label}`, ...fact }));
+};
+
+/** The sources a version cites, or, until one is read, those the sentence
+ *  names, else the one in force, with the part's licence where it names one
+ *  source. */
+const aboutSources = (part: Part, version: VersionSummary | null): AboutSource[] => {
+    const cited = (version?.citation ?? []).flatMap((entry): AboutSource[] =>
+        entry.source
+            ? [
+                  {
+                      name: entry.source,
+                      node: entry.ref ?? null,
+                      publisher: entry.publisher ?? null,
+                      licence: entry.licence
+                          ? { label: entry.licence, url: entry.licence_url ?? null }
+                          : null,
+                  },
+              ]
+            : [],
+    );
+
+    if (cited.length > 0) return cited;
+
+    const tokens = (part.tokens ?? []).flatMap(({ kind, text }) =>
+        kind === 'source' ? [text] : [],
+    );
+    const named =
+        tokens.length > 0
+            ? tokens
+            : ofRelation(part, 'scope').flatMap(({ active, axis, label }) =>
+                  active && axis === 'source' ? [label] : [],
+              );
+    const licence = part.status === 'definite' && named.length === 1 ? part.licence : undefined;
+
+    return named.map((name) => ({
+        name,
+        node: null,
+        publisher: null,
+        licence: licence ? { label: licence.label, url: licence.url ?? null } : null,
+    }));
+};
+
+/** The panel's contents: from the answer alone, and, once a `version` is
+ *  read, with its sources and its citation, which states the data's year. */
+export const aboutAnswer = (part: Part, version: VersionSummary | null): AboutAnswer => {
+    const lines = whyRows(part);
+    const shown = new Set(openLines(part).map(({ key }) => key));
+    const axes = openAxes(part);
+    const sources = aboutSources(part, version);
+    const named = [...new Set(sources.map(({ name }) => name))].join(', ');
+
+    return {
+        facts: aboutFacts(part),
+        assumed: lines.filter(({ kind }) => kind === 'assumption'),
+        notes: [
+            ...new Set(
+                lines
+                    .filter(
+                        ({ kind, code, key }) =>
+                            !shown.has(key) &&
+                            (kind === 'warning' ||
+                                kind === 'held_back' ||
+                                code === 'provider_reported'),
+                    )
+                    .map(({ text }) => sentenceCase(text)),
+            ),
+        ],
+        inside: axes.filter(({ summable }) => summable).map(({ text }) => sentenceCase(text)),
+        open: axes.filter(({ summable }) => !summable).map(({ text }) => sentenceCase(text)),
+        sources,
+        cite:
+            version?.cite_text ??
+            `${named ? `${named}, via the ` : ''}Development Finance Observatory`,
+    };
+};
+
+/** Lines that stand in the open under a definite part's sentence: where the
+ *  answer departs from the question, and each warning that bears on the
+ *  figures. A `_defaulted` warning repeats what the sentence words as
+ *  assumed, so the panel alone holds it. */
+export const openLines = (part: Part): WhyLine[] => {
+    const serious = new Set(
+        partWarnings(part).flatMap(({ code, severity }) =>
+            severity === 'info' || code.endsWith('_defaulted') ? [] : [code],
+        ),
+    );
+
+    return whyRows(part).filter(
+        ({ kind, code }) => kind === 'departure' || (kind === 'warning' && serious.has(code)),
+    );
+};
+
+/** How many rows the part's data holds: the version's own count once it is
+ *  read, else the answer's, `upTo` where that is a bound. */
+export const rowCount = (
+    part: Part,
+    version: VersionSummary | null,
+): { rows: number; upTo: boolean } | null => {
+    if (version?.coverage?.rows !== undefined) return { rows: version.coverage.rows, upTo: false };
+
+    return part.coverage?.rows === undefined
+        ? null
+        : { rows: part.coverage.rows, upTo: part.coverage.rows_exact !== true };
+};
+
+/** The panel's Details: the years, series, unit, latest value and licence. */
+export const detailFacts = (
+    part: Part,
+    version: VersionSummary | null,
+): { label: string; value: string }[] => {
+    const coverage = version?.coverage ?? part.coverage;
+    const years = coverageText(
+        coverage?.from != null && coverage.to != null
+            ? { from: coverage.from, to: coverage.to }
+            : undefined,
+    );
+    const latest = part.status === 'definite' ? previewView(part.preview) : null;
+    const unit = part.tokens?.find(({ kind }) => kind === 'unit')?.text;
+    const rows: [string, string | null | undefined][] = [
+        ['Years', years],
+        ['Series', coverage?.series === undefined ? null : countFormat.format(coverage.series)],
+        ['Unit', unit && sentenceCase(unit)],
+        ['Latest', latest && `${latest.value} (${latest.period})`],
+        ['Licence', part.status === 'definite' ? part.licence?.label : null],
+    ];
+
+    return rows.flatMap(([label, value]) => (value ? [{ label, value }] : []));
+};
+
+// ---------------------------------------------------------------------------
 // Candidates
 // ---------------------------------------------------------------------------
+
+/** Why a reading is offered, by the contract's code. A code without words
+ *  here leaves the card its sentence alone. */
+const CANDIDATE_REASONS: Record<string, string> = {
+    name_ambiguous: 'One meaning of a name in your question',
+    structural: 'The same measure in another form',
+    nominated: 'Another reading of your words',
+    twin: 'An equal series that has data',
+    direction: 'The same flow in the other direction',
+    breakdown: 'The same measure, split or converted another way',
+};
 
 export type CandidateCard = {
     key: string;
@@ -1267,7 +1674,7 @@ const candidateCard = (candidate: Candidate): CandidateCard => {
     return {
         key: actionKey(action),
         label: candidate.sentence ?? candidate.dataset.id,
-        reason: candidate.reason ?? null,
+        reason: (candidate.reason && CANDIDATE_REASONS[candidate.reason]) ?? null,
         withdrawn: isWithdrawn(candidate),
         action,
     };
@@ -1378,18 +1785,19 @@ const cellText = (value: unknown): string | null => {
     return typeof value === 'number' ? ungroupedFormat.format(value) : null;
 };
 
-/** A column key as a heading: financingRecipient and time_period read
- *  "Financing recipient" and "Time period", and observationAbout reads "Place",
- *  the site's word for it, as does the start of a column beside it. */
-export const columnLabel = (key: string): string => {
-    const words = key
-        .replace(/^observationAbout(?=_|$)/, 'place')
-        .replaceAll('_', ' ')
-        .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-        .toLowerCase();
-
-    return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
-};
+/** A column key as a heading: financingRecipient reads "Recipient", crsPurpose
+ *  "Purpose", and observationAbout "Place", the site's word for it, as does the
+ *  start of a column beside it. */
+export const columnLabel = (key: string): string =>
+    key === 'stat_var'
+        ? 'Variable'
+        : sentenceCase(
+              axisWords(
+                  key
+                      .replace(/^observationAbout(?=_|$)/, 'place')
+                      .replace(/^financing(?=Provider|Recipient)/, ''),
+              ),
+          );
 
 /** The period column: route 11's rows (FrameRow) name it `time_period`, a
  *  version's facts preview (PreviewRow) `period`. */
@@ -1519,14 +1927,39 @@ export const previewTable = (page: PreviewPage): PreviewTable => {
         page.items.length < 2 ||
         (unsettled && !VALUE_FACTS.has(name(key)) && !single.has(name(key))) ||
         new Set(page.items.map((row) => columnIdentity(row, key))).size > 1;
+    const units = new Set(page.items.map((row) => cellText(row.unit_label)));
+    const [unit] = units;
+    // A percentage has its sign beside each value.
+    const valueUnit = units.size === 1 && unit && !/percent|%/i.test(unit) ? unit : null;
     const amountHeading = (key: string) => {
+        if (key === 'value' && valueUnit) return `Value (${valueUnit})`;
+        if (PERIODS.includes(key) && page.items.every((row) => /^\d{4}$/.test(`${row[key]}`))) {
+            return 'Year';
+        }
+
         const heading = AMOUNTS.get(key);
 
         return heading && page.amounts_unit
             ? `${heading} (${unitWords(page.amounts_unit)})`
             : heading;
     };
-    const keys = present.filter((key) => !replaced.has(key) && (always(key) || varies(key)));
+    const drawn = present.filter((key) => !replaced.has(key) && (always(key) || varies(key)));
+    // A variable's label joins the values of its axes, so it repeats the axis
+    // columns wherever those tell every variable apart.
+    const axes = drawn.filter((key) => /^(crs|dac\d)/.test(key));
+    const variables = new Map<string, string | null>();
+    const told =
+        axes.length > 0 &&
+        page.items.every((row) => {
+            const values = JSON.stringify(axes.map((key) => cellText(row[key])));
+            const variable = columnIdentity(row, 'stat_var');
+            const known = variables.get(values) ?? variable;
+
+            variables.set(values, known);
+
+            return known === variable;
+        });
+    const keys = told ? drawn.filter((key) => name(key) !== 'stat_var') : drawn;
     const rank = (key: string) =>
         PERIODS.includes(key) ? 0 : AMOUNTS.has(key) ? 3 : key === 'value' ? 2 : 1;
     const columns = keys

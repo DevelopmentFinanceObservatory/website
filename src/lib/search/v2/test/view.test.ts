@@ -19,7 +19,14 @@ import {
     looseMatch,
     measureMenu,
     noDataCallout,
-    offersUnitScope,
+    aboutAnswer,
+    allYearsAction,
+    openLines,
+    placedAxes,
+    rowCount,
+    tokenAxes,
+    yearsAction,
+    yearsChoice,
     pickerClearAction,
     pickerCurrent,
     pickerOptions,
@@ -267,7 +274,7 @@ test('the Why panel says what settled each rule axis, as the name roles say it',
             .filter((line) => line.kind === 'scope')
             .map((line) => [line.about, line.code, line.text]),
         [
-            ['unit', 'assumed', 'Assumed: Current US dollars'],
+            // The unit is left out: the part's names state it.
             [
                 'sector',
                 'assumed',
@@ -278,11 +285,15 @@ test('the Why panel says what settled each rule axis, as the name roles say it',
         ],
     );
 
-    const settled = ['asked', 'carried', 'held', 'assumed'] as const;
+    const settled = ['asked', 'carried', 'held'] as const;
     let next = 0;
 
     for (const alternative of part.alternatives ?? []) {
-        if (alternative.relation === 'scope' && alternative.settled_by) {
+        if (
+            alternative.relation === 'scope' &&
+            alternative.axis !== 'unit' &&
+            alternative.settled_by
+        ) {
             alternative.settled_by = settled[next];
             next += 1;
         }
@@ -292,7 +303,7 @@ test('the Why panel says what settled each rule axis, as the name roles say it',
         whyRows(part)
             .filter((line) => line.kind === 'scope')
             .map((line) => line.text.split(':')[0]),
-        ['Asked for', 'Carried from earlier', 'Kept from the dataset', 'Assumed'],
+        ['Asked for', 'Carried from earlier', 'Kept from the dataset'],
     );
 });
 
@@ -903,7 +914,7 @@ test('a preview table of a share prints its two amounts after the value, their u
 
     assert.deepEqual(
         table.columns.map(({ label }) => label),
-        ['Period', 'Provider', 'Value', `Part (${unit})`, `Whole (${unit})`],
+        ['Year', 'Provider', 'Value', `Part (${unit})`, `Whole (${unit})`],
     );
     assert.deepEqual(table.rows, [
         ['2022', 'Germany', '12', '3', '25'],
@@ -924,7 +935,7 @@ test('a preview table drops the columns every row shares and keeps the period an
 
     assert.deepEqual(
         table.columns.map((column) => column.label),
-        ['Time period', 'Value'],
+        ['Year', 'Value'],
     );
     assert.deepEqual(table.rows, [
         ['2023', '60,105,898'],
@@ -1067,8 +1078,8 @@ test("a preview table shows a role's label in place of its id, code and party co
     assert.deepEqual(
         table.columns.map((column) => [column.key, column.label]),
         [
-            ['time_period', 'Time period'],
-            ['financingRecipient_label', 'Financing recipient'],
+            ['time_period', 'Year'],
+            ['financingRecipient_label', 'Recipient'],
             ['value', 'Value'],
         ],
     );
@@ -1104,45 +1115,248 @@ test('a preview table shows a variable by its name, and by its id where it has n
     assert.deepEqual(variables([row('Amount_A', 'Aid'), row('Amount_A', 'Aid')]), [[], []]);
 });
 
-test('the unit token opens a picker only when the answer states unit scope alternatives', () => {
-    const part = (alternatives: Part['alternatives']): Part => ({
-        index: 0,
-        status: 'definite',
-        dataset: datasetRef('spec_a'),
-        sentence: 's',
-        alternatives,
-    });
-    const edit = { base: 'spec_a', set: { unit: { currency: 'EUR' } } };
+const scope = (axis: string, label: string, more: object = {}) =>
+    ({ relation: 'scope', axis, label, active: false, available: true, ...more }) as NonNullable<
+        Part['alternatives']
+    >[number];
 
-    assert.equal(offersUnitScope(part(undefined)), false);
-    assert.equal(
-        offersUnitScope(
-            part([
-                {
-                    relation: 'scope',
-                    axis: 'source',
-                    label: 'IATI',
-                    active: false,
-                    available: true,
-                    edit,
-                },
-            ]),
-        ),
-        false,
+const token = (kind: string, text: string, more: object = {}) =>
+    ({ kind, text, segment: 'heading', ...more }) as NonNullable<Part['tokens']>[number];
+
+const DEFINITE = {
+    index: 0,
+    status: 'definite',
+    dataset: datasetRef(SPEC_B),
+    sentence: 's',
+} as const;
+
+test('a token opens the axes it words, and "Also available" leaves those out', () => {
+    const edit = (key: string) => ({ edit: { base: SPEC_B, set: { [key]: 'x' } } });
+    const part: Part = {
+        ...DEFINITE,
+        tokens: [token('measure', 'net'), token('unit', 'dollars'), token('source', 'DAC2a')],
+        alternatives: [
+            scope('measure_basis', 'gross', edit('measure_basis')),
+            scope('flow_scope', 'imputed', edit('flow_scope')),
+            scope('unit', 'euros', { edit: { base: SPEC_B, set: { unit: { currency: 'EUR' } } } }),
+            // An axis with nothing to pick opens no menu, but for the unit.
+            scope('source', 'IATI', { available: false }),
+            scope('sector', 'health', edit('sector')),
+        ],
+    };
+    const axes = scopeOptions(part);
+
+    assert.deepEqual(
+        part.tokens!.map((entry) => tokenAxes(entry, axes).map(({ axis }) => axis)),
+        [['measure_basis', 'flow_scope'], ['unit'], []],
     );
-    assert.equal(
-        offersUnitScope(
-            part([
-                {
-                    relation: 'scope',
-                    axis: 'unit',
-                    label: 'US dollars',
-                    available: true,
-                    active: true,
-                },
-            ]),
-        ),
-        true,
+    assert.deepEqual(
+        tokenAxes(
+            token('unit', 'dollars'),
+            scopeOptions({ ...part, alternatives: [scope('unit', 'dollars', { active: true })] }),
+        ).map(({ axis }) => axis),
+        ['unit'],
+    );
+    // The unit's picker lists currencies alone, so its other options stay here.
+    assert.deepEqual(
+        alsoAvailable(part, placedAxes(part, axes)).map(({ label }) => label),
+        ['euros', 'health'],
+    );
+});
+
+test('the years menu opens on the years read, and each pick fits the contract', () => {
+    const coverage = { from: 2015, to: 2023, years_with_data: { from: 1960, to: 2025 } };
+
+    assert.deepEqual(yearsChoice({ coverage }, token('period', '2015 to 2023')), {
+        from: '2015',
+        to: '2023',
+        data: { from: 1960, to: 2025 },
+        all: false,
+    });
+    assert.equal(yearsChoice({ coverage }, token('period', '1960 to 2025')).all, true);
+
+    const since = yearsChoice({ coverage }, token('period', 'since 2015'));
+
+    assert.deepEqual([since.from, since.to, since.all], ['2015', '', false]);
+
+    for (const [text, from, to, all] of [
+        ['in 2020', '2020', '2020', false],
+        ['in March 2012', '2012', '2012', false],
+        ['until 2020', '', '2020', false],
+        ['since 1960', '1960', '', true],
+    ] as const) {
+        const choice = yearsChoice({ coverage }, token('period', text));
+
+        assert.deepEqual([choice.from, choice.to, choice.all], [from, to, all], text);
+    }
+
+    const windowOf = (from: string, to: string) => {
+        const action = yearsAction(DEFINITE, from, to);
+
+        assertAction(action, `${from}-${to}`);
+
+        return action?.kind === 'edit' ? action.edit.set?.window : null;
+    };
+
+    for (const [from, to, window] of [
+        ['2018', '2020', { kind: 'range', from: 2018, to: 2020 }],
+        ['2020', '2018', { kind: 'range', from: 2018, to: 2020 }],
+        ['2018', '', { kind: 'range', from: 2018 }],
+        ['', ' 2020 ', { kind: 'range', to: 2020 }],
+        ['', '', null],
+        ['201', '2020', null],
+    ] as const) {
+        assert.deepEqual(windowOf(from, to), window, `${from}-${to}`);
+    }
+
+    // The edit replaces the window, so it asks again for the held-back years served.
+    const run = { start_year: 2026, end_year: 2050, source: 'dc/x' };
+    const held = {
+        ...DEFINITE,
+        coverage: {
+            held_back_runs: [
+                { ...run, partial: false, served: true },
+                { ...run, partial: true, served: false },
+            ],
+        },
+    };
+
+    for (const action of [allYearsAction(held), yearsAction(held, '2035', '')]) {
+        assertAction(action, 'held-back years');
+        assert.deepEqual(
+            action?.kind === 'edit' && (action.edit.set?.window as { include?: string[] }).include,
+            ['projected'],
+        );
+    }
+});
+
+test('what the sentence and the page state is listed once', () => {
+    const part: Part = {
+        ...DEFINITE,
+        names: [
+            { kind: 'unit', origin: 'assumed', label: 'Current US dollars' },
+        ] as unknown as Part['names'],
+        alternatives: [
+            scope('unit', 'Current US dollars', { active: true, settled_by: 'assumed' }),
+            scope('measure_basis', 'net', { active: true, settled_by: 'assumed' }),
+        ],
+        warnings: [
+            { code: 'unit_defaulted', severity: 'warning', detail: 'defaulted' },
+            { code: 'break_in_series', severity: 'warning', detail: 'a break' },
+            { code: 'note', severity: 'info', detail: 'a note' },
+            {
+                code: 'members_absent_from_graph',
+                severity: 'info',
+                detail: '3 series are missing: Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10',
+            },
+            { code: 'direction_discarded', severity: 'warning', detail: 'in other words' },
+        ] as unknown as Warning[],
+        departures: [
+            { code: 'direction_discarded', detail: 'No recipients' },
+        ] as Part['departures'],
+    };
+    const assumed = whyRows(part).filter(({ text }) => text.includes('Current US dollars'));
+
+    assert.equal(assumed.length, 1);
+    assert.deepEqual(
+        openLines(part).map(({ code }) => code),
+        ['direction_discarded', 'break_in_series'],
+    );
+
+    const { notes } = aboutAnswer(part, null);
+
+    assert.deepEqual(notes, ['Defaulted', 'A note', '3 series are missing.']);
+});
+
+test("the panel reads the answer until the version's facts are in", () => {
+    const part: Part = {
+        ...DEFINITE,
+        tokens: [token('source', 'OECD DAC2a')],
+        coverage: { rows: 9 },
+        licence: { label: 'Terms', url: 'https://oecd.org/terms' },
+        names: [{ kind: 'source', origin: 'provider_reported', label: 'CRS' }] as Part['names'],
+        open_axes: ['crsPurpose', 'nettingBasis'].map((axis) => ({
+            axis,
+            values: [],
+            distinct: 2,
+            unstated: 0,
+            summable: axis === 'crsPurpose',
+        })),
+    };
+
+    assert.deepEqual(rowCount(part, null), { rows: 9, upTo: true });
+    assert.deepEqual(rowCount({ ...part, coverage: { rows: 9, rows_exact: true } }, null), {
+        rows: 9,
+        upTo: false,
+    });
+    assert.equal(rowCount({ ...part, coverage: undefined }, null), null);
+
+    const before = aboutAnswer(part, null);
+
+    assert.match(before.cite, /^OECD DAC2a, via/);
+    assert.ok(before.notes.some((note) => note.includes('CRS')));
+    // Only an axis whose values add up is inside the total.
+    assert.deepEqual([before.inside.length, before.open.length], [1, 1]);
+    assert.equal(before.sources[0]?.licence?.url, 'https://oecd.org/terms');
+
+    const version = {
+        coverage: { rows: 8 },
+        cite_text: 'OECD DAC2A (2026)',
+        citation: [{ ref: 'dc/x', source: 'OECD DAC2A', publisher: 'OECD', licence: 'Terms' }],
+    };
+    const after = aboutAnswer(part, version);
+
+    assert.deepEqual(rowCount(part, version), { rows: 8, upTo: false });
+    assert.equal(after.cite, version.cite_text);
+    assert.deepEqual(after.sources, [
+        {
+            name: 'OECD DAC2A',
+            node: 'dc/x',
+            publisher: 'OECD',
+            licence: { label: 'Terms', url: null },
+        },
+    ]);
+});
+
+test("a reading's card never shows a reason code", () => {
+    const reasons = ['name_ambiguous', 'a_new_code'].map((reason) => ({
+        dataset: datasetRef(SPEC_B),
+        sentence: 's',
+        reason,
+    }));
+    const part = {
+        index: 0,
+        status: 'candidates',
+        candidates: reasons,
+        candidates_total: 2,
+    } as unknown as Part;
+    const [known, unknown] = candidateCards(part)!.cards;
+
+    assert.ok(known?.reason && !known.reason.includes('_'));
+    assert.equal(unknown?.reason, null);
+});
+
+test('a variable column shows only where its axis columns leave two variables alike', () => {
+    const row = (variable: string, purpose: string) => ({
+        stat_var: variable,
+        stat_var_label: `Aid for ${variable}`,
+        crsPurpose: purpose,
+        crsPurpose_label: purpose,
+        financingProvider_label: `donor of ${variable}`,
+        time_period: '2022',
+        value: 1,
+    });
+    const labels = (items: Record<string, unknown>[]) =>
+        previewTable({ items }).columns.map(({ label }) => label);
+
+    assert.deepEqual(labels([row('a', 'health'), row('b', 'water')]), [
+        'Year',
+        'Purpose',
+        'Provider',
+        'Value',
+    ]);
+    assert.ok(
+        labels([row('a', 'health'), row('b', 'health'), row('c', 'water')]).includes('Variable'),
     );
 });
 

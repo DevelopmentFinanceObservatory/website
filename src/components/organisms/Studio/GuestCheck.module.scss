@@ -1,0 +1,11 @@
+@use "variables" as *;
+@use "mixins" as *;
+
+// Empty unless Cloudflare asks the visitor to act.
+.check {
+    position: fixed;
+    top: calc(#{rem(76)} + env(safe-area-inset-top, 0px));
+    left: 50%;
+    z-index: $z-header;
+    transform: translateX(-50%);
+}

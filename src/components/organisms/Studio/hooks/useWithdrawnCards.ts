@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { useChat } from './useChat';
 import type { SavedConversation } from '@/lib/chat/history';
 import { THIS_VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
+import { guestCheckClear, readGuestCheck } from '@/lib/studio/guestCheck';
+import { useGuestCheck } from '@/lib/studio/useGuestCheck';
 import {
     checkHrefs,
     NOTHING_WITHHELD,
@@ -32,6 +34,7 @@ const checksOf = (opening: Opening | null) => ({
     opening,
     behind: new Map<string, number[]>(),
     found: new Set<string>(),
+    asked: new Set<string>(),
     // The addresses that have not answered.
     open: new Set<string>(),
     pending: Promise.resolve(),
@@ -89,6 +92,8 @@ export const useWithdrawnCards = (
         setState({ opening, withheld });
     }
 
+    const { status: guestCheck } = useGuestCheck();
+
     useEffect(() => {
         if (checks.current.opening !== opening) {
             checks.current = checksOf(opening);
@@ -97,7 +102,7 @@ export const useWithdrawnCards = (
         if (opening === null) return;
 
         const check = checks.current;
-        const fresh = checkHrefs(widgets).filter((href) => !check.behind.has(href));
+        const fresh = checkHrefs(widgets).filter((href) => !check.asked.has(href));
 
         if (fresh.length === 0) return;
 
@@ -105,6 +110,11 @@ export const useWithdrawnCards = (
             check.behind.set(href, turnsBehind({ widgets, messages, activity }, href, askedFrom));
             check.open.add(href);
         });
+
+        // A guest's own card answers only once the guest is known.
+        if (!guestCheckClear(readGuestCheck())) return;
+
+        fresh.forEach((href) => check.asked.add(href));
 
         const answered = withdrawnData(fresh, (href, gone) => {
             check.open.delete(href);
@@ -121,7 +131,7 @@ export const useWithdrawnCards = (
         });
 
         check.pending = Promise.all([check.pending, answered]).then(() => undefined);
-    }, [widgets, messages, activity, opening, askedFrom]);
+    }, [widgets, messages, activity, opening, askedFrom, guestCheck]);
 
     /** What is left out once every check has answered. `within` bounds the wait
      *  in ms, after which data that has not answered is left out too. */
