@@ -757,6 +757,13 @@ const SEGMENT_CLASS: Record<Exclude<TokenSegment, 'heading'>, string | undefined
     assumption: styles.assumptions,
 };
 
+/** Whether the part's sentence is a line under the reader's own question, which
+ *  is the heading: the sentence of a choice between readings, or none. */
+const plainSentence = (part: Part, prefix: string | null): boolean =>
+    !prefix &&
+    (part.status === 'candidates' ||
+        (part.status !== 'definite' && sentenceBlocks(part).length === 0));
+
 /**
  * The part's sentence, drawn from its tokens alone: each run of one segment
  * (sentenceBlocks) as a block, the heading after the part's question when the
@@ -783,11 +790,7 @@ const PartSentence = ({
     const axes = scopeOptions(part);
     const lead = prefix && `${prefix}: `;
 
-    // The reader's own question is the heading just above.
-    if (
-        !prefix &&
-        (part.status === 'candidates' || (blocks.length === 0 && part.status !== 'definite'))
-    ) {
+    if (plainSentence(part, prefix)) {
         return part.sentence && <p className={styles.stepsLine}>{part.sentence}</p>;
     }
 
@@ -1416,7 +1419,11 @@ export const PartView = ({
             {!withdrawn && (
                 <AlsoAvailable
                     part={part}
-                    placed={placedAxes(part, scopeOptions(part))}
+                    placed={
+                        plainSentence(part, prefix)
+                            ? new Set()
+                            : placedAxes(part, scopeOptions(part))
+                    }
                     onAct={onAct}
                 />
             )}

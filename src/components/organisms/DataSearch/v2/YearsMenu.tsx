@@ -20,17 +20,17 @@ import {
 
 const YearsForm = ({
     choice,
-    dataset,
+    part,
     onPick,
 }: {
     choice: YearsChoice;
-    dataset: string;
+    part: PartDefinite;
     onPick: (action: ViewAction) => void;
 }) => {
     const [from, setFrom] = useState(choice.from);
     const [to, setTo] = useState(choice.to);
     const noteId = useId();
-    const action = yearsAction(dataset, from, to);
+    const action = yearsAction(part, from, to);
     const unchanged = from.trim() === choice.from && to.trim() === choice.to;
     const field = {
         className: styles.slotInput,
@@ -115,12 +115,12 @@ export const YearsMenu = ({
             <DropdownMenu.Item
                 asChild
                 onSelect={() => {
-                    if (!choice.all) pick(allYearsAction(part.dataset.id));
+                    if (!choice.all) pick(allYearsAction(part));
                 }}
             >
                 <OptionRow checked={choice.all}>All years</OptionRow>
             </DropdownMenu.Item>
-            <YearsForm choice={choice} dataset={part.dataset.id} onPick={pick} />
+            <YearsForm choice={choice} part={part} onPick={pick} />
         </SlotMenu>
     );
 };

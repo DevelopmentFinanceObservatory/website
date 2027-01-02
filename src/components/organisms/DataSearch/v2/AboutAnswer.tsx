@@ -89,7 +89,7 @@ export const AboutAnswer = ({
     version: VersionSummary | null;
     onAct: (action: ViewAction, editKind: EditKind) => void;
 }) => {
-    const { facts, assumed, notes, inside, sources, cite } = aboutAnswer(part, version);
+    const { facts, assumed, notes, inside, open, sources, cite } = aboutAnswer(part, version);
 
     return (
         <section className={styles.about} aria-label="About this answer">
@@ -129,6 +129,7 @@ export const AboutAnswer = ({
             )}
             <Lines title="Keep in mind" lines={notes} />
             <Lines title="Inside this total" lines={inside} />
+            <Lines title="Left open" lines={open} />
             {sources.length > 0 && (
                 <div className={styles.group}>
                     <p className={styles.groupTitle}>

@@ -48,6 +48,7 @@ import type {
     OptionItem,
     OptionOther,
     Part,
+    PartDefinite,
     PartPreview,
     Refusal,
     SettledBy,
@@ -434,12 +435,14 @@ const TOKEN_AXES: Record<string, readonly string[]> = {
 };
 
 /** The scope axes `token` opens, each with a choice to make: an axis whose
- *  options all lack an action has none. */
+ *  options all lack an action has none, but for the unit, whose picker reads
+ *  more currencies than the answer lists. */
 export const tokenAxes = (token: Token, axes: readonly ScopeAxis[]): ScopeAxis[] =>
     (TOKEN_AXES[token.kind] ?? []).flatMap(
         (name) =>
             axes.find(
-                ({ axis, options }) => axis === name && options.some(({ action }) => action),
+                ({ axis, options }) =>
+                    axis === name && (name === 'unit' || options.some(({ action }) => action)),
             ) ?? [],
     );
 
@@ -495,11 +498,13 @@ export type YearsChoice = {
 };
 
 /** What a period token's menu opens with: the years the token's words name,
- *  else the years served. */
+ *  else the years served. Words that name one side alone ("since 2015") leave
+ *  the other to the years served. */
 export const yearsChoice = ({ coverage }: Pick<Part, 'coverage'>, token: Token): YearsChoice => {
     const named = (token.text.match(/\b\d{4}\b/g) ?? []).map(Number);
-    const from = named.length > 0 ? Math.min(...named) : (coverage?.from ?? null);
-    const to = named.length > 0 ? Math.max(...named) : (coverage?.to ?? null);
+    const whole = named.length > 1 || /^(in )?\d{4}$/i.test(token.text.trim());
+    const from = whole ? Math.min(...named) : (coverage?.from ?? null);
+    const to = whole ? Math.max(...named) : (coverage?.to ?? null);
     const years = coverage?.years_with_data;
 
     return {
@@ -510,6 +515,18 @@ export const yearsChoice = ({ coverage }: Pick<Part, 'coverage'>, token: Token):
     };
 };
 
+/** The held-back years the part serves, which an edit of its window has to ask
+ *  for again, since the edit replaces the window whole. */
+const servedRuns = ({ coverage }: Pick<PartDefinite, 'coverage'>): { include?: string[] } => {
+    const kinds = new Set(
+        (coverage?.held_back_runs ?? [])
+            .filter(({ served }) => served)
+            .map(({ partial }) => (partial ? 'partial' : 'projected')),
+    );
+
+    return kinds.size > 0 ? { include: [...kinds] } : {};
+};
+
 const yearOf = (text: string): number | null | undefined => {
     if (text.trim() === '') return null;
 
@@ -518,7 +535,11 @@ const yearOf = (text: string): number | null | undefined => {
 
 /** The edit that reads `from` to `to`, an empty side left open and two years
  *  in the wrong order swapped. Null when both are empty or one is no year. */
-export const yearsAction = (dataset: SpecId, from: string, to: string): ViewAction | null => {
+export const yearsAction = (
+    part: Pick<PartDefinite, 'coverage' | 'dataset'>,
+    from: string,
+    to: string,
+): ViewAction | null => {
     const first = yearOf(from);
     const last = yearOf(to);
 
@@ -530,10 +551,11 @@ export const yearsAction = (dataset: SpecId, from: string, to: string): ViewActi
     return {
         kind: 'edit',
         edit: {
-            base: dataset,
+            base: part.dataset.id,
             set: {
                 window: {
                     kind: 'range',
+                    ...servedRuns(part),
                     ...(start !== null && { from: start }),
                     ...(end !== null && { to: end }),
                 },
@@ -542,9 +564,9 @@ export const yearsAction = (dataset: SpecId, from: string, to: string): ViewActi
     };
 };
 
-export const allYearsAction = (dataset: SpecId): ViewAction => ({
+export const allYearsAction = (part: Pick<PartDefinite, 'coverage' | 'dataset'>): ViewAction => ({
     kind: 'edit',
-    edit: { base: dataset, set: { window: { kind: 'all' } } },
+    edit: { base: part.dataset.id, set: { window: { kind: 'all', ...servedRuns(part) } } },
 });
 
 // ---------------------------------------------------------------------------
@@ -1243,12 +1265,13 @@ const sentenceCase = (words: string): string => `${words.charAt(0).toUpperCase()
 /** One line per axis a definite part leaves open: how many values its data
  *  holds there, and how many of its series state none. An axis bound to
  *  several codes is not open. */
-const openAxes = (part: Part): { axis: string; text: string }[] =>
+const openAxes = (part: Part): { axis: string; summable: boolean; text: string }[] =>
     part.status === 'definite'
         ? (part.open_axes ?? [])
               .filter(({ bound }) => !bound)
-              .map(({ axis, distinct, unstated }) => ({
+              .map(({ axis, distinct, summable, unstated }) => ({
                   axis,
+                  summable,
                   text: `${axisWords(axis)}, ${distinct} ${distinct === 1 ? 'value' : 'values'}${
                       unstated > 0 ? `, ${unstated} unstated` : ''
                   }`,
@@ -1378,10 +1401,13 @@ export type AboutAnswer = {
     facts: AboutFact[];
     /** what the answer assumed, each with the edit that clears it */
     assumed: WhyLine[];
-    /** warnings, and the runs of years held back */
+    /** warnings, the runs of years held back, and a source that is the
+     *  provider's own report */
     notes: string[];
     /** the axes the total can be split by */
     inside: string[];
+    /** the other axes left open, whose values do not add up */
+    open: string[];
     sources: AboutSource[];
     cite: string;
 };
@@ -1494,6 +1520,7 @@ const aboutSources = (part: Part, version: VersionSummary | null): AboutSource[]
  *  read, with its sources and its citation, which states the data's year. */
 export const aboutAnswer = (part: Part, version: VersionSummary | null): AboutAnswer => {
     const lines = whyRows(part);
+    const axes = openAxes(part);
     const sources = aboutSources(part, version);
     const named = [...new Set(sources.map(({ name }) => name))].join(', ');
 
@@ -1503,11 +1530,17 @@ export const aboutAnswer = (part: Part, version: VersionSummary | null): AboutAn
         notes: [
             ...new Set(
                 lines
-                    .filter(({ kind }) => kind === 'warning' || kind === 'held_back')
+                    .filter(
+                        ({ kind, code }) =>
+                            kind === 'warning' ||
+                            kind === 'held_back' ||
+                            code === 'provider_reported',
+                    )
                     .map(({ text }) => sentenceCase(text)),
             ),
         ],
-        inside: openAxes(part).map(({ text }) => sentenceCase(text)),
+        inside: axes.filter(({ summable }) => summable).map(({ text }) => sentenceCase(text)),
+        open: axes.filter(({ summable }) => !summable).map(({ text }) => sentenceCase(text)),
         sources,
         cite:
             version?.cite_text ??

@@ -496,6 +496,8 @@ test('a preview asked again while its job is pending joins the job and posts no 
                 }),
             );
         }
+        if (request.url.pathname.endsWith(VERSION))
+            return json(problemBody(503, 'upstream_unavailable'), 503);
         const response = versionPath(request);
         assert.ok(response, `unscripted ${request.method} ${request.url.pathname}`);
         return response;
@@ -513,7 +515,11 @@ test('a preview asked again while its job is pending joins the job and posts no 
 
     hook.result().preview(id);
     await hook.settle();
-    assert.equal(hook.result().previews[id]?.phase, 'ready');
+
+    const preview = hook.result().previews[id];
+
+    // The rows show though the version's facts cannot be read.
+    assert.deepEqual(preview?.phase === 'ready' && [preview.rows, preview.summary], [ROWS, {}]);
     assert.equal(sent.filter(isVersionRequest).length, 1);
     hook.unmount();
 });

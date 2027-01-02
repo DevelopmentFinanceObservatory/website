@@ -1140,7 +1140,7 @@ test('a token opens the axes it words, and "Also available" leaves those out', (
             scope('measure_basis', 'gross', edit('measure_basis')),
             scope('flow_scope', 'imputed', edit('flow_scope')),
             scope('unit', 'euros', { edit: { base: SPEC_B, set: { unit: { currency: 'EUR' } } } }),
-            // An axis with nothing to pick opens no menu.
+            // An axis with nothing to pick opens no menu, but for the unit.
             scope('source', 'IATI', { available: false }),
             scope('sector', 'health', edit('sector')),
         ],
@@ -1150,6 +1150,13 @@ test('a token opens the axes it words, and "Also available" leaves those out', (
     assert.deepEqual(
         part.tokens!.map((entry) => tokenAxes(entry, axes).map(({ axis }) => axis)),
         [['measure_basis', 'flow_scope'], ['unit'], []],
+    );
+    assert.deepEqual(
+        tokenAxes(
+            token('unit', 'dollars'),
+            scopeOptions({ ...part, alternatives: [scope('unit', 'dollars', { active: true })] }),
+        ).map(({ axis }) => axis),
+        ['unit'],
     );
     // The unit's picker lists currencies alone, so its other options stay here.
     assert.deepEqual(
@@ -1169,8 +1176,16 @@ test('the years menu opens on the years read, and each pick fits the contract', 
     });
     assert.equal(yearsChoice({ coverage }, token('period', '1960 to 2025')).all, true);
 
+    const since = yearsChoice({ coverage }, token('period', 'since 2015'));
+
+    assert.deepEqual([since.from, since.to], ['2015', '2023']);
+
+    const one = yearsChoice({ coverage }, token('period', 'in 2020'));
+
+    assert.deepEqual([one.from, one.to], ['2020', '2020']);
+
     const windowOf = (from: string, to: string) => {
-        const action = yearsAction(SPEC_B, from, to);
+        const action = yearsAction(DEFINITE, from, to);
 
         assertAction(action, `${from}-${to}`);
 
@@ -1187,7 +1202,26 @@ test('the years menu opens on the years read, and each pick fits the contract', 
     ] as const) {
         assert.deepEqual(windowOf(from, to), window, `${from}-${to}`);
     }
-    assertAction(allYearsAction(SPEC_B), 'all years');
+
+    // The edit replaces the window, so it asks again for the held-back years served.
+    const run = { start_year: 2026, end_year: 2050, source: 'dc/x' };
+    const held = {
+        ...DEFINITE,
+        coverage: {
+            held_back_runs: [
+                { ...run, partial: false, served: true },
+                { ...run, partial: true, served: false },
+            ],
+        },
+    };
+
+    for (const action of [allYearsAction(held), yearsAction(held, '2035', '')]) {
+        assertAction(action, 'held-back years');
+        assert.deepEqual(
+            action?.kind === 'edit' && (action.edit.set?.window as { include?: string[] }).include,
+            ['projected'],
+        );
+    }
 });
 
 test('what the sentence and the page state is listed once', () => {
@@ -1221,6 +1255,14 @@ test("the panel reads the answer until the version's facts are in", () => {
         tokens: [token('source', 'OECD DAC2a')],
         coverage: { rows: 9 },
         licence: { label: 'Terms', url: 'https://oecd.org/terms' },
+        names: [{ kind: 'source', origin: 'provider_reported', label: 'CRS' }] as Part['names'],
+        open_axes: ['crsPurpose', 'nettingBasis'].map((axis) => ({
+            axis,
+            values: [],
+            distinct: 2,
+            unstated: 0,
+            summable: axis === 'crsPurpose',
+        })),
     };
 
     assert.deepEqual(rowCount(part, null), { rows: 9, upTo: true });
@@ -1233,6 +1275,9 @@ test("the panel reads the answer until the version's facts are in", () => {
     const before = aboutAnswer(part, null);
 
     assert.match(before.cite, /^OECD DAC2a, via/);
+    assert.ok(before.notes.some((note) => note.includes('CRS')));
+    // Only an axis whose values add up is inside the total.
+    assert.deepEqual([before.inside.length, before.open.length], [1, 1]);
     assert.equal(before.sources[0]?.licence?.url, 'https://oecd.org/terms');
 
     const version = {

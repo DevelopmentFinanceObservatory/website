@@ -223,7 +223,7 @@ const DataSearchV2 = ({
                   part.status === 'definite' &&
                   !isWithdrawn(part) &&
                   !search.previews[part.dataset.id] &&
-                  (part.coverage?.rows ?? 0) <= AUTO_PREVIEW_ROWS
+                  (part.coverage?.rows ?? Infinity) <= AUTO_PREVIEW_ROWS
                       ? [part.dataset.id]
                       : [],
               )

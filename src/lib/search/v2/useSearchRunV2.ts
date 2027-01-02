@@ -447,7 +447,8 @@ export const useSearchRunV2 = ({
                 const signal = within(PREVIEW_DEADLINE_MS);
                 const [rows, summary] = await Promise.all([
                     readRows(rowsOf, version!, { signal }),
-                    facts ?? readPreviewVersion(rowsOf, version!, { signal }),
+                    // The rows show without the version's facts, on the answer's own.
+                    facts ?? readPreviewVersion(rowsOf, version!, { signal }).catch(() => ({})),
                 ]);
 
                 send({
