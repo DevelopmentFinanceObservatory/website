@@ -1884,24 +1884,6 @@ export const VALUE_FACTS: ReadonlySet<string> = new Set([
     'status',
 ]);
 
-/** `rows` with the newest period first and, within one, the largest value. */
-export const newestFirst = (
-    rows: readonly Record<string, unknown>[],
-): Record<string, unknown>[] => {
-    const period = (row: Record<string, unknown>) =>
-        cellText(PERIODS.map((key) => row[key]).find((value) => value != null)) ?? '';
-    const value = (row: Record<string, unknown>) =>
-        typeof row.value === 'number' ? row.value : Number.NEGATIVE_INFINITY;
-
-    return rows.toSorted((a, b) => {
-        const [later, earlier] = [period(b), period(a)];
-
-        if (later !== earlier) return later > earlier ? 1 : -1;
-
-        return value(b) === value(a) ? 0 : value(b) > value(a) ? 1 : -1;
-    });
-};
-
 /** A version's first page as a table, the rows route 11 read
  *  (PREVIEW_ROWS, rowsHref) or its facts preview, in the rows' own order,
  *  with the period first and the value last, then a share's two amounts, under

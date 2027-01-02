@@ -165,13 +165,33 @@ const DataSearchV2 = ({
     };
 
     // An ask with a question of its own puts that question in the URL.
+    const actedRef = useRef<number | null>(null);
     const act = (index: number, action: ViewAction, editKind: EditKind) => {
         if (action.kind === 'ask' && action.request.question !== undefined) {
             writeQuery(action.request.question);
         }
 
+        actedRef.current = index;
         search.act(index, action, editKind);
     };
+
+    // An edit can replace the control that made it, which drops the keyboard
+    // focus to the body. It goes to the part the edit answered.
+    useEffect(() => {
+        const index = actedRef.current;
+
+        if (index === null || phase !== 'answered' || search.actions[index]?.phase === 'loading') {
+            return;
+        }
+
+        actedRef.current = null;
+
+        if (document.activeElement === document.body) {
+            sectionRef.current
+                ?.querySelector<HTMLElement>(`[data-part="${index}"]`)
+                ?.focus({ preventScroll: true });
+        }
+    }, [phase, search.parts, search.actions, sectionRef]);
 
     // The homepage's `via` is read and stripped.
     const submitRef = useRef(submit);
@@ -420,7 +440,10 @@ const DataSearchV2 = ({
                 options={search.options}
                 onPreview={search.preview}
                 onAct={(action, editKind) => act(index, action, editKind)}
-                onPickReading={(card) => search.pickReading(index, card)}
+                onPickReading={(card) => {
+                    actedRef.current = index;
+                    search.pickReading(index, card);
+                }}
                 onStudio={onStudio}
             />
         ));

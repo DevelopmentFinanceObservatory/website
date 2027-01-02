@@ -314,12 +314,20 @@ export const PREVIEW_ROWS = 500;
  *  version, so a larger one waits for the reader to ask. */
 export const AUTO_PREVIEW_ROWS = 50_000;
 
+/** The order of route 11's rows: the file's, or the newest period first and the
+ *  largest value first within one, which sorts the whole version. */
+type RowOrder = 'file' | 'newest';
+
 /** Route 11's address for the first `pageSize` of `version`'s rows as
  *  JSON. */
-export const rowsHref = (dataset: SpecId, version: string, pageSize = PREVIEW_ROWS): string =>
-    `${DATASETS_PATH}/${encodeURIComponent(dataset)}/versions/${encodeURIComponent(version)}/data?${new URLSearchParams({ format: 'json', page_size: String(pageSize) })}`;
+export const rowsHref = (
+    dataset: SpecId,
+    version: string,
+    { pageSize = PREVIEW_ROWS, order = 'newest' }: { pageSize?: number; order?: RowOrder } = {},
+): string =>
+    `${DATASETS_PATH}/${encodeURIComponent(dataset)}/versions/${encodeURIComponent(version)}/data?${new URLSearchParams({ format: 'json', page_size: String(pageSize), order })}`;
 
-/** Route 11: the first `pageSize` of `version`'s rows. */
+/** Route 11: the first `pageSize` of `version`'s rows in `order`. */
 export const readRows = async (
     dataset: SpecId,
     version: string,
@@ -327,11 +335,12 @@ export const readRows = async (
         signal,
         fetchImpl = globalFetch,
         pageSize,
-    }: DatasetsRequestOptions & { pageSize?: number } = {},
+        order,
+    }: DatasetsRequestOptions & { pageSize?: number; order?: RowOrder } = {},
 ): Promise<RowPage> => {
     const response = await apisCall(
         fetchImpl,
-        `${SEARCH_BASE}${rowsHref(dataset, version, pageSize)}`,
+        `${SEARCH_BASE}${rowsHref(dataset, version, { pageSize, order })}`,
         { signal },
     );
 

@@ -369,6 +369,11 @@
     }
 }
 
+// Takes the focus an edit leaves behind (DataSearchV2), not a tab stop.
+.answer:focus {
+    outline: none;
+}
+
 // One of several parts: its frame's top line lies on the line above it.
 .part > :first-child {
     margin-top: -1px;

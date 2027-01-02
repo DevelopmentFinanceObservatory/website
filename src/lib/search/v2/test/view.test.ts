@@ -21,7 +21,6 @@ import {
     noDataCallout,
     aboutAnswer,
     allYearsAction,
-    newestFirst,
     openLines,
     placedAxes,
     rowCount,
@@ -1324,20 +1323,6 @@ test("a reading's card never shows a reason code", () => {
 
     assert.ok(known?.reason && !known.reason.includes('_'));
     assert.equal(unknown?.reason, null);
-});
-
-test('rows show the newest period first, then the largest value', () => {
-    const rows = [
-        { time_period: '2022', value: 9 },
-        { time_period: '2023', value: null },
-        { time_period: '2023', value: 1 },
-        { time_period: '2023', value: 5 },
-    ];
-
-    assert.deepEqual(
-        newestFirst(rows).map(({ value }) => value),
-        [5, 1, null, 9],
-    );
 });
 
 test('a variable column shows only where its axis columns leave two variables alike', () => {

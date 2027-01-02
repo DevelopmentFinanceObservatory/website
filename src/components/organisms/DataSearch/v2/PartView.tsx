@@ -55,7 +55,6 @@ import {
 import {
     alsoAvailable,
     axisTitle,
-    newestFirst,
     openLines,
     placedAxes,
     tokenAxes,
@@ -1074,12 +1073,10 @@ const PreviewRowsTable = ({
         const { rows, summary } = preview;
         const whole = rows.next_page_token === undefined;
 
-        // Part of a file stays in the file's order: its newest rows are unread.
         return (
             <PreviewGrid
                 rows={{
                     ...rows,
-                    items: whole ? newestFirst(rows.items) : rows.items,
                     total: {
                         ...total,
                         dimensions: [...(total?.dimensions ?? []), ...(summary.dimensions ?? [])],
@@ -1096,7 +1093,7 @@ const PreviewRowsTable = ({
             {!preview && (
                 <div className={styles.resultsEmpty}>
                     <Button variant="outline" small onClick={onPreview}>
-                        Show the first rows
+                        Show the newest rows
                     </Button>
                 </div>
             )}
@@ -1261,7 +1258,7 @@ export const PreviewGrid = ({ rows, count }: { rows: PreviewPage; count?: number
                 ) : (
                     table.more && (
                         <p className={styles.resultsEmpty}>
-                            These are the first {countFormat.format(table.rows.length)} rows.
+                            These are the newest {countFormat.format(table.rows.length)} rows.
                             Download the file for the rest.
                         </p>
                     )
@@ -1471,7 +1468,12 @@ export const PartView = ({
 
     if (place === 'inline') {
         return (
-            <article data-part={part.index} data-status={part.status}>
+            <article
+                className={partStyles.answer}
+                tabIndex={-1}
+                data-part={part.index}
+                data-status={part.status}
+            >
                 {body}
             </article>
         );
@@ -1479,7 +1481,8 @@ export const PartView = ({
 
     return (
         <article
-            className={place === 'several' ? partStyles.part : undefined}
+            className={classNames(partStyles.answer, place === 'several' && partStyles.part)}
+            tabIndex={-1}
             data-part={part.index}
             data-status={part.status}
         >

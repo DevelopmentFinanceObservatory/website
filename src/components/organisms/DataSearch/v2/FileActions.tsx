@@ -87,7 +87,11 @@ export const useCsvColumns = (csv: ((signal: AbortSignal) => Promise<CsvFile>) |
 
         try {
             const file = await find(signal);
-            const { items } = await readRows(file.dataset, file.version, { signal, pageSize: 1 });
+            const { items } = await readRows(file.dataset, file.version, {
+                signal,
+                pageSize: 1,
+                order: 'file',
+            });
             const optional = optionalColumns(Object.keys(items[0] ?? {}));
 
             signal.throwIfAborted();
