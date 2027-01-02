@@ -499,12 +499,15 @@ export type YearsChoice = {
 
 /** What a period token's menu opens with: the years the token's words name,
  *  else the years served. Words that name one side alone ("since 2015") leave
- *  the other to the years served. */
+ *  the other open, as the part's window is. */
 export const yearsChoice = ({ coverage }: Pick<Part, 'coverage'>, token: Token): YearsChoice => {
-    const named = (token.text.match(/\b\d{4}\b/g) ?? []).map(Number);
-    const whole = named.length > 1 || /^(in )?\d{4}$/i.test(token.text.trim());
-    const from = whole ? Math.min(...named) : (coverage?.from ?? null);
-    const to = whole ? Math.max(...named) : (coverage?.to ?? null);
+    const text = token.text.trim();
+    const named = (text.match(/\b\d{4}\b/g) ?? []).map(Number);
+    const open = named.length === 1 && !/^(in )?\d{4}$/i.test(text);
+    const since = /^(since|from)\b/i.test(text);
+    const served = named.length === 0;
+    const from = served ? (coverage?.from ?? null) : open && !since ? null : Math.min(...named);
+    const to = served ? (coverage?.to ?? null) : open && since ? null : Math.max(...named);
     const years = coverage?.years_with_data;
 
     return {
@@ -1141,7 +1144,12 @@ const nameLines = (names: readonly Name[]): WhyLine[] =>
 
         if (named.length === 0) return [];
 
-        const labels = [...new Set(named.map((name) => name.label))];
+        // A name the graph has no label for is worded by its id, which says nothing.
+        const labels = [
+            ...new Set(
+                named.flatMap(({ label }) => (/^(provenance|dc)\//.test(label) ? [] : [label])),
+            ),
+        ];
         const nodes = [...new Set(named.flatMap((name) => (name.node ? [name.node] : [])))];
 
         return [
@@ -1150,7 +1158,7 @@ const nameLines = (names: readonly Name[]): WhyLine[] =>
                 key: `name:${origin}`,
                 code: origin,
                 about: null,
-                text: `${lead}: ${labels.join(', ')}`,
+                text: labels.length > 0 ? `${lead}: ${labels.join(', ')}` : lead,
                 nodes,
                 action: null,
             },
@@ -1401,7 +1409,7 @@ export type AboutAnswer = {
     facts: AboutFact[];
     /** what the answer assumed, each with the edit that clears it */
     assumed: WhyLine[];
-    /** warnings, the runs of years held back, and a source that is the
+    /** the warnings not in the open (openLines), the runs of years held back, and a source that is the
      *  provider's own report */
     notes: string[];
     /** the axes the total can be split by */
@@ -1448,8 +1456,16 @@ const aboutFacts = (part: Part): AboutFact[] => {
               ]
             : [];
     });
+    // A purpose slot words the sector, and the panel lists the sources apart.
+    const worded = new Set([
+        'unit',
+        'source',
+        ...(part.tokens?.some(({ about }) => /purpose/i.test(slotProperty(about) ?? ''))
+            ? ['sector']
+            : []),
+    ]);
     const rules = ofRelation(part, 'scope').flatMap((option): Omit<AboutFact, 'key'>[] =>
-        option.active && option.settled_by && option.axis !== 'unit'
+        option.active && option.settled_by && !worded.has(option.axis)
             ? [
                   {
                       label: axisTitle(option.axis),
@@ -1485,8 +1501,8 @@ const aboutFacts = (part: Part): AboutFact[] => {
     return facts.map((fact, index) => ({ key: `${index}:${fact.label}`, ...fact }));
 };
 
-/** The sources a version cites, or, until one is read, those the sentence
- *  names, with the part's licence where it names one source. */
+/** The sources a version cites, or, until one is read, those the
+ *  sentence names, else the one in force, with the part's licence where it names one source. */
 const aboutSources = (part: Part, version: VersionSummary | null): AboutSource[] => {
     const cited = (version?.citation ?? []).flatMap((entry): AboutSource[] =>
         entry.source
@@ -1505,11 +1521,19 @@ const aboutSources = (part: Part, version: VersionSummary | null): AboutSource[]
 
     if (cited.length > 0) return cited;
 
-    const named = (part.tokens ?? []).filter(({ kind }) => kind === 'source');
+    const tokens = (part.tokens ?? []).flatMap(({ kind, text }) =>
+        kind === 'source' ? [text] : [],
+    );
+    const named =
+        tokens.length > 0
+            ? tokens
+            : ofRelation(part, 'scope').flatMap(({ active, axis, label }) =>
+                  active && axis === 'source' ? [label] : [],
+              );
     const licence = part.status === 'definite' && named.length === 1 ? part.licence : undefined;
 
-    return named.map(({ text }) => ({
-        name: text,
+    return named.map((name) => ({
+        name,
         node: null,
         publisher: null,
         licence: licence ? { label: licence.label, url: licence.url ?? null } : null,
@@ -1520,6 +1544,7 @@ const aboutSources = (part: Part, version: VersionSummary | null): AboutSource[]
  *  read, with its sources and its citation, which states the data's year. */
 export const aboutAnswer = (part: Part, version: VersionSummary | null): AboutAnswer => {
     const lines = whyRows(part);
+    const shown = new Set(openLines(part).map(({ key }) => key));
     const axes = openAxes(part);
     const sources = aboutSources(part, version);
     const named = [...new Set(sources.map(({ name }) => name))].join(', ');
@@ -1531,10 +1556,11 @@ export const aboutAnswer = (part: Part, version: VersionSummary | null): AboutAn
             ...new Set(
                 lines
                     .filter(
-                        ({ kind, code }) =>
-                            kind === 'warning' ||
-                            kind === 'held_back' ||
-                            code === 'provider_reported',
+                        ({ kind, code, key }) =>
+                            !shown.has(key) &&
+                            (kind === 'warning' ||
+                                kind === 'held_back' ||
+                                code === 'provider_reported'),
                     )
                     .map(({ text }) => sentenceCase(text)),
             ),

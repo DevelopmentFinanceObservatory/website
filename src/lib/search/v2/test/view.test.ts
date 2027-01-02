@@ -1178,7 +1178,7 @@ test('the years menu opens on the years read, and each pick fits the contract', 
 
     const since = yearsChoice({ coverage }, token('period', 'since 2015'));
 
-    assert.deepEqual([since.from, since.to], ['2015', '2023']);
+    assert.deepEqual([since.from, since.to], ['2015', '']);
 
     const one = yearsChoice({ coverage }, token('period', 'in 2020'));
 
@@ -1238,6 +1238,11 @@ test('what the sentence and the page state is listed once', () => {
             { code: 'unit_defaulted', severity: 'warning', detail: 'defaulted' },
             { code: 'break_in_series', severity: 'warning', detail: 'a break' },
             { code: 'note', severity: 'info', detail: 'a note' },
+            {
+                code: 'members_absent_from_graph',
+                severity: 'info',
+                detail: 'Missing: Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10',
+            },
         ] as unknown as Warning[],
     };
     const assumed = whyRows(part).filter(({ text }) => text.includes('Current US dollars'));
@@ -1247,6 +1252,10 @@ test('what the sentence and the page state is listed once', () => {
         openLines(part).map(({ code }) => code),
         ['break_in_series'],
     );
+
+    const { notes } = aboutAnswer(part, null);
+
+    assert.ok(notes.includes('A note') && !notes.some((note) => /a break|Amount_/i.test(note)));
 });
 
 test("the panel reads the answer until the version's facts are in", () => {

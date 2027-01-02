@@ -300,6 +300,7 @@ $table-head-cover: rem(48);
 }
 
 .departures {
+    overflow-wrap: anywhere;
     display: grid;
     gap: rem(4);
     margin-top: rem(12);

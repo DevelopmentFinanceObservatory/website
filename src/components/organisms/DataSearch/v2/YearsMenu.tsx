@@ -1,7 +1,7 @@
 'use client';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { useId, useState } from 'react';
+import { useId, useState, type KeyboardEvent } from 'react';
 
 import styles from '../DataSearch.module.scss';
 import { OptionRow, SlotMenu, stopMenuFieldTypeahead } from '../SlotMenu';
@@ -17,6 +17,12 @@ import {
     type ViewAction,
     type YearsChoice,
 } from '@/lib/search/v2/view';
+
+// Radix holds Tab inside its menus; between the form's fields it moves as usual.
+const onFieldKey = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Tab') event.stopPropagation();
+    else stopMenuFieldTypeahead(event);
+};
 
 const YearsForm = ({
     choice,
@@ -35,7 +41,7 @@ const YearsForm = ({
     const field = {
         className: styles.slotInput,
         'data-menu-field': 'field',
-        onKeyDown: stopMenuFieldTypeahead,
+        onKeyDown: onFieldKey,
         inputMode: 'numeric',
         maxLength: 4,
         autoComplete: 'off',
@@ -78,6 +84,7 @@ const YearsForm = ({
                 full
                 type="submit"
                 data-menu-field="field"
+                onKeyDown={onFieldKey}
                 disabled={!action || unchanged}
             >
                 Apply
