@@ -1,12 +1,14 @@
 'use client';
 
 import classNames from 'classnames';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 
 import { useStudioVariant } from '../hooks/studioContext';
 import { useCopied } from '../hooks/useCopied';
 import { browserLiveDeps } from '../hooks/useLiveCards';
+import EarlierLinks from './EarlierLinks';
 import PublishPanel from './PublishPanel';
+import RemoveQuestion, { type RemoveState } from './RemoveQuestion';
 import styles from './ShareModal.module.scss';
 
 import Button from '@/components/atoms/Button/Button';
@@ -14,27 +16,36 @@ import Icon from '@/components/atoms/Icon/Icon';
 import Modal from '@/components/molecules/Modal/Modal';
 import SegmentedTabs from '@/components/molecules/SegmentedTabs/SegmentedTabs';
 import { useEmbedFallback } from '@/hooks/useEmbedFallback';
-import type { SavedConversation } from '@/lib/chat/history';
+import { useLeaveSignal } from '@/hooks/useLeaveSignal';
+import { actionKeys } from '@/lib/actionKeys';
+import type { SavedConversation, ShareMark } from '@/lib/chat/history';
 import type { ShareMode, StudioShareKind } from '@/lib/chat/shareMode';
 import type { CardRef, Widget } from '@/lib/chat/widgets';
 import { downloadBlob } from '@/lib/download';
 import { track } from '@/lib/events/client';
 import { type ShareCopied, shareCopyProps } from '@/lib/events/shareCopy';
 import type { StudioDownloadProps } from '@/lib/events/studioDownload';
+import { dataWithdrawnText, refusedCardsText } from '@/lib/components/refusedCards';
 import { DATASET_FORMATS, type DatasetFormat } from '@/lib/search/searchClient';
 import {
     type CardDataOptions,
     CardDownloadError,
     cardDownloadMessage,
     fetchCardData,
+    servedOptions,
 } from '@/lib/studio/cardDownload';
 import { embedFallbackPath, embedPageFallback, embedSnippet } from '@/lib/studio/embedSnippet';
 import {
+    canvasLinkText,
+    guestLinkText,
     openShareLink,
+    OWN_WORDS_TEXT,
+    removeShare,
     type ShareLink,
     type ShareLinkDeps,
     shareLinkKey,
     shareModeFor,
+    sharesOwnWords,
     snapshotShare,
     withdrawalText,
 } from '@/lib/studio/shareDialog';
@@ -59,6 +70,10 @@ import {
  * could not be read, is asked again on the next visit to the embed code and
  * after a few seconds (`useEmbedFallback`). A live share made a snapshot is
  * asked afresh.
+ *
+ * A signed-in owner can remove a link once it is made, and confirms it in the
+ * dialog (`removeShare`). Opening the dialog again makes a new link, and the
+ * ones made before are listed below it (./EarlierLinks).
  *
  * The server records `share.create` when it makes a link. Copying a link or
  * an embed code records `share.copy`, and a Data file saved to the device
@@ -90,15 +105,19 @@ type ShareModalProps = {
     offerLive: boolean;
     createShare: ShareLinkDeps['createShare'];
     // Signed out: the site keeps no write token for the links, so the dialog
-    // says they are permanent and offers no switch to a snapshot.
+    // says what a guest cannot do with one (`guestLinkText`) and offers no
+    // switch to a snapshot and no removal.
     guest: boolean;
-    // What an admin can publish to the Library: the cards on the sheet, each
-    // one's title, and the saved conversation a publish sends. Undefined for
-    // everyone else, who see no Publish tab.
+    // The links made from the conversation.
+    marks: readonly ShareMark[];
+    // The conversation as it is saved, or null when there is none.
+    snapshot: () => SavedConversation | null;
+    // What an admin can publish to the Library: the cards on the sheet and
+    // each one's title. Undefined for everyone else, who see no Publish tab.
     publish?: {
         widgets: readonly Widget[];
         titleOf: (id: string) => string;
-        snapshot: () => SavedConversation | null;
+        snapshot: () => Promise<SavedConversation | null>;
     };
 };
 
@@ -125,16 +144,10 @@ const COPY = {
         'Shares the full conversation and every chart it produced, including the canvas, exactly as it is right now. It opens read-only; whatever you do here afterwards stays with you.',
     conversationOnly:
         'Chat + Canvas is always a snapshot, because the conversation quotes its numbers.',
-    canvas: {
-        live: 'Shares the canvas without the conversation: every card, its layout and your theme. Read-only. Each data card shows the latest data whenever the link opens, and your titles, notes and text stay as written.',
-        snapshot:
-            'Shares the canvas as it looks right now — every card, its layout and your theme — without the conversation. Read-only, frozen at this moment.',
-    },
     card: {
         live: 'Shares this one card, read-only. It shows the latest data whenever the link opens.',
         snapshot: 'Shares this one card, read-only, as it looks right now.',
     },
-    embed: 'Drops the read-only canvas into any page. It follows the theme it was shared with.',
     embedCard: {
         live: 'Drops this card, read-only, into any page. It shows the latest data whenever the page loads.',
         snapshot: 'Drops this card, read-only, into any page.',
@@ -143,9 +156,10 @@ const COPY = {
     toSnapshot:
         'To stop live updates, make this link a snapshot. Everyone who has the link then sees the numbers it shows now, and they stay that way. This cannot be undone.',
     nowSnapshot: 'This link is now a snapshot. It keeps the numbers it showed when you switched.',
-    guest: 'Without an account, a link stays up as made, and you cannot make it a snapshot or remove it later. Sign in to manage your links.',
+    removed: 'This link is removed. To make a new one, close this dialog and open it again.',
     shareLimit: "This network has made today's links. Try again tomorrow.",
     tooLarge: 'This is too large to share as a link.',
+    empty: 'The canvas has no cards to share. Add a card, then share it.',
     refused: 'This cannot be shared as it stands.',
 };
 
@@ -159,17 +173,19 @@ const DataRow = ({ datum, options }: { datum: ShareDatum; options: CardDataOptio
     const [downloading, setDownloading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const variant = useStudioVariant();
+    const leaveSignal = useLeaveSignal();
     const download = async () => {
+        const signal = leaveSignal();
+
         setDownloading(true);
         setError(null);
 
         try {
-            const { blob, fileName } = await fetchCardData(datum.ref, options);
+            const { blob, fileName } = await fetchCardData(datum.ref, options, { signal });
 
             downloadBlob(blob, fileName);
             track('studio.download', {
-                format: options.format,
-                bundle: options.bundle,
+                ...servedOptions(datum.ref, options),
                 kind: datum.kind,
                 cardId: datum.ref.component_id,
                 shared: false,
@@ -177,6 +193,8 @@ const DataRow = ({ datum, options }: { datum: ShareDatum; options: CardDataOptio
                 variant,
             } satisfies StudioDownloadProps);
         } catch (caught) {
+            if (signal.aborted) return;
+
             setError(
                 caught instanceof CardDownloadError ? caught.message : cardDownloadMessage(null),
             );
@@ -248,6 +266,8 @@ const ShareModal = ({
     offerLive,
     createShare,
     guest,
+    marks,
+    snapshot,
     publish,
 }: ShareModalProps) => {
     const firstTab = scope.kind === 'whole' ? 'conversation' : (scope.tab ?? 'link');
@@ -258,15 +278,30 @@ const ShareModal = ({
     // survives a look at another tab.
     const [published, setPublished] = useState(false);
     const [mode, setMode] = useState<ShareMode>('live');
+    // The conversation, read for its owner's words on opening and again
+    // whenever a link can be made, since an answer can redraw a card meanwhile.
+    const [saved, setSaved] = useState(() => (open ? snapshot() : null));
+    const readSaved = () => setSaved(snapshot());
     // The links of this opening, by kind, card, and mode (`shareLinkKey`).
     // A key with no entry is being made.
     const [links, setLinks] = useState<Record<string, ShareLink>>({});
-    // A live link's switch to a snapshot, by key. The value is 'busy' while
-    // it runs and 'failed' when it fails.
-    const [switching, setSwitching] = useState<Record<string, 'busy' | 'failed'>>({});
+    const [switching, setSwitching] = useState<
+        Record<string, 'busy' | 'blocked' | 'refused' | 'failed'>
+    >({});
+    // The link whose removal is being confirmed, and where each removal stands,
+    // by the same keys.
+    const [confirming, setConfirming] = useState<string | null>(null);
+    const [removing, setRemoving] = useState<Record<string, RemoveState>>({});
+    const questionRef = useRef<HTMLDivElement>(null);
+    const keepRef = useRef<HTMLElement>(null);
+    const removeRef = useRef<HTMLElement>(null);
+    const statusRef = useRef<HTMLParagraphElement>(null);
+    // Set by "Keep link", since a tab that closes the question keeps the focus.
+    const keptRef = useRef(false);
     // The Data tab's file choice, shared by every card's Download.
     const [format, setFormat] = useState<DatasetFormat>('csv');
     const [bundle, setBundle] = useState(true);
+    const bundled = data.some(({ ref }) => servedOptions(ref, { format, bundle: true }).bundle);
 
     // Which share kind the current tab needs. Data needs none, and Publish
     // makes its own share when its form is sent.
@@ -285,13 +320,19 @@ const ShareModal = ({
     const key = kind ? shareLinkKey(kind, cardId, linkMode) : null;
     const link = key ? links[key] : undefined;
     const id = link?.status === 'ready' ? link.id : undefined;
+    // What the share's addresses show. Every call to the site takes its id.
+    const address = link?.status === 'ready' ? (link.shareCode ?? link.id) : undefined;
     const failed = link?.status === 'failed';
     const limited = link?.status === 'limited';
-    const refused = link?.status === 'refused' ? link.reason : null;
+    const removed = link?.status === 'removed';
+    const refused = link?.status === 'refused' ? link : null;
     const withdrawal = link?.status === 'withdrawn' ? link.withdrawal : null;
 
     // Keys whose link is being made (a ref: no render churn, no double POST).
     const requestedRef = useRef<Set<string>>(new Set());
+    // The idempotency key of each link of this opening, which "Try again"
+    // repeats.
+    const [keys] = useState(actionKeys);
 
     // Make the link for the active tab and mode once the dialog is open.
     useEffect(() => {
@@ -300,28 +341,32 @@ const ShareModal = ({
         }
 
         requestedRef.current.add(key);
-        void openShareLink({ createShare }, { kind, cardId, mode: linkMode }, (next) =>
+        void openShareLink({ createShare, keys }, { kind, cardId, mode: linkMode }, (next) =>
             setLinks((prev) => ({ ...prev, [key]: next })),
         ).finally(() => requestedRef.current.delete(key));
-    }, [open, key, kind, cardId, linkMode, links, createShare]);
+    }, [open, key, kind, cardId, linkMode, links, createShare, keys]);
 
     // A link that failed is made again on "Try again" and on coming back to
     // its tab or mode.
-    const retryFailed = () =>
+    const retryFailed = () => {
+        readSaved();
         setLinks((prev) =>
             Object.fromEntries(
                 Object.entries(prev).filter(([, other]) => other.status !== 'failed'),
             ),
         );
+    };
 
     const switchTab = (next: string) => {
         setTab(next);
+        setConfirming(null);
         setPublished((was) => was || next === 'publish');
         retryFailed();
     };
 
     const switchMode = (next: ShareMode) => {
         setMode(next);
+        setConfirming(null);
         retryFailed();
     };
 
@@ -334,21 +379,52 @@ const ShareModal = ({
     } = useEmbedFallback(id ? embedFallbackPath(id) : null, open && showEmbed);
 
     const makeSnapshot = async () => {
-        if (!key || !id) {
+        if (!key || !id || link?.status !== 'ready') {
             return;
         }
 
         setSwitching((prev) => ({ ...prev, [key]: 'busy' }));
 
-        if (await snapshotShare(browserLiveDeps.fetch, id)) {
+        const result = await snapshotShare(browserLiveDeps.fetch, id);
+
+        if (result === 'done') {
             // The snapshot's fallback is asked for afresh.
             forgetFallback(embedFallbackPath(id));
             setLinks((prev) => ({
                 ...prev,
-                [key]: { status: 'ready', id, mode: 'snapshot' },
+                [key]: { ...link, mode: 'snapshot' },
             }));
         } else {
-            setSwitching((prev) => ({ ...prev, [key]: 'failed' }));
+            setSwitching((prev) => ({ ...prev, [key]: result }));
+        }
+    };
+
+    // Asked afresh, so a failure of an earlier attempt is not shown again. A
+    // refusal stays, since trying again cannot change it.
+    const askToRemove = () => {
+        if (!key) {
+            return;
+        }
+
+        setRemoving(({ [key]: last, ...rest }) =>
+            last === 'refused' ? { ...rest, [key]: last } : rest,
+        );
+        setConfirming(key);
+    };
+
+    const removeLink = async () => {
+        if (!key || !id) {
+            return;
+        }
+
+        setRemoving((prev) => ({ ...prev, [key]: 'busy' }));
+
+        const result = await removeShare(browserLiveDeps.fetch, id);
+
+        if (result === 'done') {
+            setLinks((prev) => ({ ...prev, [key]: { status: 'removed' } }));
+        } else {
+            setRemoving((prev) => ({ ...prev, [key]: result }));
         }
     };
 
@@ -359,8 +435,51 @@ const ShareModal = ({
     const showLink = scope.kind === 'whole' ? tab !== 'data' : tab === 'link';
     // A live link made a snapshot keeps its tab and reads as a snapshot.
     const shownMode: ShareMode = link?.status === 'ready' ? link.mode : linkMode;
+    const canvasText = canvasLinkText(id, shownMode);
     const canSwitch = hasMode && !guest && link?.status === 'ready' && link.mode === 'live';
     const switchState = key ? switching[key] : undefined;
+    const switchRefused = switchState === 'blocked' || switchState === 'refused';
+    const removeState = key ? removing[key] : undefined;
+    // Where the question about this link stands, or null when it is not asked.
+    const question =
+        !key || confirming !== key
+            ? null
+            : removed
+              ? 'removed'
+              : id
+                ? (removeState ?? 'asked')
+                : null;
+
+    // Focus follows the question: to the answer that changes nothing when it
+    // is asked or its removal fails, to the line that says the link is gone,
+    // and back to the button that asked once the link is kept.
+    useEffect(() => {
+        const kept = keptRef.current;
+
+        keptRef.current = false;
+
+        if (question === null) {
+            if (kept) removeRef.current?.focus();
+
+            return;
+        }
+
+        if (question === 'busy') return;
+
+        const [shown, focused] =
+            question === 'removed'
+                ? [statusRef.current, statusRef.current]
+                : [questionRef.current, keepRef.current];
+
+        focused?.focus({ preventScroll: true });
+        shown?.scrollIntoView({
+            block: 'nearest',
+            behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+                ? 'auto'
+                : 'smooth',
+        });
+    }, [question]);
+
     const status = !hasMode
         ? null
         : withdrawal
@@ -393,6 +512,8 @@ const ShareModal = ({
                             widgets={publish.widgets}
                             titleOf={publish.titleOf}
                             snapshot={publish.snapshot}
+                            saved={saved}
+                            readSaved={readSaved}
                         />
                     </div>
                 )}
@@ -412,7 +533,8 @@ const ShareModal = ({
                                     <label className={styles.dataBundle}>
                                         <input
                                             type="checkbox"
-                                            checked={bundle}
+                                            checked={bundle && bundled}
+                                            disabled={!bundled}
                                             onChange={(event) => setBundle(event.target.checked)}
                                         />
                                         README, sources and citation (a zip)
@@ -447,13 +569,20 @@ const ShareModal = ({
                                     ? COPY.embedCard[shownMode]
                                     : COPY.card[shownMode]
                                 : tab === 'canvas'
-                                  ? COPY.canvas[shownMode]
+                                  ? canvasText.link
                                   : COPY.conversation}
                         </p>
                         {offerLive && kind === 'conversation' && (
                             <p className={styles.note}>{COPY.conversationOnly}</p>
                         )}
-                        {guest && <p className={styles.note}>{COPY.guest}</p>}
+                        {saved && kind && sharesOwnWords(saved, kind, cardId) && (
+                            <p className={styles.note}>{OWN_WORDS_TEXT}</p>
+                        )}
+                        {guest && kind && (
+                            <p className={styles.note}>
+                                {guestLinkText(id, shownMode, saved, kind, cardId)}
+                            </p>
+                        )}
                         {/* Always present where a link can be live, so a
                             screen reader hears each line as it arrives. */}
                         {hasMode && (
@@ -464,7 +593,7 @@ const ShareModal = ({
                         {failed && (
                             <>
                                 <p className={styles.error} role="alert">
-                                    Couldn&apos;t create the link — try again.
+                                    Couldn&apos;t create the link. Try again.
                                 </p>
                                 <div className={styles.actions}>
                                     <Button variant="bordered" small onClick={retryFailed}>
@@ -480,7 +609,15 @@ const ShareModal = ({
                         )}
                         {refused && (
                             <p className={styles.error} role="alert">
-                                {refused === 'too_large' ? COPY.tooLarge : COPY.refused}
+                                {refused.reason === 'cards'
+                                    ? refusedCardsText(refused, kind === 'conversation')
+                                    : refused.reason === 'too_large'
+                                      ? COPY.tooLarge
+                                      : refused.reason === 'withdrawn'
+                                        ? dataWithdrawnText(kind === 'conversation')
+                                        : refused.reason === 'empty'
+                                          ? COPY.empty
+                                          : COPY.refused}
                             </p>
                         )}
                         {withdrawal && (
@@ -494,15 +631,15 @@ const ShareModal = ({
                                 </Button>
                             </div>
                         )}
-                        {showLink && !withdrawal && (
+                        {showLink && !withdrawal && !removed && (
                             <CopyBox
-                                value={id ? shareUrl(id) : ''}
+                                value={address ? shareUrl(address) : ''}
                                 pending={pending && !failed}
                                 pendingText={pendingText}
                                 onCopied={() => trackCopy('link')}
                             />
                         )}
-                        {showEmbed && !withdrawal && (
+                        {showEmbed && !withdrawal && !removed && (
                             <>
                                 {scope.kind === 'whole' && (
                                     <>
@@ -511,21 +648,21 @@ const ShareModal = ({
                                             <Icon name="embed" className={styles.sectionIcon} />
                                             Embed
                                         </h3>
-                                        <p className={styles.copyText}>{COPY.embed}</p>
+                                        <p className={styles.copyText}>{canvasText.embed}</p>
                                     </>
                                 )}
                                 <CopyBox
                                     value={
-                                        id
+                                        address
                                             ? embedSnippet({
                                                   origin: origin(),
-                                                  id,
+                                                  id: address,
                                                   title: embedTitle,
                                                   fallback:
                                                       fallback ??
                                                       embedPageFallback(
                                                           shownMode,
-                                                          `/s/${encodeURIComponent(id)}`,
+                                                          `/s/${encodeURIComponent(address)}`,
                                                       ),
                                               })
                                             : ''
@@ -540,30 +677,81 @@ const ShareModal = ({
                                 )}
                             </>
                         )}
-                        {canSwitch && (
+                        {/* Always present for an owner, so a screen reader
+                            hears the line as it arrives. */}
+                        {!guest && (
+                            <p
+                                ref={statusRef}
+                                className={styles.status}
+                                role="status"
+                                tabIndex={-1}
+                            >
+                                {removed ? COPY.removed : null}
+                            </p>
+                        )}
+                        {id && !guest && (
                             <>
                                 <hr className={styles.rule} />
-                                <p className={styles.copyText}>{COPY.toSnapshot}</p>
-                                {switchState === 'failed' && (
-                                    <p className={styles.error} role="alert">
-                                        Couldn&apos;t switch the link. Try again.
-                                    </p>
+                                {confirming === key ? (
+                                    <RemoveQuestion
+                                        key="question"
+                                        ref={questionRef}
+                                        keepRef={keepRef}
+                                        state={removeState}
+                                        onKeep={() => {
+                                            keptRef.current = true;
+                                            setConfirming(null);
+                                        }}
+                                        onRemove={removeLink}
+                                    />
+                                ) : (
+                                    <Fragment key="actions">
+                                        {canSwitch && !switchRefused && (
+                                            <p className={styles.copyText}>{COPY.toSnapshot}</p>
+                                        )}
+                                        {canSwitch &&
+                                            (switchRefused || switchState === 'failed') && (
+                                                <p className={styles.error} role="alert">
+                                                    {switchState === 'blocked'
+                                                        ? 'This link stays live because some cards could not be saved in the snapshot.'
+                                                        : switchState === 'refused'
+                                                          ? 'This link could not be made a snapshot.'
+                                                          : "Couldn't switch the link. Try again."}
+                                                </p>
+                                            )}
+                                        <div className={styles.actions}>
+                                            {canSwitch && !switchRefused && (
+                                                <Button
+                                                    variant="bordered"
+                                                    small
+                                                    onClick={makeSnapshot}
+                                                    disabled={switchState === 'busy'}
+                                                >
+                                                    {switchState === 'busy'
+                                                        ? 'Switching…'
+                                                        : 'Make this link a snapshot'}
+                                                </Button>
+                                            )}
+                                            <Button
+                                                variant="bordered"
+                                                small
+                                                ref={removeRef}
+                                                onClick={askToRemove}
+                                                disabled={switchState === 'busy'}
+                                            >
+                                                Remove link
+                                            </Button>
+                                        </div>
+                                    </Fragment>
                                 )}
-                                <div className={styles.actions}>
-                                    <Button
-                                        variant="bordered"
-                                        small
-                                        onClick={makeSnapshot}
-                                        disabled={switchState === 'busy'}
-                                    >
-                                        {switchState === 'busy'
-                                            ? 'Switching…'
-                                            : 'Make this link a snapshot'}
-                                    </Button>
-                                </div>
                             </>
                         )}
                     </>
+                )}
+                {!guest && (
+                    <div hidden={!kind}>
+                        <EarlierLinks marks={marks} />
+                    </div>
                 )}
             </div>
         </Modal>

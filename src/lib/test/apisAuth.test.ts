@@ -5,10 +5,18 @@
  * out as given, and a failed mint fails the request.
  */
 import assert from 'node:assert/strict';
+import { globSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { APIS_AUTH_HEADER, createApisFetch, REFRESH_EARLY_MS } from '../apisAuth.ts';
+import {
+    APIS_AUTH_HEADER,
+    createApisFetch,
+    REFRESH_EARLY_MS,
+    SERVICE_TOKEN_HEADER,
+} from '../apisAuth.ts';
 import { METADATA_IDENTITY_URL } from '../googleIdToken.ts';
+import { CACHE, problemReply } from './contractBodies.ts';
+import { contractExempt } from './contractReplies.ts';
 
 const APIS = 'https://apis.example.org';
 const STUDIO = 'https://ai.example.org';
@@ -116,6 +124,7 @@ for (const [label, env] of [
         assert.equal(claimN(sent[0]!.headers), 1);
         assert.equal(sent[0]!.headers.get('authorization'), 'Bearer caller');
         assert.equal(sent[0]!.headers.get('x-dfo-principal'), 'p');
+        assert.equal(sent[0]!.headers.get(SERVICE_TOKEN_HEADER), null);
     });
 }
 
@@ -175,6 +184,145 @@ test('a redirect off the apis origin is followed without the token or authorizat
         assert.equal(headers.get(APIS_AUTH_HEADER), null);
         assert.equal(headers.get('authorization'), null);
     }
+});
+
+for (const path of ['/api/datasets/spec/hash/pin', '/api/datasets/frames/refresh']) {
+    test(`a legacy POST to ${path} shadows its secret with the same raw service token`, async () => {
+        const { apisFetch, mints, sent } = stubbed();
+
+        await apisFetch(`${APIS}${path}`, {
+            method: 'POST',
+            headers: { 'x-dfo-principal': 'legacy', [SERVICE_TOKEN_HEADER]: 'caller-supplied' },
+        });
+
+        const { headers } = sent[0]!;
+        assert.equal(mints.length, 1);
+        assert.equal(headers.get('x-dfo-principal'), 'legacy');
+        assert.equal(headers.get(SERVICE_TOKEN_HEADER), headers.get(APIS_AUTH_HEADER)?.slice(7));
+    });
+}
+
+test('a legacy write redirected off-origin drops its ID token and secret', async () => {
+    const { apisFetch, sent } = stubbed({
+        respond: (url) =>
+            new URL(url).origin === new URL(APIS).origin
+                ? redirectTo(`${STUDIO}/elsewhere`, 307)
+                : new Response(),
+    });
+
+    await apisFetch(`${APIS}/api/datasets/spec/hash/pin`, {
+        method: 'POST',
+        headers: { 'x-dfo-principal': 'legacy' },
+    });
+
+    assert.ok(sent[0]!.headers.has(SERVICE_TOKEN_HEADER));
+    assert.equal(sent[1]!.headers.get(SERVICE_TOKEN_HEADER), null);
+    assert.equal(sent[1]!.headers.get('x-dfo-principal'), null);
+});
+
+test('direct workload calls send service identity without legacy credentials and refuse redirects', async () => {
+    const { apisFetch, mints, sent } = stubbed();
+
+    await apisFetch(`${APIS}/internal/components/delete-account`, { method: 'POST' }, 'service');
+
+    assert.equal(mints.length, 1);
+    assert.equal(sent[0]!.redirect, 'error');
+    assert.equal(sent[0]!.headers.get('x-dfo-principal'), null);
+    assert.equal(
+        sent[0]!.headers.get(SERVICE_TOKEN_HEADER),
+        sent[0]!.headers.get(APIS_AUTH_HEADER)?.slice(7),
+    );
+    await assert.rejects(
+        apisFetch(`${STUDIO}/internal/components/delete-account`, {}, 'service'),
+        /apis origin/,
+    );
+    assert.equal(sent.length, 1);
+});
+
+const LEGACY = `${APIS}/internal/presentation/components/comp_1/legacy?revision=1`;
+const missing = () => problemReply(404, 'not_found');
+
+test('a first-party read sends the live-refresh principal and the service token, to the apis origin alone', async () => {
+    const { apisFetch, sent } = stubbed({
+        env: { ...ON_CLOUD_RUN, LIVE_REFRESH_PRINCIPAL: ' refresh-secret ' },
+        respond: missing,
+    });
+
+    await apisFetch(LEGACY, { headers: { 'x-dfo-principal': 'caller-supplied' } }, 'firstParty');
+
+    assert.equal(sent[0]!.redirect, 'manual');
+    assert.equal(sent[0]!.headers.get('x-dfo-principal'), 'refresh-secret');
+    assert.equal(
+        sent[0]!.headers.get(SERVICE_TOKEN_HEADER),
+        sent[0]!.headers.get(APIS_AUTH_HEADER)?.slice(7),
+    );
+    await assert.rejects(apisFetch(`${STUDIO}/internal/x`, {}, 'firstParty'), /apis origin/);
+    assert.equal(sent.length, 1);
+});
+
+test('a redirect of a first-party read is refused, and never followed', async () => {
+    const drawing = `${APIS}/internal/presentation/components/cmp_1/drawing?revision=1`;
+    const redirect = (status: number) =>
+        new Response(null, {
+            status,
+            headers: { location: `${APIS}/internal/x`, 'cache-control': CACHE.noStore },
+        });
+
+    for (const env of [ON_CLOUD_RUN, { SEARCH_API_BASE: APIS }]) {
+        for (const respond of [
+            () => redirect(308),
+            () => contractExempt(redirect(302), 'a drawing declares no 302'),
+        ]) {
+            const { apisFetch, sent } = stubbed({
+                env: { ...env, LIVE_REFRESH_PRINCIPAL: 'refresh-secret' },
+                respond,
+            });
+
+            await assert.rejects(apisFetch(drawing, {}, 'firstParty'), {
+                code: 'redirect_refused',
+            });
+            assert.equal(sent.length, 1);
+        }
+    }
+});
+
+test('off Cloud Run a first-party read sends the principal alone, and with neither proof is unsent', async () => {
+    const local = stubbed({
+        env: { SEARCH_API_BASE: APIS, LIVE_REFRESH_PRINCIPAL: 'refresh-secret' },
+        respond: missing,
+    });
+
+    await local.apisFetch(LEGACY, {}, 'firstParty');
+
+    assert.equal(local.mints.length, 0);
+    assert.equal(local.sent[0]!.redirect, 'manual');
+    assert.equal(local.sent[0]!.headers.get('x-dfo-principal'), 'refresh-secret');
+    assert.equal(local.sent[0]!.headers.get(SERVICE_TOKEN_HEADER), null);
+
+    const bare = stubbed({ env: { SEARCH_API_BASE: APIS } });
+
+    await assert.rejects(bare.apisFetch(LEGACY, {}, 'firstParty'), { code: 'proof_unset' });
+    assert.equal(bare.sent.length, 0);
+});
+
+test('only server modules call the first-party fetch, and only apisAuth reads its secret', () => {
+    const root = new URL('../../', import.meta.url);
+    const files = globSync('**/*.{ts,tsx}', { cwd: root, exclude: (name) => name === 'test' });
+    const callers = files.filter((file) =>
+        readFileSync(new URL(file, root), 'utf8').includes('apisFirstPartyFetch'),
+    );
+    const readers = files.filter((file) =>
+        readFileSync(new URL(file, root), 'utf8').includes('LIVE_REFRESH_PRINCIPAL'),
+    );
+
+    assert.ok(callers.length > 1, 'no caller found, so the scan read nothing');
+    for (const file of callers) {
+        const source = readFileSync(new URL(file, root), 'utf8');
+
+        assert.doesNotMatch(source, /^\s*['"]use client['"]/m, file);
+        assert.ok(!file.startsWith('components/') && !file.startsWith('hooks/'), file);
+    }
+    assert.deepEqual(readers, ['lib/apisAuth.ts']);
 });
 
 test('a same-origin 307 keeps the token, method and body', async () => {
@@ -264,8 +412,12 @@ for (const [label, metadata] of [
     test(`a request to apis fails, logged and unsent, when the metadata server ${label}`, async () => {
         const { apisFetch, mints, sent, logged } = stubbed({ metadata });
 
-        await assert.rejects(apisFetch(`${APIS}/api/datasets`), /apis auth: no ID token/);
-        await assert.rejects(apisFetch(`${APIS}/api/datasets`), /apis auth: no ID token/);
+        for (let asked = 0; asked < 2; asked++) {
+            await assert.rejects(apisFetch(`${APIS}/api/datasets`), {
+                message: /apis auth: no ID token/,
+                retryable: true,
+            });
+        }
 
         assert.equal(sent.length, 0);
         assert.equal(logged.length, 2);

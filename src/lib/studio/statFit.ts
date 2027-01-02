@@ -19,7 +19,7 @@
  *   of its width can count a line the browser saves, and the card lands a
  *   row shorter. It never lands taller for its title.
  * - The placeholder reserves one line of caption under the number and a
- *   one-line foot. A caption or a source that wraps, or a left-out line,
+ *   one-line foot. A caption or a source that wraps, a caution or a note,
  *   makes the card taller by the rows those lines take, which the card's own
  *   estimate counts (`footPx`). A note grows the card too and is in neither
  *   estimate. A card with no caption lands up to a row shorter.
@@ -30,7 +30,7 @@ import { footPx } from './footFit.ts';
 import { CARD_INSET, CELL_PX, headPx } from './tableFit.ts';
 import { wrappedLines } from './textFit.ts';
 
-/** The width in cells from which a key number keeps its left-out line to one
+/** The width in cells from which a key number keeps its line of notes to one
  *  line. Under it the line wraps. The stylesheet states the same width as
  *  $stat-narrow-below in CardChrome.module.scss. A change to one changes the
  *  other. */

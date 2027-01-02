@@ -14,7 +14,7 @@ test('the graph is asked only for a trimmed query of 3 to 256 characters, under 
     assert.equal(graphSearchUrl('  ab ', OFF), null);
     assert.equal(graphSearchUrl('x'.repeat(257), OFF), null);
     const url = new URL(graphSearchUrl('  Kenya ', { base: false, un: true }) ?? '', 'http://site');
-    assert.equal(url.pathname, '/api/graph/schema/search');
+    assert.equal(url.pathname, '/api/graph-explorer/schema/search');
     assert.deepEqual(Object.fromEntries(url.searchParams), { q: 'Kenya', base: '0', un: '1' });
 });
 

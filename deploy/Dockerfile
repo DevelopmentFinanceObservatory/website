@@ -39,9 +39,14 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # per page when BETTER_AUTH_SECRET and BETTER_AUTH_URL are unset. The
 # placeholders live only in this command's environment, and the service reads
 # the real values at run time.
+#
+# next build leaves its compiler cache of several hundred MB in .next/cache.
+# No later stage reads it, so it goes in the same layer, which the deploy
+# compresses and uploads to the GitHub Actions cache.
 RUN BETTER_AUTH_SECRET=build-only-placeholder-signs-nothing \
     BETTER_AUTH_URL=http://localhost:3000 \
-    pnpm build
+    pnpm build \
+    && rm -rf .next/cache
 
 # Bundled separately from the Next.js build. Standalone output only traces
 # and copies files reachable from a route handler, and the migrate
@@ -64,10 +69,18 @@ RUN pnpm run build:migrate-shares
 # bundled the same way and for the same reason.
 RUN pnpm run build:check-library-shares
 
+# The conversation erasure Job's command (db/erase-conversations.ts), bundled
+# the same way and for the same reason.
+RUN pnpm run build:erase-conversations
+
 # The card citation backfill (db/backfill-card-cites.ts), run by hand as an
 # execution of the Library share check Job, bundled the same way and for the
 # same reason.
 RUN pnpm run build:backfill-card-cites
+
+# The identity reference collector (db/collect-identity-references.ts), run
+# by hand and bundled the same way.
+RUN pnpm run build:collect-identity-references
 
 # node:26-slim
 FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS runtime
@@ -119,9 +132,16 @@ COPY --from=builder --chown=app:app /app/dist/migrate-shares.cjs ./dist/migrate-
 # reads no file at runtime either.
 COPY --from=builder --chown=app:app /app/dist/check-library-shares.cjs ./dist/check-library-shares.cjs
 
+# The conversation erasure Job's `command` override runs this bundle, which
+# reads no file at runtime either.
+COPY --from=builder --chown=app:app /app/dist/erase-conversations.cjs ./dist/erase-conversations.cjs
+
 # An execution of that Job with its arguments overridden runs the card
 # citation backfill bundle, which reads no file at runtime either.
 COPY --from=builder --chown=app:app /app/dist/backfill-card-cites.cjs ./dist/backfill-card-cites.cjs
+
+# So does the identity reference collector.
+COPY --from=builder --chown=app:app /app/dist/collect-identity-references.cjs ./dist/collect-identity-references.cjs
 
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \

@@ -2,12 +2,10 @@
  * The landing's "What data is available?" drawer reads two halves, each from
  * its own route, and shows each when it arrives:
  *
- * - The counts come from the search catalogue (`GET /api/search/catalogue`,
- *   served to the drawer at `GET /api/data-availability/counts`). They give
+ * - The search catalogue gives the counts through `GET /api/data-availability/counts`. They give
  *   the scope line, the aid line and the indicator and dataset tiles.
- * - The sources come from the graph's source catalogue
- *   (`GET /api/graph/sources`, served at `GET /api/data-availability/sources`)
- *   as the Sources page's publisher list, one row per publisher name with
+ * - `GET /api/data-availability/sources` reads the Sources page's publisher list
+ *   from the graph catalogue, with one row per publisher name and
  *   its source count. Each row links to that page with `?publisher=`.
  *
  * A route answers 503 when its read fails. The drawer then shows that half

@@ -21,6 +21,7 @@ import {
     pinnedDownloadHref,
     sharedCardAddress,
 } from '../cardDownload.ts';
+import { THIS_VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../../search/withdrawn.ts';
 
 const REF = { component_id: 'cmp_9f8e', revision: 3 };
 
@@ -99,7 +100,7 @@ test('restoreCardRevisions: a saved fork addresses only cards issued in its own 
 test('cardDataUrl: names the revision in the path and the file in the query', () => {
     assert.equal(
         cardDataUrl(REF, { format: 'xlsx', bundle: false }),
-        '/api/presentation/components/cmp_9f8e/revisions/3/data?format=xlsx&bundle=false',
+        '/api/studio/components/cmp_9f8e/revisions/3/data?format=xlsx&bundle=false',
     );
 });
 
@@ -130,10 +131,7 @@ test('fetchCardData: names the file as Content-Disposition does', async (t) => {
     const { blob, fileName } = await fetchCardData(REF, { format: 'csv', bundle: true });
     const [url] = fetchMock.mock.calls[0]!.arguments as [string];
 
-    assert.equal(
-        url,
-        '/api/presentation/components/cmp_9f8e/revisions/3/data?format=csv&bundle=true',
-    );
+    assert.equal(url, '/api/studio/components/cmp_9f8e/revisions/3/data?format=csv&bundle=true');
     assert.equal(fileName, 'cmp_9f8e.r3.zip');
     assert.equal(blob.type, 'application/zip');
     assert.equal(blob.size, 4);
@@ -167,12 +165,32 @@ for (const [status, code] of [
     });
 }
 
-test('cardDownloadMessage: an xlsx refusal points to CSV or Parquet, not a retry', () => {
-    const message = cardDownloadMessage('request_invalid');
+test('cardDownloadMessage: a refused format is named, and only where the format is at fault', () => {
+    assert.match(cardDownloadMessage('request_invalid', { format: 'xlsx' }), /Excel/);
+    assert.match(cardDownloadMessage('format_unavailable', { format: 'parquet' }), /Parquet/);
+    assert.doesNotMatch(cardDownloadMessage('request_invalid', { format: 'parquet' }), /Excel/);
+});
 
-    assert.notEqual(message, cardDownloadMessage(null));
-    assert.match(message, /CSV/);
-    assert.match(message, /Parquet/);
+test('fetchCardData: a withdrawn card says so, by the code or the cause', async (t) => {
+    for (const body of [
+        { code: 'snapshot_revoked', retryable: true },
+        { code: 'operation_failed', cause: { code: 'version_withdrawn' } },
+        { code: 'frame_unavailable', cause: { code: 'revoked' } },
+    ]) {
+        t.mock.method(globalThis, 'fetch', async () => Response.json(body, { status: 500 }));
+
+        // Only a live share's card draws a corrected version later.
+        for (const [shared, message] of [
+            [undefined, THIS_VERSION_WITHDRAWN],
+            [{ ...SHARED, live: false }, THIS_VERSION_WITHDRAWN],
+            [SHARED, WITHDRAWN_TEXT],
+        ] as const) {
+            await assert.rejects(fetchCardData(REF, { format: 'csv', bundle: true }, { shared }), {
+                code: 'version_withdrawn',
+                message,
+            });
+        }
+    }
 });
 
 test('fetchCardData: a refusal without a JSON body throws with no code', async (t) => {
@@ -256,8 +274,8 @@ test('fetchCardData: a card a slot draws asks that slot for the rows, any other 
 
     assert.deepEqual(asked, [
         '/api/share/shr%201/cards/cmp_9f8e/data?slot=2&format=parquet&bundle=false',
-        '/api/presentation/components/cmp_9f8e/revisions/3/data?format=parquet&bundle=false',
-        '/api/presentation/components/cmp_9f8e/revisions/3/data?format=parquet&bundle=false',
+        '/api/studio/components/cmp_9f8e/revisions/3/data?format=parquet&bundle=false',
+        '/api/studio/components/cmp_9f8e/revisions/3/data?format=parquet&bundle=false',
         '/api/share/shr%201/cards/cmp_9f8e/data?slot=2&format=parquet&bundle=false&component_id=cmp_9f8e&revision=4&spec_id=spec_aid&content_version=cv+2',
         '/api/share/shr%201/cards/cmp_9f8e/data?slot=2&format=parquet&bundle=false&name=aid-flows-2',
     ]);
@@ -362,6 +380,44 @@ test('fetchCardData: a file whose body stops before its end throws with no code,
     );
 });
 
+test('fetchCardData: a wait asks less often each time, outlasts a rate limit that resets within it, and ends with one that does not', async (t) => {
+    let clock = 0;
+    const waits: number[] = [];
+    let answers: [status: number, code: string, retryAfter: number][] = [];
+
+    t.mock.method(globalThis, 'fetch', async () => {
+        const [status, code, retryAfter] = answers.shift() ?? [];
+
+        return status
+            ? Response.json({ code }, { status, headers: { 'retry-after': String(retryAfter) } })
+            : new Response('data');
+    });
+
+    const download = () =>
+        fetchCardData(
+            REF,
+            { format: 'csv', bundle: true },
+            {
+                now: () => clock,
+                sleep: async (ms) => {
+                    waits.push(ms);
+                    clock += ms;
+                },
+            },
+        );
+
+    answers = [
+        ...Array.from({ length: 4 }, () => [503, 'file_pending', 3] as [number, string, number]),
+        [429, 'rate_limited', 40],
+    ];
+    assert.equal(await (await download()).blob.text(), 'data');
+    assert.deepEqual(waits, [3_000, 4_000, 8_000, 16_000, 40_000]);
+
+    answers = [[429, 'allowance_exhausted', 40_000]];
+    await assert.rejects(download(), { code: 'allowance_exhausted' });
+    assert.equal(waits.length, 5);
+});
+
 test('cardDownloadMessage: a stale pin asks a live share to reload, and reads as gone anywhere else', async (t) => {
     for (const code of ['frame_expired', 'frame_not_served']) {
         const live = cardDownloadMessage(code, { live: true });
@@ -400,6 +456,37 @@ test('cardDownloadMessage: a stale pin asks a live share to reload, and reads as
                 error instanceof CardDownloadError &&
                 error.code === 'frame_expired' &&
                 error.message === cardDownloadMessage('frame_expired', { live }),
+        );
+    }
+});
+
+test('fetchCardData: a refusal with no sentence of its own offers a retry only where one can succeed', async (t) => {
+    const final = cardDownloadMessage(null, { retryable: false });
+
+    assert.notEqual(final, cardDownloadMessage(null));
+
+    // A spent allowance says so, and says nothing of the card.
+    const spent = cardDownloadMessage('allowance_exhausted', { retryable: false });
+    const unmatched = cardDownloadMessage('internal_error', { retryable: false });
+
+    assert.notEqual(spent, final);
+    assert.notEqual(unmatched, cardDownloadMessage('internal_error'));
+
+    for (const [status, body, shown] of [
+        [429, { code: 'allowance_exhausted', retryable: false }, spent],
+        [500, { code: 'internal_error', retryable: false }, unmatched],
+        [500, { code: 'internal_error' }, cardDownloadMessage('internal_error')],
+        [422, { code: 'constraint_violation' }, final],
+        [502, { code: 'constraint_violation' }, cardDownloadMessage(null)],
+        [502, { code: 'constraint_violation', retryable: false }, final],
+        [404, { code: 'constraint_violation', retryable: true }, cardDownloadMessage(null)],
+    ] as const) {
+        t.mock.method(globalThis, 'fetch', async () => Response.json(body, { status }));
+
+        await assert.rejects(
+            fetchCardData(REF, { format: 'csv', bundle: false }, { shared: SHARED }),
+            { message: shown },
+            `${status} ${JSON.stringify(body)}`,
         );
     }
 });

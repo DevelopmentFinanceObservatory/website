@@ -1,7 +1,9 @@
 /**
- * The hooks `useChat`, the canvas hooks and `useLiveCards` call (useState,
- * useRef, useMemo, useCallback, useEffect, useLayoutEffect,
- * useEffectEvent), run outside React so node --test can drive a hook. A test bundles the hook with `react` aliased to this
+ * The hooks `useChat`, the canvas hooks, `useLiveCards` and
+ * `useDatasetDownload` call (useState, useRef, useMemo, useCallback,
+ * useEffect, useLayoutEffect, useEffectEvent, useSyncExternalStore), run
+ * outside React so node --test can drive a hook. A test bundles the hook with
+ * `react` aliased to this
  * module (loadUseChat). `renderHook` renders once, and renders again on
  * `rerender` and on the microtask after each state change (or, with
  * `rendersLater`, on a later task, as React's scheduler does in a browser, so
@@ -130,6 +132,19 @@ export const useEffect = (effect: () => void | (() => void), deps: Deps) => {
         next.cleanup?.();
         next.cleanup = effect() ?? undefined;
     });
+};
+
+// React's useSyncExternalStore: the store's snapshot at each render, and a
+// render when the store says it changed.
+export const useSyncExternalStore = <T>(
+    subscribe: (listener: () => void) => () => void,
+    snapshot: () => T,
+): T => {
+    const [, setSeen] = useState(snapshot);
+
+    useEffect(() => subscribe(() => setSeen(snapshot)), [subscribe, snapshot]);
+
+    return snapshot();
 };
 
 // Every effect here runs right after its render, in order, so a layout

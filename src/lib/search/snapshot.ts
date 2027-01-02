@@ -13,6 +13,8 @@
  * `/api/download-pin` pins a downloaded version through it.
  */
 
+import { createHash } from 'node:crypto';
+
 import type {
     ArtifactEntryModel,
     Manifest,
@@ -21,9 +23,22 @@ import type {
     ProblemDetails,
 } from '@developmentfinance/client/wire';
 
+import { apisCall } from '../apis/call.ts';
+
 import { datasetsFetch } from './datasetsFetch.ts';
 import { operationPath, pollOperation } from './operationPoll.ts';
+import { refusalRetryable } from './refusalRetryable.ts';
+import type { ComponentCreateRequest, VersionFacts } from './v2/types.ts';
+import {
+    isWithdrawal,
+    isWithdrawnRefusal,
+    isWithdrawnVersion,
+    namedWithdrawal,
+    THIS_VERSION_WITHDRAWN,
+    withdrawal,
+} from './withdrawn.ts';
 import { SPEC_SHAPE, VERSION_SHAPE } from './versionLink.ts';
+import { keepDigest, requestVersionFile, type VersionPathError } from './versionRequest.ts';
 
 /** The fields of a Datasets manifest this module reads. */
 export type SnapshotManifest = Pick<Manifest, 'content_version' | 'definition' | 'artifacts'>;
@@ -67,17 +82,16 @@ export const renderingArtifact = <
             RESHAPES.every((key) => !rendering[key]),
     );
 
-/** The pin failed or cannot be attempted, so the snapshot would expire with
- *  the working tier. POST /api/share answers this code as the `platform_code`
- *  of its `platform_refused` problem. */
+/** The pin was refused for good or cannot be attempted, so the snapshot would
+ *  expire with the working tier. POST /api/share answers this code as the
+ *  `platform_code` of its `platform_refused` problem. */
 export const PIN_REFUSED = 'pin_refused';
 
-/** The pin door is pinning nothing right now (429 or 503) because its daily
- *  allowance is spent or it is busy. POST /api/share answers this code as
+/** The pin did not happen for a reason a later try can outlive
+ *  (refusalRetryable): the door's daily allowance is spent, it is busy or at
+ *  fault, or it cannot be reached. POST /api/share answers this code as
  *  the `platform_code` of its `platform_refused` problem. */
 export const PIN_UNAVAILABLE = 'pin_unavailable';
-
-const UNAVAILABLE_STATUSES = new Set([429, 503]);
 
 /** The first artifact the manifest lists with a digest, or undefined. */
 const firstArtifact = (manifest: SnapshotManifest) =>
@@ -96,7 +110,7 @@ const poster =
         body: unknown,
         { headers = {}, timeoutMs }: { headers?: Record<string, string>; timeoutMs: number },
     ) => {
-        const res = await fetchImpl(`${base}${path}`, {
+        const res = await apisCall(fetchImpl, `${base}${path}`, {
             method: 'POST',
             headers: { 'content-type': 'application/json', ...headers },
             body: JSON.stringify(body),
@@ -104,7 +118,13 @@ const poster =
             signal: AbortSignal.timeout(timeoutMs),
         });
 
-        return { ok: res.ok, status: res.status, body: await res.json().catch(() => null) };
+        const answer = await res.json().catch(() => null);
+
+        return {
+            ok: res.ok,
+            status: res.status,
+            body: res.ok ? answer : namedWithdrawal(answer),
+        };
     };
 
 // A version's Datasets API path. The ids can come from a mint's manifest,
@@ -120,14 +140,19 @@ type PinOptions = {
     /** `x-dfo-principal`; it must equal dfo-apis'
      *  DATASETS_PIN_FIRST_PARTY_PRINCIPAL. */
     principal: string;
+    /** Names the end caller on the pin's headers (endCallerOf in
+     *  versionShare.ts); without it the pin names none. */
+    nameCaller?: (headers: Headers) => void;
     fetchImpl?: typeof fetch;
 };
 
 /**
  * Pins one artifact of a version, so it outlives the working tier's 30 days.
- * Throws `PIN_UNAVAILABLE` when the pin door is pinning nothing right now,
- * and `PIN_REFUSED` when it refuses otherwise or cannot be reached; either
- * carries the platform's `detail` (else its code) as the cause.
+ * Throws `PIN_UNAVAILABLE` when a later try can succeed, a door that cannot
+ * be reached included, and `PIN_REFUSED` when it refuses for good; either
+ * carries the platform's `detail` (else its code) as the cause, its code as
+ * `platformCode`, and whether asking again can succeed as `retryable`. Data
+ * that was withdrawn throws its `withdrawal`.
  */
 export const pinArtifact = async ({
     base,
@@ -135,18 +160,181 @@ export const pinArtifact = async ({
     contentVersion,
     artifactDigest,
     principal,
+    nameCaller,
     fetchImpl = datasetsFetch,
 }: PinOptions): Promise<void> => {
+    const caller = new Headers();
+
+    nameCaller?.(caller);
+
     const pinned = await poster(base, fetchImpl)(
         `${versionPath(specId, contentVersion)}/pin`,
         { schema_version: 1, artifact_digest: artifactDigest } satisfies PinRequest,
-        { headers: { 'x-dfo-principal': principal }, timeoutMs: DOOR_TIMEOUT_MS },
-    ).catch((error: unknown) => ({ ok: false, status: 0, body: null, error }));
+        {
+            headers: { ...Object.fromEntries(caller), 'x-dfo-principal': principal },
+            timeoutMs: DOOR_TIMEOUT_MS,
+        },
+    ).catch((error: unknown) => ({ ok: false, status: 0, body: { retryable: true }, error }));
 
     if (!pinned.ok) {
-        throw new Error(UNAVAILABLE_STATUSES.has(pinned.status) ? PIN_UNAVAILABLE : PIN_REFUSED, {
-            cause: new Error(pinned.body?.detail ?? pinned.body?.code ?? `pin ${pinned.status}`),
+        if (isWithdrawnRefusal(pinned.body)) {
+            throw withdrawal();
+        }
+
+        const retryable = refusalRetryable(pinned.body, pinned.status);
+
+        throw Object.assign(
+            new Error(retryable ? PIN_UNAVAILABLE : PIN_REFUSED, {
+                cause: new Error(
+                    pinned.body?.detail ?? pinned.body?.code ?? `pin ${pinned.status}`,
+                ),
+            }),
+            {
+                platformCode: pinned.body?.code ?? null,
+                retryable,
+            },
+        );
+    }
+};
+
+/** The `withdrawal` that refusal `body` of a downloaded version stands for, or
+ *  null. `version_replaced` is one here, since the version was built already:
+ *  it was withdrawn and has a successor, and its file is refused as well. */
+const downloadWithdrawal = (body: unknown): Error | null =>
+    isWithdrawnRefusal(body)
+        ? withdrawal()
+        : isWithdrawnVersion(body)
+          ? withdrawal(THIS_VERSION_WITHDRAWN)
+          : null;
+
+/** pinArtifact for a version the reader downloads (downloadWithdrawal). */
+export const pinDownload = (options: PinOptions): Promise<void> =>
+    pinArtifact(options).catch((error: unknown) => {
+        throw (
+            downloadWithdrawal({ code: (error as { platformCode?: unknown }).platformCode }) ??
+            error
+        );
+    });
+
+/** A downloaded `/v2` version the pin door did not keep because dfo-apis
+ *  keeps no v2 version (keepDownloadedVersion). */
+export const VERSION_NOT_KEPT = 'version_not_kept';
+
+/**
+ * Keeps a downloaded `/v2` version on the pin door as a snapshot capture
+ * keeps a share's (captureVersion): the `cv_` as the version and its CSV
+ * digest (keepDigest in versionRequest.ts) as the artifact, naming the end
+ * caller with `nameCaller`. With `DFO_V2_KEEPING` off dfo-apis takes every
+ * pin on its v1 path, which has no record of a `/v2` version and answers
+ * `snapshot_not_found`; that refusal throws `VERSION_NOT_KEPT`. Any other
+ * refusal throws as pinDownload does.
+ */
+export const keepDownloadedVersion = async (options: PinOptions): Promise<void> => {
+    try {
+        await pinDownload(options);
+    } catch (error) {
+        if ((error as { platformCode?: unknown }).platformCode === 'snapshot_not_found') {
+            throw new Error(VERSION_NOT_KEPT, { cause: error });
+        }
+
+        throw error;
+    }
+};
+
+/**
+ * Cite the fixed version a ready v2 bundle was made from. Verify the digest
+ * against the version facts before using the website's citation credential.
+ * Facts or a create refused because the version was withdrawn throw its
+ * `withdrawal` (downloadWithdrawal).
+ * A version whose retention is `permanent` is cited already. Every download
+ * cites as the website, so the create's idempotency key is made from the
+ * version: retries and downloads of one version that cross make one
+ * citation. A 401 means dfo-apis refused the website's credential; it
+ * throws `PIN_REFUSED` with that as the cause.
+ */
+export const citeDownloadedVersion = async ({
+    base,
+    specId,
+    contentVersion,
+    artifactDigest,
+    nameCaller,
+    mintToken,
+    fetchImpl = datasetsFetch,
+}: Omit<PinOptions, 'principal'> & { mintToken: () => string }): Promise<void> => {
+    const path = `/v2/datasets/${encodeURIComponent(specId)}/versions/${encodeURIComponent(contentVersion)}`;
+    const res = await apisCall(fetchImpl, new URL(path, base), {
+        headers: { accept: 'application/json' },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(DOOR_TIMEOUT_MS),
+    });
+    const answer: unknown = await res.json().catch(() => null);
+    const facts = res.ok ? (answer as VersionFacts | null) : null;
+
+    const withdrawn = res.ok ? null : downloadWithdrawal(answer);
+
+    if (withdrawn) {
+        throw withdrawn;
+    }
+
+    if (!res.ok && refusalRetryable(answer, res.status)) {
+        throw new Error(PIN_UNAVAILABLE);
+    }
+
+    if (
+        !facts ||
+        typeof facts.dataset?.id !== 'string' ||
+        !SPEC_SHAPE.test(facts.dataset.id) ||
+        typeof facts.id !== 'string' ||
+        !VERSION_SHAPE.test(facts.id) ||
+        keepDigest(facts) !== artifactDigest
+    ) {
+        throw new Error(VERSION_NOT_KEPT);
+    }
+
+    if (facts.retention === 'permanent') {
+        return;
+    }
+
+    const body = JSON.stringify({
+        kind: 'citation',
+        source: { dataset: facts.dataset.id, version: facts.id },
+    } satisfies ComponentCreateRequest);
+    // The key is the body's own digest: a retry repeats it, and no other body reuses it.
+    const headers = new Headers({
+        'content-type': 'application/json',
+        'idempotency-key': createHash('sha256').update(body).digest('base64url'),
+    });
+
+    nameCaller?.(headers);
+    headers.set('authorization', `Bearer ${mintToken()}`);
+
+    const citation = await apisCall(fetchImpl, new URL('/v2/components', base), {
+        method: 'POST',
+        headers,
+        cache: 'no-store',
+        redirect: 'error',
+        signal: AbortSignal.timeout(DOOR_TIMEOUT_MS),
+        body,
+    });
+
+    if (citation.ok) {
+        await citation.body?.cancel();
+    } else {
+        const gone = downloadWithdrawal(await citation.json().catch(() => null));
+
+        if (gone) {
+            throw gone;
+        }
+    }
+
+    if (citation.status === 401) {
+        throw new Error(PIN_REFUSED, {
+            cause: new Error('dfo-apis refused the website citation credential (401)'),
         });
+    }
+
+    if (citation.status !== 200 && citation.status !== 201) {
+        throw new Error([404, 410].includes(citation.status) ? VERSION_NOT_KEPT : PIN_REFUSED);
     }
 };
 
@@ -168,8 +356,8 @@ type CaptureOptions = {
  * Mints the part with the default options and pins the file they render
  * (MINT_DEFAULT_RENDERING), which a snapshot share's download link serves.
  * Resolves to the version and the digest it pinned. Throws on a refused mint
- * (the platform's code as the message), `PIN_REFUSED` when the manifest
- * lists no such file, and `PIN_REFUSED` or `PIN_UNAVAILABLE` when the pin
+ * (the platform's code as the message, and `retryable`), `PIN_REFUSED` when
+ * the manifest lists no such file, and `PIN_REFUSED` or `PIN_UNAVAILABLE` when the pin
  * cannot be made, so no unpinned snapshot is ever stored.
  */
 export const captureSnapshot = async ({
@@ -180,7 +368,7 @@ export const captureSnapshot = async ({
     principal,
     pollDeadlineMs,
     fetchImpl = datasetsFetch,
-}: CaptureOptions): Promise<{ specId: string; contentVersion: string; artifactDigest: string }> => {
+}: CaptureOptions): Promise<CapturedSnapshot> => {
     // dfo-apis refuses every pin without the principal: fail before minting.
     if (!principal) {
         throw new Error(PIN_REFUSED, { cause: new Error('DFO_PRINCIPAL is not set') });
@@ -202,7 +390,13 @@ export const captureSnapshot = async ({
     );
 
     if (!minted.ok) {
-        throw new Error(minted.body?.code ?? `mint ${minted.status}`);
+        if (isWithdrawnRefusal(minted.body)) {
+            throw withdrawal();
+        }
+
+        throw Object.assign(new Error(minted.body?.code ?? `mint ${minted.status}`), {
+            retryable: refusalRetryable(minted.body, minted.status),
+        });
     }
 
     // An over-budget mint answers 202 with an operation envelope; a done
@@ -225,7 +419,7 @@ export const captureSnapshot = async ({
             { ...operation, poll: pollPath },
             {
                 fetchImpl: () =>
-                    fetchImpl(`${base}${pollPath}`, {
+                    apisCall(fetchImpl, `${base}${pollPath}`, {
                         cache: 'no-store',
                         signal: AbortSignal.timeout(DOOR_TIMEOUT_MS),
                     }),
@@ -265,6 +459,94 @@ export const captureSnapshot = async ({
     return { specId: capturedSpecId, contentVersion, artifactDigest: digest };
 };
 
+/** What a snapshot capture stores for a part. `version` is set when the
+ *  capture took a `/v2` version, and then equals `contentVersion`. */
+export type CapturedSnapshot = {
+    specId: string;
+    contentVersion: string;
+    artifactDigest: string;
+    version?: string;
+};
+
+/** The file a `/v2` capture keeps the version by: its CSV. The pin route
+ *  takes the SHA-256 of the version's `parquet` or `csv` file, and the v1
+ *  version door lists the CSV under that digest, so the old download path
+ *  (sharedSnapshotFile) serves a CSV, as for a v1 share. */
+const VERSION_CAPTURE_FILE = { format: 'csv', bundle: false };
+
+type VersionCaptureOptions = Omit<CaptureOptions, 'definition' | 'expectedContentVersion'>;
+
+/**
+ * Captures the part on the `/v2` version path: requests its latest version
+ * (route 8, following a 202's job to the version's facts, see
+ * versionRequest.ts) and keeps it through the pin route with the `cv_` as
+ * the version and `sha256:<csv sha256>` as the digest, which dfo-apis
+ * takes as a keep of the v2 version. Resolves to the version and digest it
+ * kept, which the v1 version and observations doors also read, so a share
+ * stored here opens on either path. Throws the problem's code, with its
+ * `retryable`, on a refused request or failed build, `PIN_REFUSED` when the
+ * facts list no CSV digest, and `PIN_REFUSED` or `PIN_UNAVAILABLE` when the keep cannot be
+ * made.
+ */
+export const captureVersion = async ({
+    base,
+    specId,
+    principal,
+    pollDeadlineMs,
+    fetchImpl = datasetsFetch,
+}: VersionCaptureOptions): Promise<CapturedSnapshot> => {
+    if (!principal) {
+        throw new Error(PIN_REFUSED, { cause: new Error('DFO_PRINCIPAL is not set') });
+    }
+
+    const requested = await requestVersionFile(specId, VERSION_CAPTURE_FILE, {
+        base,
+        fetchImpl,
+        deadlineMs: pollDeadlineMs,
+        signal: AbortSignal.timeout(MINT_TIMEOUT_MS),
+    }).catch((error: unknown) => {
+        const refused = error as Partial<VersionPathError>;
+
+        throw typeof refused.status === 'number' && !isWithdrawal(error)
+            ? Object.assign(
+                  new Error(refused.code ?? `version ${refused.status}`, { cause: error }),
+                  { retryable: refused.retryable },
+              )
+            : error;
+    });
+    const sha256 = requested.file.sha256;
+
+    if (!requested.version || !sha256) {
+        throw new Error(PIN_REFUSED, { cause: new Error('the version listed no csv sha256') });
+    }
+
+    const captured = {
+        specId: requested.dataset,
+        contentVersion: requested.version,
+        artifactDigest: `sha256:${sha256}`,
+        version: requested.version,
+    };
+
+    await pinArtifact({
+        base,
+        specId: captured.specId,
+        contentVersion: captured.contentVersion,
+        artifactDigest: captured.artifactDigest,
+        principal,
+        fetchImpl,
+    });
+
+    return captured;
+};
+
+/** A snapshot share's capture: on the `/v2` version path when `versions`
+ *  (V2_VERSIONS_ENABLED) is on, else the v1 mint and pin. */
+export const captureShareSnapshot = ({
+    versions,
+    ...options
+}: CaptureOptions & { versions: boolean }): Promise<CapturedSnapshot> =>
+    versions ? captureVersion(options) : captureSnapshot(options);
+
 type FramePinOptions = Omit<CaptureOptions, 'principal' | 'expectedContentVersion'> & {
     contentVersion: string;
     principal: string;
@@ -276,7 +558,8 @@ type FramePinOptions = Omit<CaptureOptions, 'principal' | 'expectedContentVersio
  * lists is pinned, already pinned or not, and dfo-apis then keeps the
  * version's canonical frame. A version listing none is minted again and
  * pinned only when the mint lands on the same version. Resolves to what it
- * did; throws on a refusal, and `snapshot_version_moved` when the data has
+ * did; throws on a refusal, the `withdrawal` of a withdrawn version among
+ * them (downloadWithdrawal), and `snapshot_version_moved` when the data has
  * moved on.
  */
 export const pinVersionFrame = async ({
@@ -284,13 +567,16 @@ export const pinVersionFrame = async ({
     ...capture
 }: FramePinOptions): Promise<'already_pinned' | 'pinned' | 'minted'> => {
     const { base, specId, principal, fetchImpl = datasetsFetch } = capture;
-    const res = await fetchImpl(`${base}${versionPath(specId, contentVersion)}`, {
+    const res = await apisCall(fetchImpl, `${base}${versionPath(specId, contentVersion)}`, {
         cache: 'no-store',
         signal: AbortSignal.timeout(DOOR_TIMEOUT_MS),
     });
 
     if (!res.ok) {
-        throw new Error(`version ${res.status}`);
+        throw (
+            downloadWithdrawal(await res.json().catch(() => null)) ??
+            new Error(`version ${res.status}`)
+        );
     }
 
     const artifact = firstArtifact((await res.json()) as SnapshotManifest);
@@ -298,7 +584,7 @@ export const pinVersionFrame = async ({
     // A pinned tier can still lack this principal's retention reference. The
     // pin door repairs it on a repeat call, so a listed artifact always pins.
     if (artifact?.artifact_digest) {
-        await pinArtifact({
+        await pinDownload({
             base,
             specId,
             contentVersion,
@@ -323,13 +609,19 @@ export type DownloadPinRequest = {
     specId: string;
     contentVersion: string;
     definition: Record<string, unknown> | null;
+    /** A `/v2` download's `sha256:<csv sha256>` (keepDigest), which keeps the
+     *  version (keepDownloadedVersion) in place of the v1 pin; null on the v1
+     *  path. */
+    keep: string | null;
 };
+
+const KEEP_SHAPE = /^sha256:[0-9a-f]{64}$/;
 
 /**
  * A /api/download-pin body, read up to `MAX_DOWNLOAD_PIN_BODY`, or null
- * when it is malformed: a spec and version of the link's shape and a
- * definition object (or none). The route mints with the definition when the
- * version lists no artifact.
+ * when it is malformed: a spec and version of the link's shape, a
+ * definition object (or none), and a `keep` digest of its shape (or none).
+ * The route mints with the definition when the version lists no artifact.
  */
 export const parseDownloadPin = (text: string): DownloadPinRequest | null => {
     let body: unknown;
@@ -344,13 +636,14 @@ export const parseDownloadPin = (text: string): DownloadPinRequest | null => {
         return null;
     }
 
-    const { specId, contentVersion, definition } = body as Record<string, unknown>;
+    const { specId, contentVersion, definition, keep } = body as Record<string, unknown>;
 
     if (
         typeof specId !== 'string' ||
         !SPEC_SHAPE.test(specId) ||
         typeof contentVersion !== 'string' ||
-        !VERSION_SHAPE.test(contentVersion)
+        !VERSION_SHAPE.test(contentVersion) ||
+        (keep != null && (typeof keep !== 'string' || !KEEP_SHAPE.test(keep)))
     ) {
         return null;
     }
@@ -363,5 +656,6 @@ export const parseDownloadPin = (text: string): DownloadPinRequest | null => {
         specId,
         contentVersion,
         definition: (definition as Record<string, unknown> | null | undefined) ?? null,
+        keep: typeof keep === 'string' ? keep : null,
     };
 };

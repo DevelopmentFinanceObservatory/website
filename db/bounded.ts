@@ -14,7 +14,13 @@ import {
 import type { Pool } from 'pg';
 
 import { buildRuntimePool } from './connection.ts';
-import { type LoadConfiguration, type LoadRequest, loadUpload, uploadUrl } from './load-upload.ts';
+import {
+    type LoadConfiguration,
+    type LoadRequest,
+    loadUpload,
+    uploadUrl,
+    withoutRows,
+} from './load-upload.ts';
 
 /**
  * The export Job's clients (db/export-events.ts), every call on them bounded
@@ -293,7 +299,7 @@ const cancelJob = async (job: Job, ms: number): Promise<{ answer: string; absent
     const answer = await within(
         job.cancel().then(
             () => null,
-            (error: unknown) => ({ error }),
+            (error: unknown) => ({ error: withoutRows(error) }),
         ),
         ms,
     );
@@ -439,7 +445,7 @@ export const loadWithin = async ({
             // The upload emits `complete` once the job is DONE without an
             // error, and fails on a job DONE with one.
             upload.on('complete', () => resolve());
-            upload.on('error', reject);
+            upload.on('error', (error) => reject(withoutRows(error)));
         });
 
         source.pipe(upload);
@@ -602,7 +608,10 @@ export const exportBigQuery = async ({
     callMs?: number;
 }): Promise<ExportBigQuery> => {
     const call = async <T>(work: Promise<T>): Promise<T> => {
-        const result = await within(work, callMs);
+        const answered = work.catch((error: unknown) => {
+            throw withoutRows(error);
+        });
+        const result = await within(answered, callMs);
 
         if (result === TIMED_OUT) {
             throw new Error(`a BigQuery call ran past ${callMs / 1000} s`);

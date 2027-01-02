@@ -1,0 +1,115 @@
+{
+    "describes": {
+        "kind": "card_revision",
+        "component_id": "comp_01MAQ3XXTYFEF0EYE3H2HNXH5E",
+        "revision": 1
+    },
+    "title": "Net disbursements to Kenya for official development assistance, 2018 to 2022",
+    "lead": null,
+    "about": {
+        "drawn": {
+            "dimensions": [],
+            "series": 1,
+            "period": {
+                "start": "2018",
+                "end": "2022",
+                "grain": "year"
+            }
+        },
+        "unit": {
+            "ref": "CurrencyUSD",
+            "label": "US dollars"
+        }
+    },
+    "sources": [
+        {
+            "ref": "provenance/OECDDAC2A",
+            "label": "OECD DAC2A",
+            "publisher": "OECD",
+            "licence": "OECD Terms and Conditions",
+            "series": 1,
+            "documentation": "/v2/graph/node/detail?id=provenance%2FOECDDAC2A"
+        }
+    ],
+    "freshness": {
+        "latest_period": "2022",
+        "series_reaching_it": 1,
+        "estimated_values": null,
+        "provisional_values": null,
+        "partial_periods": null
+    },
+    "steps": [
+        {
+            "id": "s1",
+            "op": "retrieve",
+            "input": {
+                "id": "spec_af1bf0f39a1618acf66df456bf851d51",
+                "content_version": "cv_42590b0ff52950e64a65ada6e0beed8b",
+                "label": "Net disbursements to Kenya for official development assistance"
+            },
+            "text": "Retrieved net disbursements to Kenya for official development assistance."
+        },
+        {
+            "id": "s2",
+            "op": "aggregate",
+            "input": "s1",
+            "text": "Aggregated net disbursements to Kenya for official development assistance, skipping absent values."
+        },
+        {
+            "id": "s3",
+            "op": "select",
+            "input": {
+                "id": "spec_c18e72077a3474f1a65dac189afbfa3d",
+                "content_version": "cv_6f88676c9d06c7f52a10b782c66f0758",
+                "label": "Net disbursements to Kenya for official development assistance"
+            },
+            "policy": "card_selection",
+            "params": {
+                "coordinates": {
+                    "stat_var": ["Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"]
+                },
+                "window": {
+                    "end": "2022",
+                    "start": "2018"
+                }
+            },
+            "kept": {
+                "series": 1
+            },
+            "text": "Drew 1 series of net disbursements to Kenya for official development assistance, 2018 to 2022."
+        }
+    ],
+    "caveats": [],
+    "cite": {
+        "component_id": "comp_01MAQ3XXTYFEF0EYE3H2HNXH5E",
+        "revision": 1,
+        "title": "Official development assistance (net disbursements)",
+        "text": "OECD DAC2A (2026), processed by the Development Finance Observatory",
+        "id": "spec_c18e72077a3474f1a65dac189afbfa3d",
+        "content_version": "cv_6f88676c9d06c7f52a10b782c66f0758",
+        "retrieved": "2026-12-25",
+        "data": "/v2/datasets/spec_c18e72077a3474f1a65dac189afbfa3d/versions/cv_6f88676c9d06c7f52a10b782c66f0758",
+        "inputs": [
+            {
+                "id": "spec_af1bf0f39a1618acf66df456bf851d51",
+                "content_version": "cv_42590b0ff52950e64a65ada6e0beed8b",
+                "label": "Net disbursements to Kenya for official development assistance"
+            }
+        ]
+    },
+    "gaps": [
+        "steps.source_pipeline",
+        "lead",
+        "freshness.estimated_values",
+        "freshness.provisional_values",
+        "freshness.partial_periods",
+        "steps.s2.kept",
+        "steps.s2.left_out",
+        "steps.s2.unit",
+        "steps.s1.summed"
+    ],
+    "built_from": {
+        "facts_schema": 1,
+        "vocabulary": "voc_55f178cf550995ea6857f0ac249a6dfb"
+    }
+}

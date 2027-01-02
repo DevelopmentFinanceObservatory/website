@@ -31,6 +31,7 @@ import { useStreamedWords } from '../../../hooks/useStreamedText';
 import GuestWall from '../../../GuestWall';
 import CharCount from '../../../prompt/CharCount';
 import ClarifyPicker from '../../../workspace/ClarifyPicker';
+import SaveNotice from '../../../workspace/SaveNotice';
 import PlanModal from '../../../workspace/PlanModal';
 import { useEscape, usePromptShell } from '../shellContext';
 
@@ -44,6 +45,7 @@ import {
     planKey,
     runningLabel,
 } from '@/lib/studio/dockView';
+import { guestCheckBlocks, readGuestCheck } from '@/lib/studio/guestCheck';
 import { type PlanState, planView } from '@/lib/studio/plan';
 import { ESCAPE_DOCK_SHEET, type Sheet } from '@/lib/studio/promptShell';
 import { questionsOf } from '@/lib/studio/questions';
@@ -396,10 +398,11 @@ const PromptDock = () => {
         const name = was.dataset.dock ? COUNTERPART[was.dataset.dock] : undefined;
         // The guest wall takes the field's place, and its `Sign in` takes
         // the field's focus. Any other control that leaves hands focus to
-        // the box.
+        // the box, and so does the field when the bot check ends, which can
+        // come between two keystrokes.
         const next = name
             ? boxRef.current?.querySelector<HTMLElement>(`[data-dock="${name}"]`)
-            : was.matches(`.${styles.field}`)
+            : was.matches(`.${styles.field}`) && !guestCheckBlocks(readGuestCheck())
               ? boxRef.current?.querySelector<HTMLElement>(`.${styles.wall} button`)
               : null;
 
@@ -678,6 +681,10 @@ const PromptDock = () => {
             data-sheet={view.sheet}
             data-focus={state.focus || undefined}
         >
+            {/* Outside the box, which focus mode hides. */}
+            {model.save.notice && (
+                <SaveNotice kind={model.save.notice} className={styles.saveNotice} />
+            )}
             {tween.snapshot}
             {view.pills && question && (
                 <DockPills
@@ -752,7 +759,7 @@ const PromptDock = () => {
                 </div>
                 {view.mode === 'wall' ? (
                     <div className={styles.wall}>
-                        <GuestWall />
+                        <GuestWall prompts={model.guestPrompts} waiting={model.promptsWaiting} />
                     </div>
                 ) : (
                     view.mode === 'input' && (

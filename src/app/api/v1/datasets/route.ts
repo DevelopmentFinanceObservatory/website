@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 
 import { forward } from '@/lib/proxy/forward';
+import { legacyApi } from '@/lib/proxy/sunset';
 import { searchApiBase } from '@/lib/searchApi';
 
 // The Datasets API's mint door (POST /api/datasets: a downloadable dataset,
@@ -13,6 +14,8 @@ const proxy = (req: NextRequest) =>
         unreachable: 'The Datasets API is unreachable.',
     });
 
-export const GET = proxy;
-export const POST = proxy;
-export const OPTIONS = proxy;
+const legacy = legacyApi(proxy);
+
+export const GET = legacy;
+export const POST = legacy;
+export const OPTIONS = legacy;

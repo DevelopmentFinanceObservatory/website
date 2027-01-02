@@ -25,6 +25,7 @@
 
 import type { ProblemDetails } from '@developmentfinance/client/wire';
 
+import { apisCall } from '../apis/call.ts';
 import { apisFetch, type Fetch } from '../apisAuth.ts';
 
 export type { Fetch };
@@ -37,8 +38,8 @@ const RETRYABLE_STATUSES = new Set([429, 503]);
 const REPEATABLE_METHODS = new Set(['GET', 'HEAD']);
 // The POST routes the API documents as safe to repeat, matched on the path.
 const REPEATABLE_POSTS = [
-    /\/api\/datasets$/,
-    /\/api\/datasets\/[^/]+\/(options|members)$/,
+    /\/api\/(?:legacy-search\/)?datasets$/,
+    /\/api\/(?:legacy-search\/)?datasets\/[^/]+\/(options|members)$/,
     /\/api\/datasets\/[^/]+\/[^/]+\/pin$/,
 ];
 
@@ -125,7 +126,7 @@ export const retryingFetch = ({
         const repeatable = isRepeatable(input, init);
 
         for (let retry = 0; ; retry++) {
-            const res = await fetchImpl(input, init);
+            const res = await apisCall(fetchImpl, input, init);
 
             if (!repeatable || retry === MAX_RETRIES || !(await isRetryableRefusal(res))) {
                 return res;

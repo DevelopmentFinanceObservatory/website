@@ -179,8 +179,7 @@
                                             "input": {
                                                 "id": "spec_91d7345eec81a029629938b3d0ffd775",
                                                 "content_version": "cv_b785befb9f87471de96eb31cd7c56f5c",
-                                                "label": "Gross disbursements to Nigeria for health",
-                                                "at_mint": true
+                                                "label": "Gross disbursements to Nigeria for health"
                                             },
                                             "policy": "card_selection",
                                             "params": {
@@ -556,15 +555,13 @@
                                             "code": "USD",
                                             "name": "US dollars",
                                             "prices": ["current", "constant"],
-                                            "base_year_min": 1970,
-                                            "base_year_max": 2024
+                                            "base_years": [{ "from": 1970, "to": 2024 }]
                                         },
                                         {
                                             "code": "EUR",
                                             "name": "Euros",
                                             "prices": ["current", "constant"],
-                                            "base_year_min": 1970,
-                                            "base_year_max": 2024
+                                            "base_years": [{ "from": 1970, "to": 2024 }]
                                         },
                                         {
                                             "code": "KES",

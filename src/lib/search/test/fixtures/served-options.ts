@@ -20,9 +20,10 @@
  *
  * Trimmed for size; each body still validates against the API's models
  * (scripts/check-search-fixtures.mts). `slot_values` and
- * `open_axis_facts[].values` keep two, the specs' own `sentence_plan` is
- * dropped (the envelope's stays), `trace.slot_filters` is empty, and
- * timings keep their totals. The server omits a `unit_conversion` currency's
+ * `open_axis_facts[].values` keep two, `trace.slot_filters` is empty, and
+ * timings keep their totals. Each spec's `sentence_plan` holds its part's
+ * heading and byline tokens from the envelope's `sentence_plan`, without
+ * `part_index`. The server omits a `unit_conversion` currency's
  * `current_years` when it is null, which its own model requires; this
  * file writes the null. Option lists
  * are complete except servedGdp's and servedGdpEvents' (four options each)
@@ -33,7 +34,7 @@
  * The capture's StatVar lists are folded into the current wire: each
  * `stat_vars` carries counts and a date range (`served_count` is the listed members'
  * count, or `member_count` where the list was cut and exact, and
- * `data_date_range` spans the listed members), each related measure its
+ * `data_date_range` is the captured `download.window` years), each related measure its
  * StatVar as `stat_var`, and `trace.resolved_stat_vars` is gone.
  *
  * Each `headline.recent_years` was added later: its first entry restates the
@@ -413,8 +414,8 @@ export const servedAid: unknown = {
             "member_count_exact": true,
             "served_count": 279,
             "data_date_range": {
-              "start": "1999",
-              "end": "2009"
+              "start": "1976",
+              "end": "2024"
             }
           },
           "entities": [
@@ -1332,6 +1333,198 @@ export const servedAid: unknown = {
           "entity_options": [],
           "facet_options": [],
           "rendered_sentence": "Germany's gross ODA disbursements to Guatemala, 1976 to 2024. Current US dollars · OECD Creditor Reporting System (CRS).",
+          "sentence_plan": [
+            {
+              "kind": "slot",
+              "text": "Germany",
+              "segment": "heading",
+              "role": "origin",
+              "binding_ref": "origin:",
+              "entity_refs": [
+                "country/DEU"
+              ],
+              "states": [
+                "origin:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": "'s",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "gross ODA disbursements",
+              "axis": "what",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [
+                "how:crsTypeOfFlow",
+                "how:financialFlowType",
+                "how:nettingBasis",
+                "axis:populationType",
+                "axis:measuredProperty"
+              ]
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "crsCooperationModality",
+              "binding_ref": "how:crsCooperationModality",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "crsPurpose",
+              "binding_ref": "how:crsPurpose",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "crsTypeOfFinance",
+              "binding_ref": "how:crsTypeOfFinance",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "crsTypeOfFlow",
+              "binding_ref": "how:crsTypeOfFlow",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "financialFlowType",
+              "binding_ref": "how:financialFlowType",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "nettingBasis",
+              "binding_ref": "how:nettingBasis",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " to ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "Guatemala",
+              "axis": "where",
+              "segment": "heading",
+              "role": "destination",
+              "binding_ref": "where:",
+              "entity_refs": [
+                "country/GTM"
+              ],
+              "states": [
+                "where:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ", ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "1976 to 2024",
+              "axis": "when",
+              "segment": "heading",
+              "binding_ref": "when:",
+              "entity_refs": [],
+              "states": [
+                "when:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "Current US dollars",
+              "axis": "unit",
+              "segment": "byline",
+              "binding_ref": "unit:",
+              "entity_refs": [],
+              "states": [
+                "unit:",
+                "axis:measurementQualifier"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": " · ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "OECD Creditor Reporting System (CRS)",
+              "axis": "source",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [
+                "source:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            }
+          ],
           "trace": {
             "resolved_entities": [
               {
@@ -4342,8 +4535,8 @@ export const servedAidSector: unknown = {
             "member_count_exact": true,
             "served_count": 45,
             "data_date_range": {
-              "start": "2002",
-              "end": "2009"
+              "start": "1994",
+              "end": "2024"
             }
           },
           "entities": [
@@ -4746,6 +4939,207 @@ export const servedAidSector: unknown = {
           "entity_options": [],
           "facet_options": [],
           "rendered_sentence": "Germany's gross ODA disbursements to Guatemala for agriculture, forestry and fishing, 1994 to 2024. Current US dollars · OECD Creditor Reporting System (CRS).",
+          "sentence_plan": [
+            {
+              "kind": "slot",
+              "text": "Germany",
+              "segment": "heading",
+              "role": "origin",
+              "binding_ref": "origin:",
+              "entity_refs": [
+                "country/DEU"
+              ],
+              "states": [
+                "origin:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": "'s",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "gross ODA disbursements",
+              "axis": "what",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [
+                "how:crsTypeOfFlow",
+                "how:financialFlowType",
+                "how:nettingBasis",
+                "axis:populationType",
+                "axis:measuredProperty"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": " to ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "Guatemala",
+              "axis": "where",
+              "segment": "heading",
+              "role": "destination",
+              "binding_ref": "where:",
+              "entity_refs": [
+                "country/GTM"
+              ],
+              "states": [
+                "where:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": " for ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "agriculture, forestry and fishing",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "crsPurpose",
+              "binding_ref": "how:crsPurpose",
+              "entity_refs": [],
+              "states": [
+                "how:crsPurpose"
+              ]
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "crsCooperationModality",
+              "binding_ref": "how:crsCooperationModality",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "crsTypeOfFinance",
+              "binding_ref": "how:crsTypeOfFinance",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "crsTypeOfFlow",
+              "binding_ref": "how:crsTypeOfFlow",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "financialFlowType",
+              "binding_ref": "how:financialFlowType",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "nettingBasis",
+              "binding_ref": "how:nettingBasis",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": ", ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "1994 to 2024",
+              "axis": "when",
+              "segment": "heading",
+              "binding_ref": "when:",
+              "entity_refs": [],
+              "states": [
+                "when:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "Current US dollars",
+              "axis": "unit",
+              "segment": "byline",
+              "binding_ref": "unit:",
+              "entity_refs": [],
+              "states": [
+                "unit:",
+                "axis:measurementQualifier"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": " · ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "OECD Creditor Reporting System (CRS)",
+              "axis": "source",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [
+                "source:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            }
+          ],
           "trace": {
             "resolved_entities": [
               {
@@ -8064,6 +8458,235 @@ export const servedDebt: unknown = {
           "entity_options": [],
           "facet_options": [],
           "rendered_sentence": "Ghana's external debt service owed to all creditors, 1970 to 2024. Current US dollars · World Bank International Debt Statistics (IDS).",
+          "sentence_plan": [
+            {
+              "kind": "slot",
+              "text": "Ghana",
+              "axis": "where",
+              "segment": "heading",
+              "role": "destination",
+              "binding_ref": "where:",
+              "entity_refs": [
+                "country/GHA"
+              ],
+              "states": [
+                "where:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": "'s",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "external debt service",
+              "axis": "what",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [
+                "how:financialFlowType",
+                "axis:populationType",
+                "axis:measuredProperty",
+                "axis:statType"
+              ]
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "financingResource",
+              "binding_ref": "how:financingResource",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "guaranteeStatus",
+              "binding_ref": "how:guaranteeStatus",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "idsConcessionality",
+              "binding_ref": "how:idsConcessionality",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "idsCreditorType",
+              "binding_ref": "how:idsCreditorType",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "idsDebtorType",
+              "binding_ref": "how:idsDebtorType",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "includesIMFCredit",
+              "binding_ref": "how:includesIMFCredit",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "maturityBand",
+              "binding_ref": "how:maturityBand",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "netOf",
+              "binding_ref": "how:netOf",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "nettingBasis",
+              "binding_ref": "how:nettingBasis",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "financialFlowType",
+              "binding_ref": "how:financialFlowType",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " owed to ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "all creditors",
+              "segment": "heading",
+              "role": "origin",
+              "binding_ref": "origin:",
+              "entity_refs": [],
+              "states": [
+                "origin:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ", ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "1970 to 2024",
+              "axis": "when",
+              "segment": "heading",
+              "binding_ref": "when:",
+              "entity_refs": [],
+              "states": [
+                "when:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "Current US dollars",
+              "axis": "unit",
+              "segment": "byline",
+              "binding_ref": "unit:",
+              "entity_refs": [],
+              "states": [
+                "unit:",
+                "axis:measurementQualifier"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": " · ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "World Bank International Debt Statistics (IDS)",
+              "axis": "source",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [
+                "source:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            }
+          ],
           "trace": {
             "resolved_entities": [
               {
@@ -10916,6 +11539,134 @@ export const servedGdp: unknown = {
           "entity_options": [],
           "facet_options": [],
           "rendered_sentence": "Kenya's GDP, 1960 to 2024. Current US dollars · World Development Indicators.",
+          "sentence_plan": [
+            {
+              "kind": "slot",
+              "text": "Kenya",
+              "axis": "where",
+              "segment": "heading",
+              "binding_ref": "where:",
+              "entity_refs": [],
+              "states": [
+                "where:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": "'s",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "GDP",
+              "axis": "what",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [
+                "how:activitySource",
+                "axis:populationType",
+                "axis:measuredProperty",
+                "axis:statType"
+              ]
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "economicSector",
+              "binding_ref": "how:economicSector",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "activitySource",
+              "binding_ref": "how:activitySource",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": ", ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "1960 to 2024",
+              "axis": "when",
+              "segment": "heading",
+              "binding_ref": "when:",
+              "entity_refs": [],
+              "states": [
+                "when:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "Current US dollars",
+              "axis": "unit",
+              "segment": "byline",
+              "binding_ref": "unit:",
+              "entity_refs": [],
+              "states": [
+                "unit:",
+                "axis:measurementQualifier"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": " · ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "World Development Indicators",
+              "axis": "source",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [
+                "source:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            }
+          ],
           "trace": {
             "resolved_entities": [
               {
@@ -11675,6 +12426,134 @@ export const servedHealth: unknown = {
           "entity_options": [],
           "facet_options": [],
           "rendered_sentence": "Kenya's health expenditure per capita in international dollars, 2000 to 2023. World Development Indicators.",
+          "sentence_plan": [
+            {
+              "kind": "slot",
+              "text": "Kenya",
+              "axis": "where",
+              "segment": "heading",
+              "binding_ref": "where:",
+              "entity_refs": [],
+              "states": [
+                "where:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": "'s",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "health expenditure",
+              "axis": "what",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [
+                "how:activitySource",
+                "how:expenditureType",
+                "axis:populationType",
+                "axis:measuredProperty",
+                "axis:statType"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "per capita in international dollars",
+              "axis": "unit",
+              "segment": "heading",
+              "binding_ref": "unit:",
+              "entity_refs": [],
+              "states": [
+                "unit:"
+              ]
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "activitySource",
+              "binding_ref": "how:activitySource",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "expenditureType",
+              "binding_ref": "how:expenditureType",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": ", ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "2000 to 2023",
+              "axis": "when",
+              "segment": "heading",
+              "binding_ref": "when:",
+              "entity_refs": [],
+              "states": [
+                "when:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "World Development Indicators",
+              "axis": "source",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [
+                "source:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            }
+          ],
           "trace": {
             "resolved_entities": [
               {
@@ -12375,8 +13254,8 @@ export const servedMulti: unknown = {
             "member_count_exact": true,
             "served_count": 1454,
             "data_date_range": {
-              "start": "1992",
-              "end": "2009"
+              "start": "1973",
+              "end": "2024"
             }
           },
           "entities": [
@@ -12722,6 +13601,189 @@ export const servedMulti: unknown = {
           ],
           "facet_options": [],
           "rendered_sentence": "Gross ODA disbursements to Kenya from 86 donors, 1973 to 2024. Current US dollars · OECD Creditor Reporting System (CRS).",
+          "sentence_plan": [
+            {
+              "kind": "slot",
+              "text": "Gross ODA disbursements",
+              "axis": "what",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [
+                "how:crsTypeOfFlow",
+                "how:financialFlowType",
+                "how:nettingBasis",
+                "axis:populationType",
+                "axis:measuredProperty"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": " to ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "Kenya",
+              "axis": "where",
+              "segment": "heading",
+              "role": "destination",
+              "binding_ref": "where:",
+              "entity_refs": [
+                "country/KEN"
+              ],
+              "states": [
+                "where:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": " from ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "86 donors",
+              "segment": "heading",
+              "role": "origin",
+              "binding_ref": "origin:",
+              "entity_refs": [],
+              "states": [
+                "origin:"
+              ]
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "crsCooperationModality",
+              "binding_ref": "how:crsCooperationModality",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "crsPurpose",
+              "binding_ref": "how:crsPurpose",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "crsTypeOfFinance",
+              "binding_ref": "how:crsTypeOfFinance",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "crsTypeOfFlow",
+              "binding_ref": "how:crsTypeOfFlow",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "financialFlowType",
+              "binding_ref": "how:financialFlowType",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "nettingBasis",
+              "binding_ref": "how:nettingBasis",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": ", ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "1973 to 2024",
+              "axis": "when",
+              "segment": "heading",
+              "binding_ref": "when:",
+              "entity_refs": [],
+              "states": [
+                "when:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "Current US dollars",
+              "axis": "unit",
+              "segment": "byline",
+              "binding_ref": "unit:",
+              "entity_refs": [],
+              "states": [
+                "unit:",
+                "axis:measurementQualifier"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": " · ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "OECD Creditor Reporting System (CRS)",
+              "axis": "source",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [
+                "source:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            }
+          ],
           "trace": {
             "resolved_entities": [
               {
@@ -15393,6 +16455,134 @@ export const servedMulti: unknown = {
           "entity_options": [],
           "facet_options": [],
           "rendered_sentence": "Kenya's health expenditure per capita in international dollars, 2000 to 2023. World Development Indicators.",
+          "sentence_plan": [
+            {
+              "kind": "slot",
+              "text": "Kenya",
+              "axis": "where",
+              "segment": "heading",
+              "binding_ref": "where:",
+              "entity_refs": [],
+              "states": [
+                "where:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": "'s",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "health expenditure",
+              "axis": "what",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": [
+                "how:activitySource",
+                "how:expenditureType",
+                "axis:populationType",
+                "axis:measuredProperty",
+                "axis:statType"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "per capita in international dollars",
+              "axis": "unit",
+              "segment": "heading",
+              "binding_ref": "unit:",
+              "entity_refs": [],
+              "states": [
+                "unit:"
+              ]
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "activitySource",
+              "binding_ref": "how:activitySource",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "",
+              "axis": "how",
+              "segment": "heading",
+              "property_dcid": "expenditureType",
+              "binding_ref": "how:expenditureType",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": ", ",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "2000 to 2023",
+              "axis": "when",
+              "segment": "heading",
+              "binding_ref": "when:",
+              "entity_refs": [],
+              "states": [
+                "when:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "heading",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "text",
+              "text": " ",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            },
+            {
+              "kind": "slot",
+              "text": "World Development Indicators",
+              "axis": "source",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": [
+                "source:"
+              ]
+            },
+            {
+              "kind": "text",
+              "text": ".",
+              "segment": "byline",
+              "entity_refs": [],
+              "states": []
+            }
+          ],
           "trace": {
             "resolved_entities": [
               {

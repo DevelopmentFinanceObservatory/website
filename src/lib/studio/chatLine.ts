@@ -202,6 +202,9 @@ export const createStallWatch = (onChange: (stalled: boolean) => void, ms = STAL
 // The transcript note for a turn stopped before it said anything.
 export const STOPPED_NOTE = '_Stopped._';
 
+// The transcript note for a question the bot check kept from leaving.
+export const NOT_SENT_NOTE = '_Not sent._';
+
 /**
  * What a stopped turn's bot message shows when nothing reached it: the
  * preamble the line was showing, else {@link STOPPED_NOTE}.
@@ -211,6 +214,9 @@ export const stoppedReply = (preamble: string): string => preamble.trim() || STO
 // The line while another stream holds the conversation and a turn waits for
 // it (whileBusy).
 export const BUSY_LINE = 'Waiting for the conversation to be free';
+
+// The line while a guest's question waits for the bot check.
+export const CHECKING_GUEST = 'Waiting for the bot check';
 
 /**
  * The line across a wait for the conversation to be free, from the line

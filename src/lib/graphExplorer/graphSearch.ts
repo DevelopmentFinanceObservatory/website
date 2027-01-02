@@ -1,9 +1,10 @@
 /**
- * The search box's second source: GET /api/graph/schema/search, which finds
+ * The search box's second source, which finds
  * nodes the model and the terms lists do not hold, such as StatVars by what
  * they measure, places by name, and any node by its whole dcid.
  */
 import type { OriginSwitch } from './explore.ts';
+import { SCHEMA_URL } from './load.ts';
 import { declarerPlace, kindWords, type Model } from './model.ts';
 import type { SearchHit } from './search.ts';
 import type { GraphSearchHit, GraphSearchSource } from './wire.ts';
@@ -38,7 +39,7 @@ export const graphSearchUrl = (
         base: switches.base ? '1' : '0',
         un: switches.un ? '1' : '0',
     });
-    return `/api/graph/schema/search?${params.toString()}`;
+    return `${SCHEMA_URL}/search?${params.toString()}`;
 };
 
 /** The graph's hits the model's own results do not already list, in the graph's order. */

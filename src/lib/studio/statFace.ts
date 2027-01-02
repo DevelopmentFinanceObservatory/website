@@ -78,7 +78,16 @@ const ISO_CURRENCY = /^[A-Z]{3}$/;
 // The platform's currency unit ref: "Currency" and an ISO 4217 code.
 const CURRENCY_REF = /^Currency([A-Z]{3})$/;
 
+// A length of time the graph names in the singular ("Year"). A number other
+// than 1 counts it in the plural, as the API words it.
+const TIME_NOUN = /^(year|month|day|hour)$/i;
+
 const CURRENCY_NAMES = new Intl.DisplayNames(['en'], { type: 'currency' });
+
+// A unit's name for what is counted in it: the plural of a length of time
+// ("Years"), unless the one value beside it is 1 ("1 Year").
+const countedName = (unit: string, one: boolean): string =>
+    TIME_NOUN.test(unit) && !one ? `${unit}s` : unitName(unit);
 
 // A unit's name: an ISO code or currency ref by Intl ("USD" and
 // "CurrencyUSD" → "US Dollar"), a graph label as it stands, a raw ref spaced
@@ -105,12 +114,12 @@ const priceBasis = ({ prices, base_year, deflation_basis }: StructuredUnit): str
 };
 
 /** Whether a unit is a percentage: "Percent", "Percentage" or "%". */
-export const isPercentUnit = (unit: string | null | undefined): boolean =>
+const isPercentUnit = (unit: string | null | undefined): boolean =>
     unit != null && PERCENT.test(unit);
 
 /** Whether a unit is a relative change, stored as a fraction (0.3158 is
  *  +31.6%): "RelativeChange" or its label. */
-export const isRelativeChangeUnit = (unit: string | null | undefined): boolean =>
+const isRelativeChangeUnit = (unit: string | null | undefined): boolean =>
     unit != null && RELATIVE_CHANGE.test(unit);
 
 const NO_UNIT: UnitReading = {
@@ -136,10 +145,11 @@ const readStructured = (unit: StructuredUnit): UnitReading => {
 };
 
 // One side of a composed unit. A percentage is named here, since a rate
-// per something takes no per cent sign.
-const readPart = (part: UnitPart): UnitReading => {
+// per something takes no per cent sign. A denominator is one of its unit
+// ("US Dollar per Year").
+const readPart = (part: UnitPart, one: boolean): UnitReading => {
     if (typeof part === 'string') {
-        return { ...NO_UNIT, words: unitName(part) };
+        return { ...NO_UNIT, words: countedName(part, one) };
     }
 
     return 'stat_var' in part ? { ...NO_UNIT, words: part.label } : readStructured(part);
@@ -162,7 +172,14 @@ const side = (words: string | null, qualifiers: (string | null)[]): string | nul
 const qualified = ({ words, magnitude, basis }: UnitReading): boolean =>
     Boolean(words ?? magnitude ?? basis);
 
-const readUnit = (unit: PayloadUnit | null | undefined): UnitReading => {
+// Whether a number reads as 1, as the face prints it.
+const readsAsOne = (value: number | undefined): boolean =>
+    value !== undefined && compact(Math.abs(value)) === '1';
+
+// The unit read for one number (`value`), or for several when there is none.
+const readUnit = (unit: PayloadUnit | null | undefined, value?: number): UnitReading => {
+    const one = readsAsOne(value);
+
     if (unit == null) {
         return NO_UNIT;
     }
@@ -174,15 +191,15 @@ const readUnit = (unit: PayloadUnit | null | undefined): UnitReading => {
 
         const percent = isPercentUnit(unit);
 
-        return { ...NO_UNIT, words: percent ? null : unitName(unit), percent };
+        return { ...NO_UNIT, words: percent ? null : countedName(unit, one), percent };
     }
 
     if (!('numerator' in unit)) {
         return readStructured(unit);
     }
 
-    const numerator = readPart(unit.numerator);
-    const per = readPart(unit.denominator);
+    const numerator = readPart(unit.numerator, one);
+    const per = readPart(unit.denominator, true);
 
     // A side that states nothing leaves no unit to read, and no scale.
     return qualified(numerator) && qualified(per) ? { ...numerator, per } : NO_UNIT;
@@ -231,10 +248,21 @@ const LETTERS = [
     [1e3, 'K', 1e3 - 0.005],
 ] as const;
 
-/** A number compacted to one decimal with K, M, B or T ("23.4M"); below a
- *  thousand, up to two decimals ("441.9"). `gap` sits between the number
- *  and its letter. */
-export const compact = (value: number, gap = ''): string => {
+// What arithmetic leaves of zero (0.3 - 0.1 - 0.2 is -2.8e-17) is under this.
+const NOISE = 1e-12;
+
+const isZero = (value: number): boolean => Math.abs(value) < NOISE;
+
+// A number at up to `places` decimals. One too small for them keeps two
+// significant digits ("0.0042", "4.2e-7"), so only zero reads 0.
+const decimals = (value: number, places: 1 | 2 = 2): string =>
+    !isZero(value) && Math.abs(value) < 10 ** -places
+        ? String(Number(value.toPrecision(2)))
+        : (places === 1 ? oneDecimal : twoDecimals).format(value);
+
+// A number compacted to one decimal with K, M, B or T ("23.4M"); below a
+// thousand, up to two decimals ("441.9"). `gap` sits before the letter.
+const compact = (value: number, gap = ''): string => {
     const abs = Math.abs(value);
 
     for (const [size, letter, from] of LETTERS) {
@@ -243,14 +271,116 @@ export const compact = (value: number, gap = ''): string => {
         }
     }
 
-    return twoDecimals.format(value);
+    return decimals(value);
 };
 
-/** A percentage's number in full, up to two decimals ("5.33", "1,250"). */
-export const percentNumber = (value: number): string => twoDecimals.format(value);
+const everyDigit = new Intl.NumberFormat('en-US', {
+    maximumFractionDigits: 20,
+    signDisplay: 'negative',
+});
 
-/** A table cell's number, its letter spaced: "37.0 K". */
-export const cellNumber = (value: number): string => compact(value, ' ');
+// A number with every stored digit, and the exponent JavaScript writes where
+// twenty decimals would read 0 (1e-21).
+const exact = (value: number): string => {
+    const text = everyDigit.format(value);
+
+    return value !== 0 && /^-?0$/.test(text) ? String(value) : text;
+};
+
+// A stored relative change as a per cent. The point moves in the number's text, since
+// 0.07 * 100 is 7.000000000000001.
+const asPercent = (fraction: number): number => {
+    if (isZero(fraction)) {
+        return 0;
+    }
+
+    const [digits, exponent = '0'] = String(fraction).split('e');
+
+    return Number(`${digits}e${Number(exponent) + 2}`);
+};
+
+/** How a figure is written: `short` for a face, an axis or a sentence
+ *  ("37.0K"), `cell` for a Studio table ("37.0 K"), `grouped` in full at up to
+ *  two decimals ("37,012.25"), and `exact` with every stored digit. */
+export type FigureForm = 'short' | 'cell' | 'grouped' | 'exact';
+
+/** The text of a figure in its unit, null for a figure with none: a
+ *  percentage with its sign, in full ("1,250%"), a relative change as a per
+ *  cent (11.84 is "1,184%"), any other value in `form`. The magnitude of a
+ *  structured unit is left to the unit's words. */
+export const figureText = (
+    value: number,
+    unit: PayloadUnit | null | undefined,
+    form: FigureForm = 'short',
+): string => {
+    const { percent, relative } = readUnit(unit);
+    const shown = relative ? asPercent(value) : value;
+    const text =
+        form === 'exact'
+            ? exact(shown)
+            : percent || form === 'grouped'
+              ? decimals(shown)
+              : compact(shown, form === 'cell' ? ' ' : '');
+
+    return percent ? `${text}%` : text;
+};
+
+// The fewest decimals that write `step` whole, past float noise.
+const decimalsOf = (step: number): number => {
+    const whole = (places: number) => {
+        const units = step * 10 ** places;
+
+        return Math.abs(units - Math.round(units)) <= 1e-6 * units;
+    };
+    let places = 0;
+
+    while (places < 12 && !whole(places)) {
+        places += 1;
+    }
+
+    return places;
+};
+
+/** A figure on an axis whose ticks stand `step` apart, as `figureText` writes
+ *  it but with the decimals that tell each tick from the next ("1.22M"). */
+export const tickText = (
+    value: number,
+    unit: PayloadUnit | null | undefined,
+    step: number,
+): string => {
+    const { percent, relative } = readUnit(unit);
+    const [shown, gap] = relative ? [asPercent(value), asPercent(step)] : [value, step];
+    const [size, letter] = (!percent && LETTERS.find(([, , from]) => Math.abs(shown) >= from)) || [
+        1,
+        '',
+    ];
+    const places = decimalsOf(Math.abs(gap) / size);
+
+    if (letter) {
+        return `${(shown / size).toFixed(Math.max(1, places))}${letter}`;
+    }
+
+    const text = shown.toLocaleString('en-US', {
+        maximumFractionDigits: places,
+        signDisplay: 'negative',
+    });
+
+    return percent ? `${text}%` : text;
+};
+
+/** A table cell that holds a figure: its text, and the number that text
+ *  shows, which it sorts by. */
+export type Figure = { text: string; value: number };
+
+/** A figure as a table cell. */
+export const figureCell = (
+    value: number,
+    unit: PayloadUnit | null | undefined,
+    form: FigureForm = 'cell',
+): Figure => ({
+    text: figureText(value, unit, form),
+    value: readUnit(unit).relative ? asPercent(value) : value,
+});
 
 // A face number with the typographic minus the change line uses.
 const typographicMinus = (text: string): string => text.replace(/^-/, '−');
@@ -262,28 +392,35 @@ const signed = (value: number, text: string): string =>
 // "+1.9% from 2023", or "+1.9% from 2020 to 2021" when the comparison ends
 // on a year other than the headline's. A difference reads in the card's own
 // unit, and a difference between percentages in points at two decimals. A
-// change that rounds to zero reads "unchanged from 2023".
+// change that rounds to zero at the decimals of the headline (`scaled`) reads
+// "unchanged from 2023".
 const changeText = (
     { derivation, basis, value }: PayloadChange,
     unit: UnitReading,
     period: string | undefined,
+    scaled: number,
 ): string => {
     const [start, end] = basis.map(formatPeriod);
     const from =
         period && end === formatPeriod(period) ? `from ${start}` : `from ${start} to ${end}`;
-    const size = Math.abs(value) * (derivation === 'percent_change' ? 1 : unit.scale);
-    const amount =
-        derivation === 'percent_change'
-            ? oneDecimal.format(size)
-            : unit.percent
-              ? twoDecimals.format(size)
-              : compact(size);
+    const relative = derivation === 'percent_change';
+    const size = Math.abs(value) * (relative ? 1 : unit.scale);
+    const step = relative
+        ? 0.1
+        : !isZero(scaled) && Math.abs(scaled) < 0.01
+          ? Math.abs(scaled) / 100
+          : 0.01;
 
-    if (amount === '0') {
+    if (size < step / 2) {
         return `unchanged ${from}`;
     }
 
-    const suffix = derivation === 'percent_change' ? '%' : unit.percent ? ' pts' : '';
+    const amount = relative
+        ? oneDecimal.format(size)
+        : unit.percent
+          ? decimals(size)
+          : compact(size);
+    const suffix = relative ? '%' : unit.percent ? ' pts' : '';
 
     return `${signed(value, `${amount}${suffix}`)} ${from}`;
 };
@@ -303,9 +440,11 @@ export const unitDescription = (unit: PayloadUnit | null | undefined): string | 
 };
 
 /** The unit in words for a caption or a chip: "US Dollar", "Person", "US
- *  Dollar per Total population". A percentage and no unit give null. */
-export const unitWords = (unit: PayloadUnit | null | undefined): string | null => {
-    const reading = readUnit(unit);
+ *  Dollar per Total population". A length of time is plural ("Years") unless
+ *  `value`, the one number the words stand beside, is 1. A percentage and no
+ *  unit give null. */
+export const unitWords = (unit: PayloadUnit | null | undefined, value?: number): string | null => {
+    const reading = readUnit(unit, value);
 
     return unitPieces(reading.words, reading, [reading.basis], false)[0] ?? null;
 };
@@ -314,18 +453,18 @@ export const unitWords = (unit: PayloadUnit | null | undefined): string | null =
 export const faceText = ({ amount, suffix }: StatFace): string => `${amount}${suffix}`;
 
 export const statFace = ({ value, period, unit, change }: StatValue): StatFace => {
-    const reading = readUnit(unit);
-    const scaled = value * reading.scale;
+    const reading = readUnit(unit, value);
+    const scaled = reading.relative ? asPercent(value) : value * reading.scale;
 
     return {
         amount: reading.relative
-            ? signed(scaled, oneDecimal.format(Math.abs(scaled)))
-            : typographicMinus(reading.percent ? percentNumber(scaled) : compact(scaled)),
+            ? signed(scaled, decimals(Math.abs(scaled), 1))
+            : typographicMinus(reading.percent ? decimals(scaled) : compact(scaled)),
         suffix: reading.percent ? '%' : '',
         caption: [
             ...unitPieces(reading.words, reading, [reading.basis]),
             period && formatPeriod(period),
-            change && changeText(change, reading, period),
+            change && changeText(change, reading, period, scaled),
         ]
             .filter(Boolean)
             .join(' · '),
@@ -339,7 +478,7 @@ export const keyNumberFace = (widget: KeyNumberWidget): StatFace => {
         return statFace(widget.stat);
     }
 
-    const reading = readUnit(widget.unit);
+    const reading = readUnit(widget.unit, Number(widget.value));
 
     return {
         amount: widget.value,
@@ -347,3 +486,10 @@ export const keyNumberFace = (widget: KeyNumberWidget): StatFace => {
         caption: [reading.words, widget.period, widget.change].filter(Boolean).join(' · '),
     };
 };
+
+/** A stored unit label as the site shows it: in words (`unitWords`), or, for
+ *  a percentage, which `unitWords` leaves to the number's sign, "Relative
+ *  change" or the label as it stands. `value` is the one number the label
+ *  stands beside. */
+export const shownUnit = (unit: string | null | undefined, value?: number): string | null =>
+    isRelativeChangeUnit(unit) ? 'Relative change' : (unitWords(unit, value) ?? (unit || null));

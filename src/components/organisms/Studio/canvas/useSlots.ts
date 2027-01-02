@@ -109,8 +109,12 @@ type UseSlotsArgs = {
     // without them predates pads (LoadedPads).
     initialPads?: Record<string, number>;
     // The cards the reader moved or resized. A save without them has them read
-    // from the widths (claimSizedRows).
+    // from the widths (claimSizedRows), and from the heights and row counts it
+    // holds (`shapes`, `initialPads`), which each count as the reader's.
     initialMine?: ReaderMarks;
+    // The loaded cards whose saved height only holds their place until they
+    // have measured themselves.
+    fromContent?: readonly string[];
     // The width in cells the rows wrap at.
     viewCols: number;
     // Draws every card on a line of its own in reading order (oneColumn),
@@ -383,7 +387,12 @@ type SyncArgs = Required<
         'widgets' | 'views' | 'notes' | 'turns' | 'replacedIds' | 'coming' | 'anchors'
     >
 > &
-    Pick<UseSlotsArgs, 'initialLayout' | 'initialOrder' | 'initialPads' | 'initialMine'> & {
+    Pick<
+        UseSlotsArgs,
+        'initialLayout' | 'initialOrder' | 'initialPads' | 'initialMine' | 'fromContent'
+    > & {
+        // The cards the save holds a shape for, by saved id.
+        shapedIds: readonly string[];
         // The width the board is drawn at.
         cols: number;
         column: Column;
@@ -420,11 +429,28 @@ const standingAnchors = (
 const standingSave = (
     args: Pick<
         SyncArgs,
-        'initialLayout' | 'initialOrder' | 'initialPads' | 'initialMine' | 'replacedIds'
+        | 'initialLayout'
+        | 'initialOrder'
+        | 'initialPads'
+        | 'initialMine'
+        | 'fromContent'
+        | 'replacedIds'
+        | 'shapedIds'
     >,
     byId: Readonly<Record<string, Widget>>,
-): Pick<SyncArgs, 'initialLayout' | 'initialOrder' | 'initialPads' | 'initialMine'> => {
-    const { initialLayout, initialOrder, initialPads, initialMine, replacedIds } = args;
+): Pick<
+    SyncArgs,
+    'initialLayout' | 'initialOrder' | 'initialPads' | 'initialMine' | 'fromContent' | 'shapedIds'
+> => {
+    const {
+        initialLayout,
+        initialOrder,
+        initialPads,
+        initialMine,
+        fromContent,
+        replacedIds,
+        shapedIds,
+    } = args;
     const onBoard = { has: (id: string) => !!byId[id] };
     const standing = (id: string) => standingFor(id, onBoard, replacedIds) ?? id;
     const rekey = <T>(record: Record<string, T> | undefined) =>
@@ -436,6 +462,8 @@ const standingSave = (
         initialOrder: initialOrder?.map((row) => row.map((cell) => cell.map(standing))),
         initialPads: rekey(initialPads),
         initialMine: rekey(initialMine),
+        fromContent: fromContent?.map(standing),
+        shapedIds: shapedIds.map(standing),
     };
 };
 
@@ -464,9 +492,9 @@ const seatExpected = (
 };
 
 // Feeds the widgets on the canvas to the rows: replacements take their old
-// card's place, a card that names a standing placeholder takes its place,
-// the first card of a turn that announced none takes its expected card's,
-// cards gone leave, a new save loads, the rest and new placeholders arrive,
+// card's place, cards gone leave, a card that names a standing placeholder
+// takes its place, the first card of a turn that announced none takes its
+// expected card's, a new save loads, the rest and new placeholders arrive,
 // and placeholders that left `coming` leave. Arriving before the departed
 // placeholders leave keeps a turn whose placeholder ids change in one
 // update in its place, since the turn always has a member. The lines all this
@@ -475,9 +503,14 @@ const sync = (prev: Board, args: SyncArgs): Board => {
     const { widgets, views, notes, turns, replacedIds, coming, anchors, cols, column, at } = args;
     const byId: Record<string, Widget> = Object.fromEntries(widgets.map((w) => [w.id, w]));
     const loading = args.initialLayout !== prev.opened;
-    const { initialLayout, initialOrder, initialPads, initialMine }: Partial<SyncArgs> = loading
-        ? standingSave(args, byId)
-        : {};
+    const {
+        initialLayout,
+        initialOrder,
+        initialPads,
+        initialMine,
+        fromContent,
+        shapedIds = [],
+    }: Partial<SyncArgs> = loading ? standingSave(args, byId) : {};
     const viewOf = (widget: Widget) => viewIn(widget, views);
     const ghosts = { ...prev.ghosts };
     const ghostsLeaving = { ...prev.ghostsLeaving };
@@ -510,6 +543,10 @@ const sync = (prev: Board, args: SyncArgs): Board => {
     // its own start size, and its line is packed again.
     const takePlace = (from: string, card: NewCard, sameKind: boolean) => {
         const { w } = rows.size[from];
+
+        if (loose.delete(from)) {
+            loose.add(card.id);
+        }
 
         if (sameKind && takesWidth(ctx, card.id, w)) {
             rows = rename(rows, from, card.id);
@@ -549,6 +586,32 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         z[to] = z[from] ?? nextZ++;
         replaced.add(to);
         cardsChanged = true;
+    }
+
+    // Cards gone leave before any line is packed, since packing reads every
+    // card of a line.
+    const gone = Object.keys(rows.size).filter((id) => !byId[id] && !ghosts[id]);
+
+    if (gone.length) {
+        const { rects } = rectsOf(rows, cols, { column });
+
+        cardsChanged = true;
+
+        for (const id of gone) {
+            const widget = prev.widgets[id];
+
+            if (widget) {
+                leaving[id] = {
+                    slot: { ...rects[id], z: 0, widget, leaving: true },
+                    origin: originOf(rows, id),
+                    size: { w: rows.size[id].w, h: rows.size[id].h },
+                    at,
+                };
+            }
+
+            loosen(rows, id);
+            rows = remove(rows, id);
+        }
     }
 
     // A card that names a placeholder of its turn standing in the rows takes
@@ -611,30 +674,6 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         cardsChanged = true;
     }
 
-    const gone = Object.keys(rows.size).filter((id) => !byId[id] && !ghosts[id]);
-
-    if (gone.length) {
-        const { rects } = rectsOf(rows, cols, { column });
-
-        cardsChanged = true;
-
-        for (const id of gone) {
-            const widget = prev.widgets[id];
-
-            if (widget) {
-                leaving[id] = {
-                    slot: { ...rects[id], z: 0, widget, leaving: true },
-                    origin: originOf(rows, id),
-                    size: { w: rows.size[id].w, h: rows.size[id].h },
-                    at,
-                };
-            }
-
-            loosen(rows, id);
-            rows = remove(rows, id);
-        }
-    }
-
     for (const id of Object.keys(leaving)) {
         if (byId[id]) {
             delete leaving[id];
@@ -647,6 +686,7 @@ const sync = (prev: Board, args: SyncArgs): Board => {
         if (initialLayout && named.length) {
             const pads: LoadedPads = {
                 pads: initialPads,
+                fromContent,
                 keyNumber: (id) => byId[id]?.kind === 'key_number',
             };
             const loaded = initialOrder
@@ -680,10 +720,15 @@ const sync = (prev: Board, args: SyncArgs): Board => {
 
             rows = initialMine
                 ? withMarks(rows, loadedIds, initialMine)
-                : claimSizedRows(rows, loadedIds, ctx, (id) => [
-                      newCard(byId[id], views).w,
-                      SPAN_DEFAULT[byId[id].kind].w,
-                  ]);
+                : loadedIds
+                      .filter((id) => shapedIds.includes(id) || initialPads?.[id])
+                      .reduce(
+                          (next, id) => claim(next, id, 'sized'),
+                          claimSizedRows(rows, loadedIds, ctx, (id) => [
+                              newCard(byId[id], views).w,
+                              SPAN_DEFAULT[byId[id].kind].w,
+                          ]),
+                      );
         }
     }
 
@@ -947,6 +992,7 @@ export const useSlots = ({
     initialOrder,
     initialPads,
     initialMine,
+    fromContent,
     viewCols,
     column = false,
     onLayoutChange,
@@ -957,6 +1003,12 @@ export const useSlots = ({
     anchors = NO_ANCHORS,
 }: UseSlotsArgs) => {
     const [board, setBoard] = useState<Board>(EMPTY_BOARD);
+    // Read when a save loads, since the shapes change with every measurement.
+    const latestShapes = useRef(shapes);
+
+    useEffect(() => {
+        latestShapes.current = shapes;
+    }, [shapes]);
 
     // rAF-wrapped by the house convention.
     useEffect(() => {
@@ -981,6 +1033,8 @@ export const useSlots = ({
                     initialOrder,
                     initialPads,
                     initialMine,
+                    fromContent,
+                    shapedIds: Object.values(latestShapes.current).flatMap(Object.keys),
                     cols: viewCols,
                     // The cards this sync takes off the board are still
                     // drawn as they stood.
@@ -1053,6 +1107,7 @@ export const useSlots = ({
         initialOrder,
         initialPads,
         initialMine,
+        fromContent,
         replacedIds,
         coming,
         anchors,
@@ -1458,10 +1513,21 @@ export const useSlots = ({
         [],
     );
 
-    // A reader's change to a card that moves no row, such as the rows a
-    // table shows, ends the chance to undo as `update` does.
-    const endUndo = useCallback(
-        () => setBoard((prev) => (prev.undo ? { ...prev, undo: undefined } : prev)),
+    // A reader's change to a card's size from inside the card, such as the rows
+    // a table shows. It marks the card and ends the chance to undo, as `update`
+    // does.
+    const claimSize = useCallback(
+        (id: string) =>
+            setBoard((prev) =>
+                prev.rows.size[id]
+                    ? {
+                          ...prev,
+                          rows: releaseRows(claim(prev.rows, id, 'sized')),
+                          undo: undefined,
+                          changes: prev.changes + 1,
+                      }
+                    : prev,
+            ),
         [],
     );
 
@@ -1481,7 +1547,7 @@ export const useSlots = ({
         update,
         preview,
         settle,
-        endUndo,
+        claimSize,
         raise,
         actions: { tidy, undo, gather: gatherCards, canGather },
     };

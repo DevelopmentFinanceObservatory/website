@@ -10,6 +10,8 @@ import { CLIENT_IP_HEADER } from '@/lib/auth/clientIp';
 import { TOKEN_PATHS } from '@/lib/auth/closedPaths';
 import { takeCodeAllowance } from '@/lib/auth/codeLimit';
 import { emailSignInConfig } from '@/lib/auth/emailSignIn';
+import { ComponentAccountError } from '@/lib/auth/componentAccounts';
+import { settleGuestMoves } from '@/lib/auth/guestMoves';
 import { SharesError } from '@/lib/chat/apisShares';
 import { takeDownSharesOf } from '@/lib/chat/shareStore';
 import { CODE_SIGN_IN_PATH, emailSignInOptions } from '@/lib/auth/emailSignInOptions';
@@ -37,6 +39,17 @@ export const providersEnabled: Provider[] = [
     ...(github ? (['github'] as const) : []),
     ...(microsoft ? (['microsoft'] as const) : []),
 ];
+
+// What the log says of a deletion that stopped.
+const deletionFailure = (error: unknown): { cause: string; status?: number; code?: string } => {
+    if (error instanceof SharesError) return { cause: error.code };
+
+    if (error instanceof ComponentAccountError) {
+        return { cause: error.name, status: error.status, code: error.code };
+    }
+
+    return { cause: String(error) };
+};
 
 const emailConfig = emailSignInConfig(process.env);
 
@@ -100,9 +113,12 @@ export const auth = betterAuth({
     },
     user: {
         // Set while the account's deletion runs (takeDownUserShares), so no
-        // share token is stored for it meanwhile. Never sent or accepted.
+        // share token or guest move is stored for it meanwhile. Never sent or accepted.
         additionalFields: {
             deletingAt: { type: 'date', required: false, input: false, returned: false },
+            // Set once dfo-apis confirms that the account's components are
+            // deleted (deleteAccountComponents).
+            componentsDeletedAt: { type: 'date', required: false, input: false, returned: false },
             // The account's API-key limit, calls per window, set by an
             // operator. Null is the default (RATE_LIMIT_KEYED).
             apiRateLimit: { type: 'number', required: false, input: false, returned: false },
@@ -111,28 +127,30 @@ export const auth = betterAuth({
             apiDailyLimit: { type: 'number', required: false, input: false, returned: false },
         },
         // Delete account (account menu). With no password to confirm with,
-        // Better Auth asks for a fresh session instead (session.freshAge).
-        // The user's shares live in dfo-apis, out of reach of the user row's
-        // cascade, so the account is fenced against new share tokens and
-        // each share is taken down with its write token first. A share whose
-        // token dfo-apis refuses is kept in `share_cleanup` for an operator
-        // and does not stop the deletion. When another share cannot be taken
-        // down, the fence is lifted, the account stays, and the dialog shows
-        // the message.
+        // Better Auth asks for a fresh session instead (session.freshAge). The
+        // user's shares live in dfo-apis, out of reach of the user row's
+        // cascade, so the account is fenced against new share tokens and guest
+        // moves, its pending guest moves are made, its components are
+        // withdrawn, and each share is taken down with its write
+        // token first. A share whose token dfo-apis refuses is kept in
+        // `share_cleanup` for an operator and does not stop the deletion. When
+        // the components or another share cannot be taken down, the fence is
+        // lifted, the account stays, and the dialog shows the message.
         deleteUser: {
             enabled: true,
             beforeDelete: async (doomed, request) => {
                 try {
                     await takeDownSharesOf(request?.headers ?? new Headers(), doomed.id);
                 } catch (error) {
-                    console.error('auth: account deletion stopped, a share was not taken down', {
-                        cause: error instanceof SharesError ? error.code : String(error),
-                    });
+                    console.error(
+                        'auth: account deletion stopped, shares not removed',
+                        deletionFailure(error),
+                    );
 
                     throw new APIError('SERVICE_UNAVAILABLE', {
                         code: 'SHARES_NOT_REMOVED',
                         message:
-                            'Your share links could not all be removed, so your account is still here. Try again in a minute.',
+                            'Your shared pages could not all be removed. Some may already be gone, but your account is still here. Try again in a minute to finish deleting it.',
                     });
                 }
             },
@@ -156,18 +174,25 @@ export const auth = betterAuth({
         // A provider callback or an email code that ended in a session is a
         // sign-in. The usage event carries the provider only.
         after: createAuthMiddleware(async (ctx) => {
-            const session = ctx.context.newSession;
+            const provider = ctx.path.startsWith('/callback/')
+                ? (ctx.params?.id ?? null)
+                : ctx.path === CODE_SIGN_IN_PATH
+                  ? 'email'
+                  : undefined;
+            const signIn = provider !== undefined ? ctx.context.newSession : null;
+            const user =
+                signIn?.user ?? (ctx.path === '/get-session' ? ctx.context.session?.user : null);
 
-            if (!session) {
-                return;
+            if (user) {
+                await settleGuestMoves(ctx, db, { user: user.id, signIn: signIn !== null });
             }
 
-            const who = { ...userWho(session.user), headers: ctx.headers ?? null };
-
-            if (ctx.path.startsWith('/callback/')) {
-                await track('auth.signin', { provider: ctx.params?.id ?? null }, who);
-            } else if (ctx.path === CODE_SIGN_IN_PATH) {
-                await track('auth.signin', { provider: 'email' }, who);
+            if (signIn && provider !== undefined) {
+                await track(
+                    'auth.signin',
+                    { provider },
+                    { ...userWho(signIn.user), headers: ctx.headers ?? null },
+                );
             }
         }),
     },

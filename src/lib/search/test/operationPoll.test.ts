@@ -191,6 +191,7 @@ test('pollOperation throws on a failed (non-2xx) poll response, carrying the ref
         (error: OperationPollError) => {
             assert.equal(error.code, 'operation_failed');
             assert.match(error.message, /excel_limit/);
+            assert.equal(error.retryable, true);
             return true;
         },
     );
@@ -224,7 +225,11 @@ test('pollOperation refuses once the wall-clock deadline elapses without a termi
             now,
             deadlineMs: 5,
         }),
-        { message: /did not reach a terminal state within 5ms/, code: OPERATION_DEADLINE },
+        {
+            message: /did not reach a terminal state within 5ms/,
+            code: OPERATION_DEADLINE,
+            retryable: true,
+        },
     );
 });
 

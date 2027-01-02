@@ -2,6 +2,7 @@ import type { Assumption, EntityGroup, RequestedOperation } from '@developmentfi
 import { sql } from 'drizzle-orm';
 import {
     bigint,
+    boolean,
     check,
     customType,
     date,
@@ -55,6 +56,20 @@ export const conversation = pgTable(
 
 export type ConversationRow = typeof conversation.$inferSelect;
 
+/** The ids of deleted conversations, so that a save from a tab that has one
+ *  open does not store it again (src/lib/chat/conversationSave). */
+export const deletedConversation = pgTable(
+    'deleted_conversation',
+    {
+        id: text('id').primaryKey(),
+        userId: text('user_id')
+            .notNull()
+            .references(() => user.id, { onDelete: 'cascade' }),
+        deletedAt: timestamp('deleted_at', { withTimezone: true }).defaultNow().notNull(),
+    },
+    (table) => [index('deleted_conversation_user_idx').on(table.userId)],
+);
+
 /**
  * The account a harness conversation (`agentSessionId`) belongs to, which the
  * Studio proxy (src/lib/studio/studioProxy) reads in its `admit` hook, after
@@ -68,7 +83,12 @@ export type ConversationRow = typeof conversation.$inferSelect;
  * Once written, the owner stays, so a save by another account, or the owner's save
  * naming a different harness conversation, leaves it as it was. Deleting the
  * account sets `userId` to null and keeps the row, so the conversation
- * belongs to nobody and the proxy refuses every call about it.
+ * belongs to nobody and the proxy refuses every call about it. The daily
+ * erasure (db/conversation-erase.ts) does the same once the owner has no saved
+ * conversation naming it for a day, asks the harness to erase it, and sets
+ * `erasedAt` once the harness holds nothing under the id. `unsavedAt` is when
+ * a run first found it unsaved, and `queuedAt` when one first found it with no
+ * owner.
  */
 export const studioSessionOwner = pgTable(
     'studio_session_owner',
@@ -76,6 +96,9 @@ export const studioSessionOwner = pgTable(
         agentSessionId: text('agent_session_id').primaryKey(),
         userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
         createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+        unsavedAt: timestamp('unsaved_at', { withTimezone: true }),
+        queuedAt: timestamp('queued_at', { withTimezone: true }),
+        erasedAt: timestamp('erased_at', { withTimezone: true }),
     },
     (table) => [index('studio_session_owner_user_idx').on(table.userId)],
 );
@@ -182,6 +205,45 @@ export const shareCleanup = pgTable('share_cleanup', {
     reason: text('reason').notNull(),
     recordedAt: timestamp('recorded_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+/**
+ * One row once any server of this database has started with
+ * V2_COMPONENT_ACCOUNTS_ENABLED on, and none before. Its accounts may own
+ * components in dfo-apis from then on, so every account deletion asks
+ * dfo-apis to delete them (`deleteAccountComponents`), and the
+ * `user_components_deleted` trigger (migration 0036) refuses to delete a
+ * `user` row without `components_deleted_at`. The runtime role may read and
+ * insert the row, and cannot change or delete it.
+ */
+export const componentAccountsServed = pgTable(
+    'component_accounts_served',
+    {
+        id: boolean('id').primaryKey().default(true),
+        firstServedAt: timestamp('first_served_at', { withTimezone: true }).defaultNow().notNull(),
+    },
+    (table) => [check('component_accounts_served_one_row', sql`${table.id}`)],
+);
+
+/**
+ * A guest whose components in dfo-apis are still to move to the account that
+ * signed in on the guest's browser (src/lib/auth/guestMoves.ts). The row is
+ * written before the browser gives up the guest's cookie, and deleted once
+ * dfo-apis answers that the move is done or can never be. An account's
+ * deletion settles its rows first (`deleteAccountComponents`), since only
+ * the account they move to can remove those components. A guest belongs to
+ * the first account paired with it.
+ */
+export const guestMove = pgTable(
+    'guest_move',
+    {
+        // The guest's subject, `guest_…`, which the move names to dfo-apis.
+        guest: text('guest').primaryKey(),
+        userId: text('user_id')
+            .notNull()
+            .references(() => user.id, { onDelete: 'cascade' }),
+    },
+    (table) => [index('guest_move_user_idx').on(table.userId)],
+);
 
 /**
  * One row per (user, roadmap entry) vote: the "Under consideration" items
@@ -341,8 +403,9 @@ export type LibraryCardCredit = { key: string; name: string; licence?: string };
 
 /** How one published card is cited. A card whose description gives a
  *  citation holds it: `text`, the source's own attribution, and `title`, the
- *  dataset's title. Any other
- *  card holds the names of the sources its panel view lists (`sources`) and
+ *  dataset's title, with `retrieved`, the day its data was read from its
+ *  sources, where the description states one and the row was published since
+ *  that day was stored. Any other card holds the names of the sources its panel view lists (`sources`) and
  *  its own `title`. Every card also holds the sources it credits (`credits`)
  *  and, when DFO computed it, `computed`, which the embed's source line reads
  *  for a card it cannot draw. A row published before `credits` was stored
@@ -351,7 +414,7 @@ export type LibraryCardCredit = { key: string; name: string; licence?: string };
  *  does: a row published before `card` was stored lacks it, and is read
  *  by position. */
 export type LibraryCardCite = (
-    { text: string; title: string } | { sources: string[]; title: string }
+    { text: string; title: string; retrieved?: string } | { sources: string[]; title: string }
 ) & { credits?: LibraryCardCredit[]; computed?: true; card?: string };
 
 /**

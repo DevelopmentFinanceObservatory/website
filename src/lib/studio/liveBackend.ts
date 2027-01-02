@@ -5,7 +5,12 @@
  *   GET {apis}/api/presentation/components/{id}?revision=N        readComponent,
  *                                                                 readPeriodMode
  *
- * The route carries no credential. Callers inject the fetch (src/lib/apisAuth
+ * With the component switches on, a cmp_ card's exact saved drawing comes
+ * from the first-party `GET {apis}/internal/presentation/components/
+ * {id}/legacy` (src/lib/components/legacyDrawing.ts), through
+ * `apisFirstPartyFetch`, which carries the site's proof.
+ *
+ * The v1 route carries no credential. Callers inject the fetch (src/lib/apisAuth
  * through `SharesBackend`), which adds the site's Cloud Run ID token. A
  * share slot's card has the read's shape, so `componentReadOf` and
  * `drawnFrame` read it too.
@@ -17,14 +22,26 @@
  * No database or path-alias dependency, so `node --test` imports it directly.
  */
 
+import { apisCall } from '../apis/call.ts';
+import { apisFirstPartyFetch } from '../apisAuth.ts';
 import { asRecord } from '../asRecord.ts';
 import type { CardRef, FrameRef } from '../chat/widgets.ts';
+import { ComponentError, readComponent as readV2Component } from '../components/client.ts';
+import { readLegacyDrawing } from '../components/legacyDrawing.ts';
+import { COMPONENT_ID as V2_COMPONENT_ID, componentPagesEnabled } from '../components/paths.ts';
+import { refusalRetryable } from '../search/refusalRetryable.ts';
+import type { Warning } from '../search/v2/types.ts';
+import { warningsOf } from '../search/v2/warnings.ts';
+import { namedWithdrawal } from '../search/withdrawn.ts';
 
 type UnknownRecord = Record<string, unknown>;
 
 export type LiveBackend = {
     apisBase: string;
     fetch: typeof fetch;
+    // The fetch for the first-party `/internal/*` reads; unset,
+    // `apisFirstPartyFetch`, which carries the site's proof.
+    firstPartyFetch?: typeof fetch;
     // Bounds every call made with this backend.
     signal?: AbortSignal;
 };
@@ -57,6 +74,8 @@ export type LiveCard = {
     revision: number;
     payload: UnknownRecord;
     fact_summary: LiveFactSummary;
+    // Absent where the read names none, which leaves them unknown.
+    warnings?: Warning[];
 } & PeriodFields;
 
 export type PeriodMode = 'fixed' | 'rolling';
@@ -103,8 +122,8 @@ export type DrawnCard = { card: LiveCard; frame: FrameRef | null };
 
 /** What a failed back-end call came to. `status` is the HTTP status of a
  *  refusal, and absent when no response arrived or it could not be read.
- *  `retryable` is what the refusal itself says about asking again. dfo-apis'
- *  problem body carries it, and a refusal without it is not retryable. */
+ *  `retryable` says whether a retry can outlive the refusal
+ *  (refusalRetryable). */
 export class BackendError extends Error {
     readonly code: string;
     readonly status?: number;
@@ -141,12 +160,12 @@ const asFrameRef = (value: unknown): FrameRef | null => {
 };
 
 const refusalOf = async (res: Response): Promise<{ code: string; retryable: boolean }> => {
-    const body = asRecord(await res.json().catch(() => null));
+    const body = namedWithdrawal(asRecord(await res.json().catch(() => null)));
     const code = body?.['code'] ?? body?.['error'];
 
     return {
         code: typeof code === 'string' && CODE.test(code) ? code : 'backend_refused',
-        retryable: body?.['retryable'] === true,
+        retryable: refusalRetryable(body, res.status),
     };
 };
 
@@ -154,7 +173,7 @@ const send = async (backend: LiveBackend, url: string): Promise<Response> => {
     let res: Response;
 
     try {
-        res = await backend.fetch(url, {
+        res = await apisCall(backend.fetch, url, {
             cache: 'no-store',
             redirect: 'manual',
             signal: backend.signal,
@@ -164,7 +183,11 @@ const send = async (backend: LiveBackend, url: string): Promise<Response> => {
             error instanceof Error &&
             (error.name === 'TimeoutError' || error.name === 'AbortError');
 
-        throw new BackendError(timedOut ? 'backend_timeout' : 'backend_unreachable');
+        throw new BackendError(
+            timedOut ? 'backend_timeout' : 'backend_unreachable',
+            undefined,
+            true,
+        );
     }
 
     if (!res.ok) {
@@ -229,6 +252,7 @@ const cardOf = (body: UnknownRecord): LiveCard => {
         // dfo-apis' closed fact summary, passed on as it came.
         fact_summary: facts as LiveFactSummary,
         ...periodFieldsOf(body),
+        ...(Array.isArray(body['warnings']) && { warnings: warningsOf(body['warnings']) }),
     };
 };
 
@@ -249,10 +273,31 @@ export const componentReadOf = (body: UnknownRecord): DrawnCard => ({
 });
 
 /** One stored revision, with the frame its stored intent names. */
+const storedDrawing = async (backend: LiveBackend, ref: CardRef): Promise<UnknownRecord> => {
+    if (!componentPagesEnabled()) {
+        return json(backend, `${backend.apisBase}${componentPath(ref)}?revision=${ref.revision}`);
+    }
+
+    try {
+        return await readLegacyDrawing(
+            {
+                base: backend.apisBase,
+                fetch: backend.firstPartyFetch ?? apisFirstPartyFetch,
+                signal: backend.signal,
+            },
+            ref.component_id,
+            ref.revision,
+        );
+    } catch (error) {
+        if (error instanceof ComponentError) {
+            throw new BackendError(error.code, error.status, error.retryable);
+        }
+        throw error;
+    }
+};
+
 export const readComponent = async (backend: LiveBackend, ref: CardRef): Promise<DrawnCard> =>
-    componentReadOf(
-        await json(backend, `${backend.apisBase}${componentPath(ref)}?revision=${ref.revision}`),
-    );
+    componentReadOf(await storedDrawing(backend, ref));
 
 /** The `period_mode` of one stored revision. `missing` when the read has no
  *  `period_mode`, and `unknown` when it names neither value. */
@@ -260,10 +305,19 @@ export const readPeriodMode = async (
     backend: LiveBackend,
     ref: CardRef,
 ): Promise<PeriodMode | 'missing' | 'unknown'> => {
-    const read = await json(
-        backend,
-        `${backend.apisBase}${componentPath(ref)}?revision=${ref.revision}`,
-    );
+    if (V2_COMPONENT_ID.test(ref.component_id)) {
+        const response = await readV2Component(
+            { base: backend.apisBase, fetch: backend.fetch, signal: backend.signal },
+            ref.component_id,
+            { revision: ref.revision },
+        );
+
+        if (!response?.component.dataset) return 'missing';
+
+        return response.component.sourceVersion ? 'fixed' : 'unknown';
+    }
+
+    const read = await storedDrawing(backend, ref);
     const mode = read['period_mode'];
 
     if (mode === undefined || mode === null) {

@@ -8,6 +8,7 @@ import {
     entityOptions,
     fetchDatasetOptions,
     fetchDefinitionMembers,
+    fetchSnapshotObservations,
     fetchVersionLink,
     flattenSpec,
     mergeLateWarnings,
@@ -19,20 +20,12 @@ import {
     type SearchEvent,
     type SearchInput,
 } from '../searchClient.ts';
+import { THIS_VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../withdrawn.ts';
 import type { SlotOption, Spec as WireSpec } from '@developmentfinance/client/wire';
 
-import type { Part, SpecIdentity, Warning } from '../types.ts';
+import { type Part, type SpecIdentity, type Warning, statVarsUnreadable } from '../types.ts';
 import { definite, readable, resolution } from './fixtures/resolution.ts';
 import { fixtures } from './fixtures/index.ts';
-import {
-    currentEntityDcid,
-    entitySlotOptions,
-    isLevelScopedOptions,
-    partitionLevelOptions,
-    placeEditorScopes,
-    primaryStatVarLabel,
-    statVarsUnreadable,
-} from '../view.ts';
 
 /** The smallest identity the options door and a definition take. */
 const OPTIONS_IDENTITY: SpecIdentity = {
@@ -119,13 +112,6 @@ for (const [name, statVars] of [
     });
 }
 
-test('primaryStatVarLabel names the measure, then the shape', () => {
-    const flat = flattenSpec(wireSpec({ member_count: 1, member_count_exact: true }));
-
-    assert.equal(primaryStatVarLabel(flat), 'Development finance');
-    assert.equal(primaryStatVarLabel({ ...flat, measure_label: 'GDP (nominal)' }), 'GDP (nominal)');
-});
-
 test('flattenSpec flags a flat pre-v1-shaped stat_vars array as unreadable', () => {
     const flat = flattenSpec(wireSpec(['dcid/GdpNominal', 'dcid/GdpPerCapita']));
 
@@ -190,7 +176,7 @@ test('fetchDatasetOptions posts the definition to the options door, and reads it
     const [url, init] = fetchMock.mock.calls[0].arguments as [string, RequestInit];
 
     assert.deepEqual(options, { output_options: outputOptions, coverage });
-    assert.match(url, /\/api\/datasets\/spec_1\/options$/);
+    assert.match(url, /\/api\/legacy-search\/datasets\/spec_1\/options$/);
     assert.equal(init.method, 'POST');
     assert.deepEqual(JSON.parse(String(init.body)), { schema_version: 1, definition });
 });
@@ -226,7 +212,7 @@ test('fetchDefinitionMembers posts the definition to the members door and reads 
     const answer = await fetchDefinitionMembers({ spec_id: 'spec_1', definition });
     const [url, init] = fetchMock.mock.calls[0].arguments as [string, RequestInit];
 
-    assert.match(url, /\/api\/datasets\/spec_1\/members$/);
+    assert.match(url, /\/api\/legacy-search\/datasets\/spec_1\/members$/);
     assert.equal(init.method, 'POST');
     assert.deepEqual(JSON.parse(String(init.body)), { schema_version: 1, definition });
     assert.deepEqual(answer.members, members);
@@ -260,8 +246,9 @@ test('fetchDatasetOptions without a definition reads the registered spec through
     const options = await fetchDatasetOptions({ spec_id: 'spec_1' });
     const [url, init] = fetchMock.mock.calls[0].arguments as [string, RequestInit];
 
-    assert.deepEqual(options?.output_options, outputOptions);
-    assert.match(url, /\/api\/datasets\/spec_1\/options$/);
+    assert.ok(options && options !== 'withdrawn');
+    assert.deepEqual(options.output_options, outputOptions);
+    assert.match(url, /\/api\/legacy-search\/datasets\/spec_1\/options$/);
     assert.equal(init.method, undefined);
     assert.equal(init.body, undefined);
 });
@@ -332,21 +319,6 @@ test('entityOptions sends a directional role verbatim in for.role: destination (
     const sentBody = JSON.parse(String(init.body)) as { for: { role: string } };
 
     assert.equal(sentBody.for.role, 'destination');
-});
-
-test('placeEditorScopes asks for peers only on a directional role (the door ignores for.scope there, dfo-apis#879)', () => {
-    assert.deepEqual(placeEditorScopes('origin'), ['peers']);
-    assert.deepEqual(placeEditorScopes('destination'), ['peers']);
-});
-
-test('placeEditorScopes asks for both peers and children on the observationAbout path with one place bound', () => {
-    assert.deepEqual(placeEditorScopes('observationAbout'), ['peers', 'children']);
-    assert.deepEqual(placeEditorScopes(undefined), ['peers', 'children']);
-});
-
-test('placeEditorScopes drops children once more than one place is bound (children_anchor_ambiguous)', () => {
-    assert.deepEqual(placeEditorScopes(undefined, 2), ['peers']);
-    assert.deepEqual(placeEditorScopes('observationAbout', 2), ['peers']);
 });
 
 test("entityOptions reports the door's own truncated flag from the response", async (t) => {
@@ -441,128 +413,6 @@ test('flattenSpec reads a SlotOptions payload carrying truncated (post-drift-cor
 
     assert.equal(options?.truncated, false);
     assert.ok(options && !('complete' in options));
-});
-
-test('isLevelScopedOptions is true once relation is populated on the list', () => {
-    assert.equal(
-        isLevelScopedOptions([
-            {
-                value: { value_kind: 'enum_value', ref: { ref: 'x', label: 'X' } },
-                relation: 'root',
-            },
-        ]),
-        true,
-    );
-});
-
-test('isLevelScopedOptions is false for a flat/seed option list (relation absent)', () => {
-    assert.equal(
-        isLevelScopedOptions([
-            { value: { value_kind: 'enum_value', ref: { ref: 'x', label: 'X' } } },
-        ]),
-        false,
-    );
-});
-
-test('isLevelScopedOptions is false for an empty option list', () => {
-    assert.equal(isLevelScopedOptions([]), false);
-});
-
-test("partitionLevelOptions splits a bound node's neighbours into one parent and its children", () => {
-    const parent: SlotOption = {
-        value: {
-            value_kind: 'enum_value',
-            ref: { ref: 'infectious', label: 'Infectious disease control' },
-        },
-        relation: 'parent',
-        member_count: 1204,
-    };
-    const child: SlotOption = {
-        value: { value_kind: 'enum_value', ref: { ref: 'tb', label: 'Tuberculosis control' } },
-        relation: 'child',
-        member_count: 88,
-    };
-
-    const partition = partitionLevelOptions([parent, child]);
-
-    assert.equal(partition.parent, parent);
-    assert.deepEqual(partition.children, [child]);
-    assert.deepEqual(partition.roots, []);
-});
-
-test('partitionLevelOptions reads every entry as a root when the slot is unbound or its code system is flat', () => {
-    const roots: SlotOption[] = [
-        {
-            value: { value_kind: 'enum_value', ref: { ref: 'a', label: 'A' } },
-            relation: 'root',
-            member_count: 5,
-        },
-        {
-            value: { value_kind: 'enum_value', ref: { ref: 'b', label: 'B' } },
-            relation: 'root',
-            member_count: 2,
-        },
-    ];
-
-    const partition = partitionLevelOptions(roots);
-
-    assert.equal(partition.parent, null);
-    assert.deepEqual(partition.children, []);
-    assert.deepEqual(partition.roots, roots);
-});
-
-test('entitySlotOptions reads the requested directional axis rather than assuming origin', () => {
-    const options = [
-        { value: { value_kind: 'entity' as const, ref: { ref: 'donor-1', label: 'Donor' } } },
-    ];
-    const kenya = [
-        { value: { value_kind: 'entity' as const, ref: { ref: 'country/KEN', label: 'Kenya' } } },
-    ];
-    const entries = {
-        'spec-1': [
-            { role: 'origin' as const, options, truncated: false },
-            { role: 'destination' as const, options: kenya, truncated: true },
-        ],
-    };
-
-    assert.deepEqual(entitySlotOptions({ spec_id: 'spec-1' }, entries, 'origin'), options);
-    assert.deepEqual(entitySlotOptions({ spec_id: 'spec-1' }, entries, 'destination'), kenya);
-});
-
-test('entitySlotOptions returns nothing when the requested directional axis is absent', () => {
-    assert.deepEqual(
-        entitySlotOptions(
-            { spec_id: 'spec-1' },
-            {
-                'spec-1': [
-                    {
-                        role: 'destination',
-                        options: [],
-                        truncated: false,
-                    },
-                ],
-            },
-            'origin',
-        ),
-        [],
-    );
-});
-
-test("currentEntityDcid reads a ResolvedEntity's flat role string and bare-string ref", () => {
-    assert.equal(
-        currentEntityDcid({ entities: [{ ref: 'country/FRA', role: 'origin' }] }, 'origin'),
-        'country/FRA',
-    );
-});
-
-test('currentEntityDcid is undefined with no entity in the requested role', () => {
-    assert.equal(
-        currentEntityDcid(
-            { entities: [{ ref: 'country/USA', role: 'observationAbout' }] },
-            'origin',
-        ),
-        undefined,
-    );
 });
 
 test('mergeLateWarnings attaches a done event warning to the definite part carrying its spec_id', () => {
@@ -1096,26 +946,39 @@ test('fetchVersionLink reads a version from its manifest and the latest data fro
     const version = await fetchVersionLink({ specId: 'spec_a1', contentVersion: 'cv_b2' });
     const latest = await fetchVersionLink({ specId: 'spec_a1', contentVersion: null });
 
-    assert.deepEqual(urls, ['/api/datasets/spec_a1/cv_b2', '/api/datasets/spec_a1/options']);
+    assert.deepEqual(urls, [
+        '/api/legacy-search/datasets/spec_a1/cv_b2',
+        '/api/legacy-search/datasets/spec_a1/options',
+    ]);
     assert.equal(version.kind === 'opened' && version.shared.mode, 'snapshot');
     assert.equal(latest.kind === 'opened' && latest.shared.mode, 'live');
 });
 
-for (const [status, kind] of [
-    [404, 'gone'],
-    [410, 'gone'],
-    [500, 'failed'],
+for (const [status, code, kind] of [
+    [404, 'spec_not_found', 'gone'],
+    [410, 'artifact_expired', 'gone'],
+    [410, 'snapshot_revoked', 'withdrawn'],
+    [500, 'internal_error', 'failed'],
 ] as const) {
-    test(`fetchVersionLink answers ${kind} for a ${status}`, async (t) => {
-        t.mock.method(globalThis, 'fetch', async () =>
-            jsonResponse(status, { code: 'artifact_expired' }),
-        );
+    test(`fetchVersionLink answers ${kind} for a ${status} ${code}`, async (t) => {
+        t.mock.method(globalThis, 'fetch', async () => jsonResponse(status, { code }));
 
         assert.deepEqual(await fetchVersionLink({ specId: 'spec_a1', contentVersion: 'cv_b2' }), {
             kind,
         });
     });
 }
+
+test('fetchSnapshotObservations tells a withdrawn version from one it cannot read', async (t) => {
+    for (const [status, code, read] of [
+        [410, 'snapshot_revoked', 'withdrawn'],
+        [410, 'artifact_expired', null],
+    ] as const) {
+        t.mock.method(globalThis, 'fetch', async () => jsonResponse(status, { code }));
+
+        assert.equal(await fetchSnapshotObservations('spec_a1', 'cv_b2'), read);
+    }
+});
 
 for (const [name, answers, outcome, attempts, warnings] of [
     ['a 200 pins on the first attempt', [200], 'pinned', 1, 0],
@@ -1156,6 +1019,39 @@ for (const [name, answers, outcome, attempts, warnings] of [
         assert.deepEqual(JSON.parse(String(calls[0]!.init.body)), req);
     });
 }
+
+test('pinDownloadedVersion: withdrawn data fails the download, so its file link is not opened', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+
+    for (const [detail, message] of [
+        [THIS_VERSION_WITHDRAWN, THIS_VERSION_WITHDRAWN],
+        ['spec_a1 was taken down', WITHDRAWN_TEXT],
+    ] as const) {
+        const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
+            jsonResponse(410, { code: 'version_withdrawn', detail }),
+        );
+
+        await assert.rejects(
+            pinDownloadedVersion(
+                { specId: 'spec_a1', contentVersion: 'cv_b2', definition: null },
+                { retryDelaysMs: [0, 0] },
+            ),
+            { code: 'version_withdrawn', message },
+        );
+        assert.equal(fetchMock.mock.callCount(), 1);
+    }
+});
+
+test('fetchDatasetOptions tells withdrawn data from any other refusal', async (t) => {
+    for (const [code, answer] of [
+        ['snapshot_revoked', 'withdrawn'],
+        ['artifact_expired', null],
+    ] as const) {
+        t.mock.method(globalThis, 'fetch', async () => jsonResponse(410, { code }));
+
+        assert.equal(await fetchDatasetOptions({ spec_id: 'spec_1' }), answer);
+    }
+});
 
 test('pinDownloadedVersion: a timeout is final and is not retried', async (t) => {
     const warn = t.mock.method(console, 'warn', () => {});
@@ -1209,6 +1105,7 @@ for (const [name, status, document, refused] of [
         502,
         {
             code: 'platform_refused',
+            retryable: false,
             detail: 'The data platform refused.',
             platform_code: 'over_ceiling',
         },
@@ -1229,7 +1126,7 @@ for (const [name, status, document, refused] of [
     [
         'a platform_code on another code is not read',
         502,
-        { code: 'transient_unavailable', platform_code: 'over_ceiling' },
+        { code: 'transient_unavailable', retryable: true, platform_code: 'over_ceiling' },
         null,
     ],
 ] as const) {
@@ -1246,6 +1143,8 @@ for (const [name, status, document, refused] of [
 
         assert.deepEqual(await createSearchShare({ mode: 'snapshot', query: 'q', parts: [] }), {
             refused,
+            retryable: !('retryable' in document) || document.retryable,
+            detail: 'detail' in document ? document.detail : null,
         });
     });
 }

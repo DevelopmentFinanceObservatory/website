@@ -16,8 +16,9 @@
     "motion-kit": "node motion-kit/cli.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p motion-kit",
     "check:client-provenance": "node scripts/check-client-provenance.mjs",
-    "test": "node --test db/test/*.test.ts src/lib/search/test/*.test.ts src/lib/studio/test/*.test.ts src/lib/chat/test/*.test.ts src/lib/proxy/test/*.test.ts src/lib/auth/test/*.test.ts src/lib/apiKeys/test/*.test.ts src/lib/mail/test/*.test.ts src/lib/sources/test/*.test.ts src/lib/graphExplorer/test/*.test.ts src/lib/test/*.test.ts src/utils/test/*.test.ts src/hooks/test/*.test.ts src/lib/docs/test/*.test.ts src/lib/docs/llms/test/*.test.ts src/lib/roadmap/test/*.test.ts src/lib/library/test/*.test.ts src/lib/share/test/*.test.ts motion-kit/test/*.test.ts e2e/visual/test/*.test.ts",
-    "test:studio-replay": "node --test e2e/studio-replay/*.test.ts",
+    "test": "node --import ./src/lib/test/replyCheck.ts --test src/app/s/test/*.test.ts src/app/api/download-pin/test/*.test.ts db/test/*.test.ts src/lib/search/test/*.test.ts src/lib/search/v2/test/*.test.ts src/lib/studio/test/*.test.ts src/lib/chat/test/*.test.ts src/lib/proxy/test/*.test.ts src/lib/tokens/test/*.test.ts src/lib/auth/test/*.test.ts src/lib/apiKeys/test/*.test.ts src/lib/mail/test/*.test.ts src/lib/sources/test/*.test.ts src/lib/graphExplorer/test/*.test.ts src/lib/test/*.test.ts src/utils/test/*.test.ts src/hooks/test/*.test.ts src/lib/docs/test/*.test.ts src/lib/docs/llms/test/*.test.ts src/lib/roadmap/test/*.test.ts src/lib/library/test/*.test.ts src/lib/share/test/*.test.ts motion-kit/test/*.test.ts e2e/visual/test/*.test.ts",
+    "test:v1-removal": "node scripts/check-v1-removal.mjs",
+    "test:studio-replay": "node --import ./src/lib/test/replyCheck.ts --test e2e/studio-replay/*.test.ts",
     "test:visual": "node e2e/visual/run.ts",
     "test:docs": "node --test e2e/docs/*.test.ts",
     "format": "prettier --write \"src/**/*.{ts,tsx,js,json,scss}\"",
@@ -27,8 +28,10 @@
     "build:migrate": "esbuild db/migrate.ts --bundle --platform=node --target=node26 --format=cjs --outfile=dist/migrate.cjs --external:pg-native",
     "build:export-events": "esbuild db/export-events.ts --bundle --platform=node --target=node26 --format=cjs --outfile=dist/export-events.cjs --external:pg-native",
     "build:migrate-shares": "esbuild db/migrate-shares.ts --bundle --platform=node --target=node26 --format=cjs --outfile=dist/migrate-shares.cjs --external:pg-native",
+    "build:erase-conversations": "esbuild db/erase-conversations.ts --bundle --platform=node --target=node26 --format=cjs --outfile=dist/erase-conversations.cjs --external:pg-native",
     "build:check-library-shares": "esbuild db/check-library-shares.ts --bundle --platform=node --target=node26 --format=cjs --outfile=dist/check-library-shares.cjs --external:pg-native",
-    "build:backfill-card-cites": "esbuild db/backfill-card-cites.ts --bundle --platform=node --target=node26 --format=cjs --outfile=dist/backfill-card-cites.cjs --external:pg-native"
+    "build:backfill-card-cites": "esbuild db/backfill-card-cites.ts --bundle --platform=node --target=node26 --format=cjs --outfile=dist/backfill-card-cites.cjs --external:pg-native",
+    "build:collect-identity-references": "esbuild db/collect-identity-references.ts --bundle --platform=node --target=node26 --format=cjs --outfile=dist/collect-identity-references.cjs --external:pg-native"
   },
   "dependencies": {
     "@aws-sdk/client-sesv2": "3.1150.0",
@@ -83,6 +86,8 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/sax": "1.2.7",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
     "drizzle-kit": "^0.31.10",
     "esbuild": "^0.28.1",
     "eslint": "^9",

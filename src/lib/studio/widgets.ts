@@ -26,8 +26,8 @@ import { comparison } from './comparison.ts';
 import {
     asUnit,
     describedBy,
+    frameDescription,
     payloadChart,
-    payloadDescription,
     payloadFrameRef,
     payloadNoteText,
     payloadProvenance,
@@ -42,11 +42,13 @@ import {
     type PayloadUnit,
     type StructuredUnit,
 } from './payload.ts';
+import { COMPONENT_ID } from '../components/paths.ts';
+import { warningsOf } from '../search/v2/warnings.ts';
 import type { Description } from './description.ts';
 import { gapsOf, isInputSource, licenceWords } from './descriptionBlocks.ts';
 import { formatPeriod } from './period.ts';
 import {
-    cellNumber,
+    figureCell,
     faceText,
     statFace,
     unitDescription,
@@ -294,6 +296,7 @@ type Cells = Pick<TableWidget, 'columns' | 'rows' | 'namesColumn' | 'series'>;
 
 const sketchCells = (facts: FactSummary): Cells | null => {
     const plot = sketchPlot(facts);
+    const unit = asUnit(facts.unit);
 
     if (!plot) {
         return null;
@@ -307,7 +310,7 @@ const sketchCells = (facts: FactSummary): Cells | null => {
             ...plot.series.map((entry) => {
                 const value = entry.values[index];
 
-                return value != null ? cellNumber(value) : '—';
+                return value != null ? figureCell(value, unit) : '—';
             }),
         ]),
     };
@@ -347,7 +350,7 @@ const payloadCells = (table: PayloadTable): Cells => {
 
                 if (key === 'value') {
                     if (row.value != null) {
-                        return cellNumber(row.value);
+                        return figureCell(row.value, row.unit);
                     }
 
                     return row.status ? (STATUS_LABELS[row.status] ?? row.status) : '—';
@@ -371,7 +374,7 @@ type StatFields = Pick<KeyNumberWidget, 'value' | 'unit' | 'period' | 'change' |
 const statFields = (stat: StatValue): StatFields => ({
     stat,
     value: faceText(statFace(stat)),
-    unit: unitWords(stat.unit) ?? undefined,
+    unit: unitWords(stat.unit, stat.value) ?? undefined,
     period: undefined,
     change: undefined,
 });
@@ -389,7 +392,7 @@ const sketchStatFields = (facts: FactSummary): StatFields => {
 
 // --- Widgets ----------------------------------------------------------------
 
-const refOf = (frame: ComponentCreated | ComponentRevised): CardRef => ({
+const refOf = (frame: CardRef): CardRef => ({
     component_id: frame.component_id,
     revision: frame.revision,
 });
@@ -427,6 +430,8 @@ const chartWidget = (frame: ComponentCreated): ChartWidget | null => {
             title: titleOf(frame.payload, facts),
             unit: payloadUnitText(asUnit(facts.unit)),
             ...drawn,
+            ...(chart?.ordinal && { ordinal: true }),
+            ...(chart?.valueAxis && { valueAxis: chart.valueAxis }),
             ref: refOf(frame),
             data: chart ? chartData(chart) : sketchData(facts),
             source: facts.attribution.label,
@@ -481,6 +486,7 @@ const provenanceOf = (frame: ComponentCreated): PayloadProvenance => {
         held: readHeld(freshness?.held),
         // Only the resolved payload states its warnings by kind.
         leftOut: [],
+        leftOutCodes: [],
     };
     const platform = payloadProvenance(frame.payload);
     const chosen =
@@ -492,6 +498,7 @@ const provenanceOf = (frame: ComponentCreated): PayloadProvenance => {
         lastRefreshed: chosen.lastRefreshed ?? own.lastRefreshed,
         held: platform ? platform.held : own.held,
         leftOut: platform?.leftOut ?? [],
+        leftOutCodes: platform?.leftOutCodes ?? [],
     };
 };
 
@@ -504,6 +511,7 @@ const LINEAGE_ONLY: PayloadProvenance = {
     lastRefreshed: null,
     held: [],
     leftOut: [],
+    leftOutCodes: [],
 };
 
 // One line of a source card: "OECD CRS — OECD (CC BY 4.0)".
@@ -649,8 +657,19 @@ const infoOf = (
         citation: provenance.citation,
         sources,
         ...(provenance.leftOut.length > 0 ? { leftOut: provenance.leftOut } : {}),
+        ...(provenance.leftOutCodes.length > 0 ? { leftOutCodes: provenance.leftOutCodes } : {}),
         ...(description ? { description } : {}),
     };
+};
+
+// `info` with `warnings`, those of the version it is of, in place of its own.
+const withWarnings = (info: CardInfo, warnings: unknown): CardInfo => {
+    const stated = warningsOf(warnings);
+    const next = { ...info };
+
+    delete next.warnings;
+
+    return stated.length > 0 ? { ...next, warnings: stated } : next;
 };
 
 const componentWidget = (
@@ -693,7 +712,7 @@ export const planStepOf = (
 
 /** One created component → one canvas widget. */
 export const widgetFromComponent = (frame: ComponentCreated): Widget | null => {
-    const description = describedBy(payloadDescription(frame.payload));
+    const description = describedBy(frameDescription(frame));
     const widget = componentWidget(frame, description);
     const planStep = planStepOf(frame.created_from);
     const cardChanges = cardChangesOf(frame.card_changes);
@@ -706,7 +725,10 @@ export const widgetFromComponent = (frame: ComponentCreated): Widget | null => {
     return {
         ...widget,
         frame: payloadFrameRef(frame.payload) ?? frame.provenance.inputs[0],
-        info: infoOf(frame.fact_summary, provenanceOf(frame), description),
+        info: withWarnings(
+            infoOf(frame.fact_summary, provenanceOf(frame), description),
+            frame.warnings,
+        ),
         ...(frame.unit_change && { unitChange: frame.unit_change }),
         ...(cardChanges && { cardChanges }),
         ...(planStep && { planStep }),
@@ -730,9 +752,20 @@ const redraw = (widget: Widget, payload: Record<string, unknown>): Widget | unde
             }
 
             const { periods, ...drawn } = payloadPlot(chart);
+            const held = { ...widget };
+
+            // The payload alone says whether its values are ranks, and how its axis is fixed.
+            delete held.ordinal;
+            delete held.valueAxis;
 
             return comparison(
-                { ...widget, ...drawn, data: chartData(chart) },
+                {
+                    ...held,
+                    ...drawn,
+                    ...(chart.ordinal && { ordinal: true }),
+                    ...(chart.valueAxis && { valueAxis: chart.valueAxis }),
+                    data: chartData(chart),
+                },
                 periods,
                 drawn.series,
                 chart.entityPeriod,
@@ -790,21 +823,27 @@ const payloadValues = (
 
 // The info of a card redrawn from `frame`, whose info was `info`: the
 // payload's own when it carries provenance or a description (a refused one
-// included), else `info` with the summary's unit and period fields.
+// included), else `info` with the summary's unit and period fields. A v2
+// frame states all it knows of its revision, so a `comp_` card keeps nothing
+// of the last one: with no description on the frame it has none. Its
+// warnings are the frame's, so a frame that names none clears those it had.
 const revisedInfo = (
     info: CardInfo | undefined,
     frame: ComponentRevised,
     read: DescriptionRead | undefined,
 ): CardInfo | undefined => {
-    const provenance = frame.payload && payloadProvenance(frame.payload);
+    const payload = frame.payload ?? {};
+    const provenance = payloadProvenance(payload);
+    const revised =
+        provenance || read || COMPONENT_ID.test(frame.component_id)
+            ? infoOf(frame.fact_summary, provenance ?? LINEAGE_ONLY, describedBy(read))
+            : info && {
+                  ...withoutPeriod(info),
+                  ...periodInfoOf(frame.fact_summary),
+                  unit: infoUnit(frame.fact_summary),
+              };
 
-    return provenance || read
-        ? infoOf(frame.fact_summary, provenance ?? LINEAGE_ONLY, describedBy(read))
-        : info && {
-              ...withoutPeriod(info),
-              ...periodInfoOf(frame.fact_summary),
-              unit: infoUnit(frame.fact_summary),
-          };
+    return revised && withWarnings(revised, frame.warnings);
 };
 
 /**
@@ -817,7 +856,7 @@ const revisedInfo = (
 export const revisedValues = (
     widget: Widget,
     frame: ComponentRevised,
-    read: DescriptionRead | undefined = payloadDescription(frame.payload),
+    read: DescriptionRead | undefined = frameDescription(frame),
 ): { info: CardInfo | undefined; values: CardValues } | null => {
     const values = frame.payload && payloadValues(widget.kind, frame.payload);
 
@@ -843,15 +882,15 @@ const retitle = (widget: Widget, title: string): Widget =>
  * and applies its payload here. `read` is the payload's description as its
  * frame's reader took it; a caller that has read it passes it on.
  *
- * A payload with provenance or a description rebuilds the card's info from
- * its own facts. A refused description counts, so the card's More Info
+ * A v2 frame, or a payload with provenance or a description, rebuilds the
+ * card's info from its own facts. A refused description counts, so the card's More Info
  * falls back to the legacy panel over the new data and drops the previous
  * revision's description.
  */
 export const reviseWidget = (
     widget: Widget,
     frame: ComponentRevised,
-    read: DescriptionRead | undefined = payloadDescription(frame.payload),
+    read: DescriptionRead | undefined = frameDescription(frame),
 ): Widget => {
     const { payload } = frame;
 

@@ -1,8 +1,9 @@
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
 
 import { forward } from '@/lib/proxy/forward';
 import { dotSegmentProblem } from '@/lib/proxy/problem';
 import { isForwardablePath } from '@/lib/proxy/surfaces';
+import { legacyApi } from '@/lib/proxy/sunset';
 import { searchApiBase } from '@/lib/searchApi';
 import { componentDataTarget } from '@/lib/studio/cardDownload';
 
@@ -11,7 +12,7 @@ import { componentDataTarget } from '@/lib/studio/cardDownload';
 // revision's shown values, as a file), mirrored under the site's domain. See
 // src/lib/proxy/forward, which streams the bytes back with their
 // Content-Type and Content-Disposition.
-export const GET = async (
+const get = async (
     req: NextRequest,
     { params }: { params: Promise<{ id: string; revision: string }> },
 ) => {
@@ -29,3 +30,5 @@ export const GET = async (
         unreachable: 'The Presentation API is unreachable.',
     });
 };
+
+export const GET = legacyApi(get);

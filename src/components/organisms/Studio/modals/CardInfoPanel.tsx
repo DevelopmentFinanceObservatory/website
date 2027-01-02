@@ -15,10 +15,10 @@ import Modal from '@/components/molecules/Modal/Modal';
 import type { CardInfo, Widget } from '@/lib/chat/widgets';
 import { sourceCodeChips, sourceCodeText } from '@/lib/sourceCodes';
 import type { SharedCardAddress } from '@/lib/studio/cardDownload';
+import { slotLineOf } from '@/lib/studio/dataThrough';
 import {
     type DescribedView,
     type LegacyView,
-    localDay,
     type PanelBlock,
     type PanelCite,
     type PanelMade,
@@ -26,8 +26,11 @@ import {
     type PanelSource,
     type PanelStep,
     type PanelTerm,
+    snapshotAsOfOf,
+    utcDay,
 } from '@/lib/studio/descriptionBlocks';
-import { panelViewOf } from '@/lib/studio/infoPanel';
+import { CITE_REFUSAL_TEXT, panelViewOf } from '@/lib/studio/infoPanel';
+import type { LiveCanvas } from '@/lib/studio/liveCards';
 
 type SourceDoc = { name: string | null; description: string | null; url: string | null };
 
@@ -189,12 +192,6 @@ const Term = ({ term }: { term: PanelTerm }) => (
     </>
 );
 
-// What a failed snapshot link says, by why it failed.
-const CITE_LINK_TEXT = {
-    failed: 'Could not make a link. Try again.',
-    limited: "This network has made today's links. Try again tomorrow.",
-} as const;
-
 type CiteForm = 'short' | 'full';
 
 const CITE_FORMS: Record<CiteForm, { label: string; copy: string }> = {
@@ -240,7 +237,7 @@ const CiteBlock = ({
                 <span className={styles.citationText}>{text}</span>
                 <CopyButton value={text} label={CITE_FORMS[form].copy} />
             </span>
-            {cite.offer && onAddLink && link !== 'limited' && (
+            {cite.offer && onAddLink && link !== 'limited' && link !== 'refused' && (
                 <p className={styles.hint}>
                     {cite.offer.note && <>{cite.offer.note} </>}
                     <button
@@ -268,9 +265,9 @@ const CiteBlock = ({
                     </a>
                 </p>
             )}
-            {(link === 'failed' || link === 'limited') && (
+            {(link === 'failed' || link === 'limited' || link === 'refused') && (
                 <p className={styles.hint} role="alert">
-                    {CITE_LINK_TEXT[link]}
+                    {CITE_REFUSAL_TEXT[link]}
                 </p>
             )}
         </div>
@@ -381,7 +378,9 @@ const DescribedPanel = ({
         {view.codes && <SourceCodes codes={view.codes} className={styles.codes} />}
 
         <div>
-            {view.rows.length > 0 && <Rows rows={view.rows} />}
+            {view.rows.length + view.recency.length > 0 && (
+                <Rows rows={[...view.rows, ...view.recency]} />
+            )}
             {view.terms.map((list) => (
                 <div key={list.key} className={styles.termBlock} data-block={list.key}>
                     <p className={styles.label}>{list.label}</p>
@@ -441,7 +440,7 @@ const DescribedPanel = ({
     </div>
 );
 
-// A card without a description shows the citation, every source, the years,
+// A card without a description shows how current its data is, the citation, every source, the years,
 // indicator count, unit and freshness, what the card's data leaves out, then
 // each indicator with its id and description.
 const LegacyPanel = ({
@@ -454,6 +453,7 @@ const LegacyPanel = ({
     download: ReactNode;
 }) => (
     <div className={styles.panel}>
+        {view.live && <p className={styles.live}>{view.live}</p>}
         {view.citation && (
             <div className={styles.citation}>
                 <p className={styles.fieldLabel}>Cite as</p>
@@ -503,7 +503,7 @@ const LegacyPanel = ({
     </div>
 );
 
-/** The snapshot share a card is cited from: its id, and when the card's
+/** The snapshot share a card is cited from: what its address names it by, and when the card's
  *  slot began to show the data it shows, an ISO timestamp. */
 export type CitedSnapshot = { id: string; servedAt?: string };
 
@@ -514,7 +514,7 @@ export type CitedPage = { citeAs: string; servedAt?: string };
 
 // Where asking for a snapshot link to cite the card stands: being made, or
 // refused.
-export type CiteAsk = 'minting' | 'failed' | 'limited';
+export type CiteAsk = 'minting' | 'failed' | 'limited' | 'refused';
 
 // Where the owner's snapshot link for the citation stands: none asked for,
 // asked for (`CiteAsk`), or made (`CitedSnapshot`).
@@ -527,17 +527,6 @@ const snapshotUrlOf = (shareId: string | undefined): string | null =>
         ? `${window.location.origin}/s/${encodeURIComponent(shareId)}`
         : null;
 
-// The day a snapshot card's data dates from, in the reader's time zone:
-// when its slot began to show it. Null when the share's history does not
-// say, so the citation gives no date. The day the share was made is no
-// stand-in: a live share made a snapshot later serves newer data.
-const snapshotAsOfOf = (snapshot: { servedAt?: string } | undefined): string | null => {
-    const at = snapshot?.servedAt;
-    const moment = at ? new Date(at) : null;
-
-    return moment && !Number.isNaN(moment.getTime()) ? localDay(moment) : null;
-};
-
 /**
  * More Info, the back of the card. A card that carries a description shows
  * it as `DescribedPanel` lays it out, with no request. A card without one
@@ -547,12 +536,12 @@ const snapshotAsOfOf = (snapshot: { servedAt?: string } | undefined): string | n
  * owner (`canShare`) can add a snapshot link to the citation, which
  * `onCiteLink` asks for and `citeLink` reports: being made, refused or made.
  * The caller keeps it, so the card keeps one link, and one request for it,
- * however often the panel opens on it. The full citation is retrieved
- * today. On a snapshot share (`snapshot`) it names the address the page
- * gives for citing the share (`citeAs`) and the day the card's data dates
- * from. With `autoFocus` focus moves into the
- * panel when it opens; either way it returns to the control that opened it,
- * or to `returnFocus()` when that control has left the page.
+ * however often the panel opens on it. The full citation gives the day the
+ * card's data was read. On a snapshot share (`snapshot`) it also names the
+ * address the page gives for citing the share (`citeAs`), retrieved today.
+ * With `autoFocus` focus moves into the panel when it opens; either way it
+ * returns to the control that opened it, or to `returnFocus()` when that
+ * control has left the page.
  */
 const CardInfoPanel = ({
     info,
@@ -561,6 +550,9 @@ const CardInfoPanel = ({
     onOpenChange,
     shared,
     snapshot,
+    live,
+    staleLine,
+    files,
     canShare = false,
     citeLink,
     onCiteLink,
@@ -575,6 +567,13 @@ const CardInfoPanel = ({
     shared?: SharedCardAddress | null;
     // The snapshot share page the card is shown on.
     snapshot?: CitedPage;
+    // The live canvas the card is shown on, whose slot says how current its
+    // data is.
+    live?: LiveCanvas;
+    // What a shared component says of a card whose data may not be the latest.
+    staleLine?: string;
+    // The files of a shared component's card, in place of Download Data.
+    files?: ReactNode;
     canShare?: boolean;
     // Where the snapshot link to cite the card stands, when it was asked for.
     citeLink?: CitedSnapshot | CiteAsk;
@@ -589,12 +588,20 @@ const CardInfoPanel = ({
     const view =
         info &&
         panelViewOf(info, {
-            retrievedOn: localDay(new Date()),
+            retrievedOn: utcDay(new Date()),
             snapshotUrl: snapshot ? snapshot.citeAs : snapshotUrlOf(made?.id),
             snapshotAsOf: snapshotAsOfOf(snapshot ?? made),
             canShare,
+            slotLine: staleLine ?? (widget && slotLineOf(widget, live)),
         });
-    const download = widget && <CardDownload widget={widget} shared={shared} />;
+    const download = files ? (
+        <div className={styles.block} data-block="files">
+            <p className={styles.fieldLabel}>Data and downloads</p>
+            {files}
+        </div>
+    ) : (
+        widget && <CardDownload widget={widget} shared={shared} />
+    );
 
     return (
         <Modal

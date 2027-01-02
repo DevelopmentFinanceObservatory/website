@@ -4,7 +4,16 @@ import test from 'node:test';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
 
+import { apisCall } from '../../src/lib/apis/call.ts';
 import type { SharesBackend } from '../../src/lib/chat/apisShares.ts';
+import {
+    apisReplies,
+    CACHE,
+    COMPONENT_BASE,
+    componentJson,
+    problemReply,
+} from '../../src/lib/test/contractBodies.ts';
+import { contractExempt, drainViolations } from '../../src/lib/test/contractReplies.ts';
 import { applyMigrations } from '../apply-migrations.ts';
 import {
     backfillCardCites,
@@ -55,7 +64,7 @@ const backendOf = (
         fetch: async (input) => {
             const { pathname } = new URL(String(input));
 
-            if (pathname === CONTROL_PATH) {
+            if (pathname === CONTROL_PATH || pathname === '/v2') {
                 return control();
             }
 
@@ -284,4 +293,101 @@ test('a run whose base URL misses the Presentation API refuses before reading an
     const { backend } = backendOf(shares);
 
     assert.deepEqual((await run(runtime, backend, true)).outcomes, { ok: 'written' });
+});
+
+test('with components on /v2, the run reads the /v2 service document as its control', async (t) => {
+    const { admin, runtime, insert } = await setUp(t);
+
+    await insert('ok', [cite('Debt'), cite('Spend')]);
+    await insert('gone', [cite('Debt')]);
+    t.mock.method(globalThis, 'fetch', () => assert.fail('the backfill uses its injected backend'));
+    process.env.V2_COMPONENTS_ENABLED = 'true';
+    t.after(() => delete process.env.V2_COMPONENTS_ENABLED);
+
+    const share = shareOf('Shok0000', ['c1', 'c2']);
+    const shares = {
+        Shok0000: () =>
+            Response.json({
+                ...share,
+                slots: share.slots.map((slot) => ({ ...slot, served_since: null })),
+            }),
+        Shgone00: () => problemReply(410, 'version_withdrawn'),
+    };
+    const service = {
+        stability: 'preview',
+        formats: ['csv'],
+        caps: {},
+        limits: { answer_parts: 5, series_page: 200, scope_option_id: '^[a-z_]+$' },
+        deprecations: [],
+    };
+    const document = (body: object) => () =>
+        Response.json(body, { headers: { 'cache-control': CACHE.short } });
+
+    // The v1 health answer is no service document, so the run refuses.
+    const unmet = backendOf(shares, () => contractExempt(HEALTHY(), 'the v1 health document'));
+
+    assert.equal((await run(runtime, unmet.backend, true)).code, 1);
+    assert.deepEqual(unmet.read, []);
+
+    // The control's reply is checked against the contract like any other /v2 reply.
+    const broken = backendOf(shares, document({ ...service, stability: undefined }));
+
+    assert.equal((await run(runtime, broken.backend, true)).code, 1);
+    assert.deepEqual(
+        drainViolations().map(({ operation, kind }) => [operation, kind]),
+        [['getService', 'body_schema']],
+    );
+
+    const { backend } = backendOf(shares, document(service));
+    const reply = apisReplies(backend.fetch);
+    const privateReads: string[] = [];
+    backend.fetch = async (input, init) => {
+        assert.equal(new URL(String(input)).pathname, '/v2');
+        return reply(input, init);
+    };
+    backend.firstPartyFetch = (input, init) => {
+        privateReads.push(new URL(String(input)).pathname);
+        return apisCall(reply, input, init);
+    };
+
+    const { code, outcomes, lines } = await run(runtime, backend, true);
+
+    assert.deepEqual([code, outcomes], [1, { ok: 'written', gone: 'unreadable' }]);
+    assert.deepEqual(privateReads.toSorted(), [
+        '/internal/presentation/shares/Shgone00',
+        '/internal/presentation/shares/Shok0000',
+    ]);
+    assert.equal(lines.find((line) => line.artifact === 'gone')?.code, 'version_withdrawn');
+    assert.deepEqual((await stored(admin, 'gone'))?.card_cites, [cite('Debt')]);
+});
+
+test("a component page with an item it cannot show is unreadable by that item's problem", async () => {
+    const page = 'comp_00000000000000000000000001';
+    const lines: Record<string, unknown>[] = [];
+    const code = await backfillCardCites({
+        db: { update: () => assert.fail('nothing is written') },
+        rows: [{ id: 'native', slug: 'native', shareId: page, cardCites: [cite('Debt')] }],
+        backend: {
+            base: 'https://apis.example',
+            nameCaller: () => {},
+            fetch: async (input) =>
+                new URL(String(input)).pathname === CONTROL_PATH
+                    ? HEALTHY()
+                    : componentJson({
+                          ...COMPONENT_BASE,
+                          id: page,
+                          kind: 'page',
+                          live: true,
+                          items: ['comp_00000000000000000000000002'],
+                          problems: [
+                              { pointer: '/items/0', code: 'version_withdrawn', action: 'stop' },
+                          ],
+                      }),
+        },
+        write: true,
+        log: (line) => lines.push(JSON.parse(line)),
+    });
+
+    assert.equal(code, 1);
+    assert.deepEqual([lines[0]?.outcome, lines[0]?.code], ['unreadable', 'version_withdrawn']);
 });

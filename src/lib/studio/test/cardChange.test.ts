@@ -773,6 +773,7 @@ test('a change refusal’s code is its constraint id, else its error, when the c
             refusal('transient_unavailable', 'place_options_unavailable'),
             'place_options_unavailable',
         ],
+        [refusal('constraint_violation', 'dataset_history_only'), 'dataset_history_only'],
         [refusal('capability_unavailable'), 'capability_unavailable'],
         [refusal('constraint_violation', 'something_new'), null],
         [refusal('constraint_violation'), null],

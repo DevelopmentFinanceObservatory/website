@@ -23,6 +23,10 @@ export const user = pgTable('user', {
     // Set when the account's deletion begins (`user.additionalFields` in
     // src/lib/auth/auth.ts), so no share token is stored for it after.
     deletingAt: timestamp('deleting_at', { withTimezone: true }),
+    // Set once dfo-apis confirms that it deleted the account's components
+    // (`user.additionalFields` in src/lib/auth/auth.ts). The
+    // `user_components_deleted` trigger reads it when the row is deleted.
+    componentsDeletedAt: timestamp('components_deleted_at', { withTimezone: true }),
     // The account's own calls-per-window limit for API keys (`user.additionalFields`
     // in src/lib/auth/auth.ts). Null is the deployment default (RATE_LIMIT_KEYED).
     apiRateLimit: integer('api_rate_limit'),

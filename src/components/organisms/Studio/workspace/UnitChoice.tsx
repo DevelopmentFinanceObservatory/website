@@ -7,6 +7,7 @@ import styles from './UnitChoice.module.scss';
 
 import {
     baseYears,
+    baseYearSpans,
     currencyRows,
     matchesQuery,
     priceRows,
@@ -20,6 +21,7 @@ import {
     type UnitRow,
 } from '@/lib/studio/unitChoice';
 import type { UnitChoice as Unit, UnitOffer } from '@/lib/studio/wire';
+import { yearSpansText } from '@/lib/yearSpans';
 
 import Button from '@/components/atoms/Button/Button';
 import Icon from '@/components/atoms/Icon/Icon';
@@ -228,19 +230,24 @@ const UnitChoice = ({
                     />
                 );
             case 'year': {
-                const years = baseYears(offer, unit);
+                const spans = baseYearSpans(offer, unit);
 
                 return (
                     <UnitList
                         id={listId}
                         busy={busy}
                         label="Base year"
-                        rows={years.map((year) => ({ value: year, label: String(year) }))}
+                        rows={baseYears(offer, unit).map((year) => ({
+                            value: year,
+                            label: String(year),
+                        }))}
                         picked={unit.base_year ?? 0}
                         onPick={(year) => pick('year', withBaseYear(unit, year))}
                         field={{
                             placeholder: 'Type a year',
-                            none: `No year matches. ${years.at(-1)} to ${years[0]}.`,
+                            none: spans.length
+                                ? `No year matches. Base years are ${yearSpansText(spans)}.`
+                                : 'No year matches.',
                             query,
                             onQuery: setQuery,
                             matches: (row, typed) => matchesQuery(typed, row.label),

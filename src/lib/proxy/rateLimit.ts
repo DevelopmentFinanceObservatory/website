@@ -112,9 +112,9 @@ export const LIMITS = {
     pin: Number(process.env.RATE_LIMIT_PIN) || 10,
     // Above the /api default on purpose. Claude, ChatGPT and Gemini call from
     // the vendor's own addresses, so one address can carry many users, and a
-    // 429 reaches such a user as a failed connection. 300 a minute is the
-    // refill of one harness instance's tool-call bucket (5 a second), which
-    // stays the ceiling on total spend.
+    // 429 reaches such a user as a failed connection. The harness's
+    // tool-call bucket stays the ceiling on total spend, and one caller draws
+    // at most half of it.
     mcp: Number(process.env.RATE_LIMIT_MCP) || 300,
     // A CORS preflight (an OPTIONS with Origin and Access-Control-Request-Method)
     // on any counted surface, counted apart from the call it clears, so a preflight

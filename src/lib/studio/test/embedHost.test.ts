@@ -21,8 +21,14 @@ import { embedHeightMessage } from '../embedHeight.ts';
 import { LIVE_SHARE_MAX_DATA_CARDS } from '../slotCards.ts';
 
 test('each side reads the foot, the ack and the image messages, and nothing else', () => {
-    const foot = { note: 'Live data through 2023', strip: 28, image: true, revision: null };
-    const lost = { note: null, strip: 0, image: false, revision: 4 };
+    const foot = {
+        note: 'Data may not be the latest',
+        stale: true,
+        strip: 28,
+        image: true,
+        revision: null,
+    };
+    const lost = { note: null, stale: false, strip: 0, image: false, revision: 4 };
 
     assert.deepEqual(readEmbedFoot(embedFootMessage(foot)), foot);
     assert.deepEqual(readEmbedFoot(embedFootMessage(lost)), lost);

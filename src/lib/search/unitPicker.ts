@@ -21,6 +21,7 @@ import type {
     SpecReading,
     UnitConversion,
 } from './types.ts';
+import { servedParts } from './withdrawn.ts';
 
 /** The answer's unit: a currency code and a price basis, with the base
  *  year of a constant-price unit. */
@@ -337,7 +338,7 @@ export const pricesRequest = (
 };
 
 /** A pick on the unit token a multi-part answer's parts share: the same
- *  unit request on every definite part whose answer offers a conversion,
+ *  unit request on every served part whose answer offers a conversion,
  *  each resolving a role currency against its own entities. A part with no
  *  offer keeps its unit. Null when no part converts, or when some part that
  *  converts cannot serve the request. */
@@ -345,9 +346,8 @@ export const sharedUnitEdit = (
     parts: HydratedPart[],
     request: IdentityUnitRequest,
 ): { touched: number[]; override: DatasetEntriesOverride } | null => {
-    const offers = parts.flatMap((part) => {
-        const conversion =
-            part.part?.status === 'definite' ? unitConversion(part.hydratedSpec) : null;
+    const offers = servedParts(parts).flatMap((part) => {
+        const conversion = unitConversion(part.hydratedSpec);
 
         return conversion ? [{ index: part.index, conversion }] : [];
     });

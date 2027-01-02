@@ -1,4 +1,4 @@
-import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { shareCleanup, shareToken, user } from '../../../db/schema.ts';
@@ -21,8 +21,8 @@ export type ShareTokenDb = Pick<NodePgDatabase, 'select' | 'insert' | 'update' |
 // such a fence would otherwise stop the account sharing for good.
 const FENCE_HOLDS = sql.raw(`interval '15 minutes'`);
 
-// `userId`'s row, when no deletion attempt holds a fence on it.
-const unfenced = (userId: string) =>
+/** `userId`'s row, when no deletion attempt holds a fence on it. */
+export const unfenced = (userId: string) =>
     and(
         eq(user.id, userId),
         or(isNull(user.deletingAt), lt(user.deletingAt, sql`now() - ${FENCE_HOLDS}`)),
@@ -119,6 +119,19 @@ export const holdShareToken = async (
 
     return row?.writeToken ?? null;
 };
+
+/** Which of `shareIds` `userId` keeps a write token for. A share taken down
+ *  has none (`deleteShareToken`). */
+export const heldShares = async (
+    db: ShareTokenDb,
+    { shareIds, userId }: { shareIds: string[]; userId: string },
+): Promise<string[]> =>
+    (
+        await db
+            .select({ shareId: shareToken.shareId })
+            .from(shareToken)
+            .where(and(eq(shareToken.userId, userId), inArray(shareToken.shareId, shareIds)))
+    ).map(({ shareId }) => shareId);
 
 /** Every share `userId` keeps a write token for, with that token. */
 export const listShareTokens = (

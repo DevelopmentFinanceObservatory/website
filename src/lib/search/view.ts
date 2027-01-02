@@ -8,12 +8,20 @@ import { originLine } from '../dataCommons.ts';
 import { capitalise } from '../capitalise.ts';
 import { groupSourceCodes, type SourceCodeGroups } from '../sourceCodes.ts';
 import { spaceCamel } from '../spaceCamel.ts';
+import { shownUnit } from '../studio/statFace.ts';
 import type { MemberRef, MembersRead } from './definitionMembers.ts';
 import { coverageRichness, coverageState, partitionOptions } from './optionCoverage.ts';
 import { entityChoiceGroups } from './parsedEdit.ts';
 import type { EntityChoiceGroup } from './parsedEdit.ts';
 import { entityOptionDcid } from './pickerState.ts';
 import type { OptionLike } from './pickerState.ts';
+import {
+    isUnchecked,
+    isWithdrawn,
+    UNCHECKED_TEXT,
+    WITHDRAWAL_CHECK_FAILED,
+    WITHDRAWN_TEXT,
+} from './withdrawn.ts';
 import type { ApiError, EntityOption } from './searchClient';
 import type {
     BreadthDim,
@@ -56,9 +64,9 @@ import {
     type Spec,
     type MissingYear,
     type SpecReading,
+    statVarsUnreadable,
     type TimeWindow,
     type UnitAlternative,
-    type UnreadableSpec,
     type Warning,
 } from './types.ts';
 import { keyRef, sentenceOf } from './searchClient.ts';
@@ -70,15 +78,6 @@ export const optionLabel = (option: OptionLike | null | undefined): string =>
 
 /** True for a non-empty string, which drops the refs a list leaves absent. */
 const isRef = (ref: string | null | undefined): ref is string => !!ref;
-
-/** True when searchClient.flattenSpec could not read this spec, because its `stat_vars`
- *  is not the wire's ResolvedStatVars object shape or it lacks the
- *  definition/resolved split, and logged the raw value to the
- *  console at parse time. A card reading this spec's variable label should
- *  show a failure state. */
-export function statVarsUnreadable(spec: SpecReading | null | undefined): spec is UnreadableSpec {
-    return !!spec && 'stat_vars_unreadable' in spec;
-}
 
 /** The resolved spec's measure, named for a card whose part carries no
  *  variable_text: its measure label, else its shape's label. Null when
@@ -595,7 +594,7 @@ export type PlaceOptionsPlan = {
  * before one is set), and the current time — decide which scopes to serve
  * from prefetch, which to dispatch live immediately, whether to reveal the
  * settled state, and how long to keep waiting. Mirrors PlaceEditor's effect
- * (src/components/organisms/DataSearch/editors.tsx) exactly, including its
+ * (src/components/organisms/DataSearch/v1/editors.tsx) exactly, including its
  * role-based prefetch eligibility guard (PlaceOptionsEvent's own role is
  * always observationAbout, so a directional anchor's `prefetched` is never
  * usable — see PlaceEditor's own `prefetched` prop doc there); the effect
@@ -1787,7 +1786,7 @@ export const formatMethod = (
  *  a currency with its price basis as the byline states it ("Constant 2020
  *  US dollars"), any other unit by its symbol or label. */
 export const specUnit = (spec: SpecReading): string | null =>
-    unitWithBasis(spec) ?? formatUnit(spec?.facets?.unit);
+    unitWithBasis(spec) ?? shownUnit(formatUnit(spec?.facets?.unit));
 
 // The unit in words ("Constant 2020 US dollars", "Percentage"), as the Why
 // panel and the download details name it.
@@ -1795,7 +1794,7 @@ const unitText = (spec: SpecReading): string | null => {
     const unit = spec?.facets?.unit;
     const text = unit?.label ?? unit?.ref ?? null;
 
-    return unitWithBasis(spec) ?? (text ? spaceCamel(text) : null);
+    return unitWithBasis(spec) ?? (text ? shownUnit(spaceCamel(text)) : null);
 };
 
 /** Fallback label for a constraint property with no shape-declared slot.
@@ -2359,7 +2358,25 @@ const OBSERVATIONS_OMISSION_TEXT: Record<
     observations_probe_failed: 'The preview fetch failed for this selection. Try again.',
     observations_nothing_to_probe: 'There is nothing for the preview to fetch in this selection.',
     observations_clients_unavailable: 'The preview service is temporarily unavailable. Try again.',
+    [WITHDRAWAL_CHECK_FAILED]: UNCHECKED_TEXT,
 };
+
+/** The preview's line for each withdrawn part, led by the part's name when
+ *  the answer shows several. */
+export const withdrawnNotes = (
+    parts: {
+        variableText: string | null;
+        spec: SpecReading;
+        warnings?: { code?: string }[];
+    }[],
+): string[] =>
+    parts
+        .filter(isWithdrawn)
+        .map(({ variableText, spec }) =>
+            parts.length > 1
+                ? `${variableText ?? spec.shape?.label ?? '—'}: ${WITHDRAWN_TEXT}`
+                : WITHDRAWN_TEXT,
+        );
 
 const KNOWN_OMISSION_REASONS = new Set<string>([
     ...Object.keys(OBSERVATIONS_OMISSION_TEXT),
@@ -2729,23 +2746,16 @@ export const ambiguousWordingGroup = (
     return entityChoiceGroups(noData).find((group) => group.key === key) ?? null;
 };
 
-// Values render exactly as the engine sent them — US-style separators,
-// capped decimals; the unit (when a facet carries one) is shown alongside,
-// never multiplied or converted.
-const number = new Intl.NumberFormat('en-US', {
-    maximumFractionDigits: 2,
-});
-
-export const formatValue = (value: number | null): string =>
-    value == null ? '—' : number.format(value);
-
 export const formatCount = (value: number | null | undefined): string =>
     value == null ? '—' : new Intl.NumberFormat('en-US').format(value);
 
-// Best-available observation count: exact coverage carries observation_count,
-// breadth/bare coverage only carries dimensions (an 'observations' entry when
-// the engine could count them).
+// No count where the figures are left out over a withdrawal: a zero there
+// would read as data with no rows. Else the best available count: exact
+// coverage carries observation_count, breadth/bare coverage only carries
+// dimensions (an 'observations' entry when the engine could count them).
 export const observationCount = (spec: SpecReading): number | null => {
+    if (isWithdrawn({ spec }) || isUnchecked({ spec })) return null;
+
     const coverage = spec?.coverage;
     const direct =
         (coverage && 'observation_count' in coverage ? coverage.observation_count : null) ??
@@ -2758,9 +2768,13 @@ export const observationCount = (spec: SpecReading): number | null => {
     return coverageDimensions(spec).find((d) => d?.label === 'observations')?.count ?? null;
 };
 
-// Card meta line: observations when countable, otherwise the widest dimension
-// the engine reported ("36 donors"), otherwise a plain has-data note.
+// Card meta line: why the figures are left out over a withdrawal, else
+// observations when countable, otherwise the widest dimension the engine
+// reported ("36 donors"), otherwise a plain has-data note.
 export const coverageSummary = (spec: SpecReading): string => {
+    if (isWithdrawn({ spec })) return WITHDRAWN_TEXT;
+    if (isUnchecked({ spec })) return UNCHECKED_TEXT;
+
     const count = observationCount(spec);
 
     if (count != null) {

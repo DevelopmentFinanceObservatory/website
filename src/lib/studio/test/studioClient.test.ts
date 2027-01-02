@@ -10,10 +10,12 @@ import {
     cancelTurn,
     CompositionRefusal,
     fetchComponentRevision,
+    isConversationUnconvertible,
     isNoBlock,
     isStaleRevision,
     mutateComposition,
     readState,
+    readComponent,
     runApplyChange,
     runApplyChoice,
     runApplyUnit,
@@ -34,6 +36,7 @@ import {
     handoffExtras,
     type TurnExtras,
 } from '../studioClient.ts';
+import { takeManifest } from '../composition.ts';
 import { cardUnitChange } from '../cardUnit.ts';
 import { widgetFromComponent } from '../widgets.ts';
 import type {
@@ -79,8 +82,49 @@ test('fetchComponentRevision: the resolved payload comes back as read', async (t
     );
 
     assert.deepEqual(await fetchComponentRevision('cmp_9f8e', 3), {
-        component: { type: 'stat_card' },
+        payload: { component: { type: 'stat_card' } },
     });
+});
+
+test('a saved native manifest restores the drawing of its exact revision', async (t) => {
+    const id = 'comp_00000000000000000000000002';
+    const manifest = takeManifest(null, {
+        composition_id: 'canvas',
+        revision: 8,
+        actor: 'user',
+        blocks: [{ component_id: id, revision: 3, type: 'table', title: 'Saved table' }],
+        counts: { all: 1, stats: 0, charts: 0, tables: 1, notes: 0 },
+    });
+    const drawing = { component_id: id, revision: 3, component: { type: 'table' } };
+    const warnings = [{ code: 'places_or_donors_overlap', severity: 'warn' }];
+    let returnedRevision = 3;
+
+    t.mock.method(globalThis, 'fetch', async (url: string) => {
+        assert.equal(url, `/api/studio/components/${id}?revision=3`);
+        return Response.json({
+            id,
+            revision: returnedRevision,
+            warnings,
+            payload: {
+                chart: {
+                    resolved_payload: drawing,
+                    fact_summary: { series: [] },
+                    catalog_version: 'release',
+                    period_mode: 'fixed',
+                },
+            },
+        });
+    });
+
+    assert.equal(manifest?.baseline.revisions?.[id], 3);
+    const restored = await readComponent(id, 3);
+
+    assert.deepEqual(restored?.payload, drawing);
+    assert.equal(restored?.period_mode, 'fixed');
+    assert.deepEqual(restored?.warnings, warnings);
+    assert.deepEqual(await fetchComponentRevision(id, 3), { payload: drawing, warnings });
+    returnedRevision = 4;
+    assert.equal(await readComponent(id, 3), null);
 });
 
 test('runTurn: keep-alive comments reach onKeepAlive, data lines reach onFrame', async (t) => {
@@ -774,6 +818,114 @@ test('whileBusy: any other refusal reaches onRefusal once and is not retried', a
     assert.deepEqual(statuses, [409]);
 });
 
+// The harness's answers for a conversation stored before `/v2` datasets.
+const convertingAnswer = (seconds: number) =>
+    Response.json(
+        {
+            error: 'transient_unavailable',
+            retry: 'retry_after_delay',
+            detail: 'converting',
+            constraint_id: 'conversation_converting',
+            retry_after_seconds: seconds,
+        },
+        { status: 503 },
+    );
+const unconvertibleAnswer = () =>
+    Response.json(
+        {
+            error: 'capability_unavailable',
+            retry: 'do_not_retry',
+            detail: 'cannot convert',
+            constraint_id: 'conversation_unconvertible',
+        },
+        { status: 503 },
+    );
+
+test('whileBusy: a turn refused while its conversation converts is sent once more after the wait, and a second refusal reaches onRefusal', async (t) => {
+    const answers = [convertingAnswer(2), convertingAnswer(2)];
+    const fetch = t.mock.method(globalThis, 'fetch', async () => answers.shift()!);
+    const waits: number[] = [];
+    const statuses: number[] = [];
+
+    await whileBusy(
+        (handlers) => runTurn('conv', 'hi', handlers),
+        {
+            onFrame: () => {},
+            onRefusal: (refusal) => {
+                statuses.push(refusal.status);
+
+                return true;
+            },
+        },
+        undefined,
+        { sleep: async (ms) => void waits.push(ms) },
+    );
+
+    assert.equal(fetch.mock.callCount(), 2);
+    assert.deepEqual(waits, [2000]);
+    assert.deepEqual(statuses, [503]);
+});
+
+test('whileBusy: a conversation that cannot be converted is not sent again, and its refusal is named', async (t) => {
+    const fetch = t.mock.method(globalThis, 'fetch', async () => unconvertibleAnswer());
+    const refusals: StreamRefusal[] = [];
+
+    await whileBusy(
+        (handlers) => runTurn('conv', 'hi', handlers),
+        {
+            onFrame: () => {},
+            onRefusal: (refusal) => {
+                refusals.push(refusal);
+
+                return true;
+            },
+        },
+        undefined,
+        { sleep: async () => assert.fail('no wait') },
+    );
+
+    assert.equal(fetch.mock.callCount(), 1);
+    assert.deepEqual(refusals.map(isConversationUnconvertible), [true]);
+});
+
+test('runPlaceOptions: a converting conversation is read once more after its wait', async (t) => {
+    const answers = [
+        convertingAnswer(3),
+        Response.json({
+            component_id: 'cmp_1',
+            role: 'destination',
+            options: [],
+            truncated: false,
+        }),
+    ];
+    const fetch = t.mock.method(globalThis, 'fetch', async () => answers.shift()!);
+    const waits: number[] = [];
+
+    const read = await runPlaceOptions(
+        'conv',
+        'cmp_1',
+        'destination',
+        undefined,
+        async (ms) => void waits.push(ms),
+    );
+
+    assert.equal(read.kind, 'options');
+    assert.equal(fetch.mock.callCount(), 2);
+    assert.deepEqual(waits, [3000]);
+
+    t.mock.method(globalThis, 'fetch', async () => convertingAnswer(1));
+
+    const failed = await runPlaceOptions('conv', 'cmp_1', 'destination', undefined, async () => {});
+
+    assert.deepEqual(failed, {
+        kind: 'failed',
+        status: 503,
+        code: 'conversation_converting',
+        detail: 'converting',
+        retry: true,
+    });
+});
+
 // The harness's answer for a conversation id its store does not hold
 // (`_unknown_conversation_response`), and the proxy's own problem documents.
 const unknownConversation = {
@@ -826,6 +978,23 @@ test('readState: a refusal the page acts on is named, any other is null', async 
                         code: 'sign_in_required',
                         upstreamStatus: null,
                         retryAfterSeconds: null,
+                    },
+                },
+            },
+        ],
+        [
+            'a conversation that cannot be converted',
+            () => unconvertibleAnswer(),
+            {
+                refusal: 'unconvertible',
+                http: {
+                    status: 503,
+                    detail: 'cannot convert',
+                    error: {
+                        error: 'capability_unavailable',
+                        retry: 'do_not_retry',
+                        detail: 'cannot convert',
+                        constraint_id: 'conversation_unconvertible',
                     },
                 },
             },
@@ -1012,6 +1181,11 @@ test('runPlaceOptions reads a card role’s places, and says which failures a re
                 detail: "Changing a card's places is not enabled on this deployment.",
                 retry: false,
             },
+        ],
+        [
+            'a request that ran out of time, with no body',
+            () => new Response(null, { status: 408 }),
+            { kind: 'failed', status: 408, code: null, detail: null, retry: true },
         ],
         [
             'a card off the canvas',
@@ -1299,7 +1473,7 @@ test('takeHeldTurn: a refusal heard before adoption reaches the adopting onRefus
 
 // Studio's arrival and Get Data's held turn both send these members.
 test('handoffExtras carries the seeds and the prompt source a handover has, and nothing it lacks', () => {
-    const seeds = [{ spec: { kind: 'stand-in' } }] as unknown as Seed[];
+    const seeds: Seed[] = [{ dataset: { id: `spec_${'a'.repeat(32)}` }, steps: [] }];
 
     assert.deepEqual(handoffExtras(seeds, 'search_example'), {
         seed_spec: seeds,

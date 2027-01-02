@@ -1,0 +1,108 @@
+{
+    "describes": {
+        "kind": "card_revision",
+        "component_id": "comp_01MAQ3XEDTQ23ZX1TF2B1ZVG1W",
+        "revision": 1
+    },
+    "title": "GDP (current US$) in Kenya, 2018 to 2022",
+    "lead": "GDP (current US$) for Kenya stood at US$114 billion in 2022.",
+    "about": {
+        "measure": {
+            "ref": "worldBank/NY_GDP_MKTP_CD",
+            "label": "GDP (current US$)",
+            "definition": null
+        },
+        "fixed": [
+            {
+                "property": {
+                    "ref": "observationAbout",
+                    "label": "observationAbout"
+                },
+                "value": {
+                    "ref": "country/KEN",
+                    "label": "Kenya"
+                }
+            }
+        ],
+        "drawn": {
+            "dimensions": [],
+            "series": 1,
+            "period": {
+                "start": "2018",
+                "end": "2022",
+                "grain": "year"
+            }
+        },
+        "unit": {
+            "ref": "USDollar",
+            "label": "US dollars"
+        }
+    },
+    "sources": [
+        {
+            "ref": "dc/base/WorldBankDatasets",
+            "label": "World Bank Datasets",
+            "publisher": null,
+            "licence": "Creative Commons Attribution License",
+            "series": 1,
+            "documentation": "/v2/graph/node/detail?id=dc%2Fbase%2FWorldBankDatasets"
+        }
+    ],
+    "freshness": {
+        "latest_period": "2022",
+        "series_reaching_it": 1,
+        "estimated_values": null,
+        "provisional_values": null,
+        "partial_periods": []
+    },
+    "steps": [
+        {
+            "id": "s1",
+            "op": "select",
+            "input": {
+                "id": "spec_dc4a407aacd786b8fcc10dc189046a85",
+                "content_version": "cv_c5bbd666b4593d2fd5e17ef61b68a18a",
+                "label": "GDP (current US$) in Kenya"
+            },
+            "policy": "card_selection",
+            "params": {
+                "coordinates": {
+                    "measurementMethod": ["WorldBank_WDI_CSV"],
+                    "observationAbout": ["country/KEN"],
+                    "stat_var": ["worldBank/NY_GDP_MKTP_CD"]
+                },
+                "window": {
+                    "end": "2022",
+                    "start": "2018"
+                }
+            },
+            "kept": {
+                "series": 1
+            },
+            "text": "Drew 1 series of GDP (current US$) in Kenya, 2018 to 2022."
+        }
+    ],
+    "caveats": [],
+    "cite": {
+        "component_id": "comp_01MAQ3XEDTQ23ZX1TF2B1ZVG1W",
+        "revision": 1,
+        "title": "GDP (current US$) in Kenya",
+        "text": "World Bank Datasets (2026), via the Development Finance Observatory",
+        "id": "spec_dc4a407aacd786b8fcc10dc189046a85",
+        "content_version": "cv_c5bbd666b4593d2fd5e17ef61b68a18a",
+        "retrieved": "2026-12-25",
+        "data": "/v2/datasets/spec_dc4a407aacd786b8fcc10dc189046a85/versions/cv_c5bbd666b4593d2fd5e17ef61b68a18a"
+    },
+    "gaps": [
+        "steps.source_pipeline",
+        "about.measure.definition",
+        "about.fixed.0.property.label",
+        "sources.0.publisher",
+        "freshness.estimated_values",
+        "freshness.provisional_values"
+    ],
+    "built_from": {
+        "facts_schema": 1,
+        "vocabulary": "voc_55f178cf550995ea6857f0ac249a6dfb"
+    }
+}

@@ -6,6 +6,12 @@
  */
 
 import { asRecord } from '../asRecord.ts';
+import { limitsText, PAGE_LIMITS_CODE } from '../components/pageLimits.ts';
+import {
+    CARDS_REFUSED_CODE,
+    DATA_WITHDRAWN_CODE,
+    refusedCardsText,
+} from '../components/refusedCards.ts';
 import type { ArtifactText, PublishInput } from './publish.ts';
 import { readShareAnswer, type SharedCard, withdrawalText } from '../studio/shareDialog.ts';
 
@@ -64,8 +70,13 @@ export const publishArtifact = (input: PublishInput) =>
     );
 
 /** Whether a publish answered that the artifact its key made was withdrawn. */
-export const isWithdrawnRefusal = (problem: unknown): boolean =>
+export const isArtifactWithdrawnRefusal = (problem: unknown): boolean =>
     asRecord(problem)?.['code'] === 'artifact_withdrawn';
+
+/** Whether a publish answered that its key already made a page of other cards,
+ *  so the next try needs a new one. */
+export const isKeyReusedRefusal = (problem: unknown): boolean =>
+    asRecord(problem)?.['code'] === 'idempotency_key_reused';
 
 /** Whether a publish answered that another artifact holds the chosen slug. */
 export const isSlugTakenRefusal = (problem: unknown): boolean =>
@@ -359,7 +370,7 @@ export const publishRefusalText = (
     cards: readonly SharedCard[],
     single: boolean,
 ): string => {
-    if (isWithdrawnRefusal(problem)) {
+    if (isArtifactWithdrawnRefusal(problem)) {
         return 'This was published and then withdrawn. Publish it again to make a new page.';
     }
 
@@ -378,8 +389,14 @@ export const publishRefusalText = (
 
             return `${withdrawalText({ reason: 'cards', cards: blocked }, single)} ${AS_SNAPSHOT}`;
         }
+        case PAGE_LIMITS_CODE:
+            return `A published page cannot keep everything shown here. ${limitsText(refusal.limits)} Change this on the canvas, then publish again.`;
+        case CARDS_REFUSED_CODE:
+            return refusedCardsText(refusal, false);
         case 'share_limit':
             return "This network has made today's links. Try again tomorrow.";
+        case DATA_WITHDRAWN_CODE:
+            return 'Data behind this page was withdrawn, so it cannot be published.';
         case 'payload_too_large':
         case 'share_refused':
             return 'This cannot be published as it stands.';

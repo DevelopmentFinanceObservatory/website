@@ -200,7 +200,7 @@ test('a run names each share not imported, counts each code, and fails on any', 
         {
             status: 1,
             lines: [
-                'share Gallery1: placement_refused kind "gallery" is not a share kind',
+                'share Gallery1: placement_refused kind is not a share kind',
                 'share Taken001: share_id_taken the id holds another share',
                 '3 shares: imported 1, placement_refused 1, share_id_taken 1',
             ],
@@ -241,14 +241,9 @@ test('the import route is a PUT with the principal, read by status and problem c
 
     assert.deepEqual(await importShare('Ab3dEf7h', body), { code: 'imported' });
     assert.deepEqual(await importShare('Ab3dEf7h', body), { code: 'unchanged' });
-    assert.deepEqual(await importShare('Ab3dEf7h', body), {
-        code: 'share_id_taken',
-        detail: 'taken',
-    });
-    assert.deepEqual(await importShare('Ab3dEf7h', body), {
-        code: 'http_502',
-        detail: '<html>Bad gateway</html>',
-    });
+    // The answer's own words, which can quote the share, stay out.
+    assert.deepEqual(await importShare('Ab3dEf7h', body), { code: 'share_id_taken' });
+    assert.deepEqual(await importShare('Ab3dEf7h', body), { code: 'http_502' });
 
     const [first] = sent;
 

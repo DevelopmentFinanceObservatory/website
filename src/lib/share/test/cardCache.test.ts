@@ -2,8 +2,8 @@
  * The card cache under Next's own incremental cache, as `next start` builds
  * it with no custom cache handler: the file-system handler, with its memory
  * store and its 2 MiB limit on one entry, which `nextCacheStub.ts` stands in
- * for elsewhere. A card at the size cap must fit, or every view reads its
- * slot again.
+ * for elsewhere. A card at the size cap must fit, or dfo-apis draws it
+ * again for every view.
  */
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 
 import type { SharesBackend } from '../../chat/apisShares.ts';
+import { etagReply } from '../../test/etagReply.ts';
 import type { SlotTarget } from '../cardLoad.ts';
 import { LARGE_POINTS, LARGE_SERIES, largeSlotRead } from './fixtures/largeCard.ts';
 
@@ -77,25 +78,33 @@ const CARD = { component_id: 'cmp_big', revision: 2 };
 const held = heldDataCard({ kind: 'chart', id: 'c1', turn: 1, chartType: 'line' }, CARD);
 
 /** A dfo-apis whose slot reads answer a card at the size cap after
- *  `delayMs`, counting them. */
+ *  `delayMs`. `reads` counts them, less those it answers 304. */
 const apisOf = (delayMs = 5) => {
     const reads: string[] = [];
     const body = JSON.stringify(largeSlotRead(CARD.component_id));
     const backend: SharesBackend = {
         base: 'https://apis.example',
         nameCaller: () => {},
-        fetch: async (input) => {
-            reads.push(String(input));
+        fetch: async (input, init) => {
             await new Promise((resolve) => setTimeout(resolve, delayMs));
 
-            return new Response(body, { headers: { 'content-type': 'application/json' } });
+            const answer = await etagReply(
+                init,
+                new Response(body, { headers: { 'content-type': 'application/json' } }),
+            );
+
+            if (answer.status !== 304) {
+                reads.push(String(input));
+            }
+
+            return answer;
         },
     };
 
     return { backend, reads, bytes: Buffer.byteLength(body) };
 };
 
-test("a card at the size cap is stored in Next's cache, so a second view reads no slot", async () => {
+test("a card at the size cap is stored in Next's cache, so a second view only confirms it", async () => {
     const { backend, reads } = apisOf();
     const target: SlotTarget = { slot: 1, card: CARD, frame: null };
     const first = await cachedCardLoad(backend, 'Ab3dEf7h', target, held);
@@ -111,7 +120,7 @@ test("a card at the size cap is stored in Next's cache, so a second view reads n
     assert.deepEqual(warnings, []);
 });
 
-test('eight cold views of one card at once make one slot read', async () => {
+test('eight cold views of one card at once draw it once', async () => {
     const { backend, reads } = apisOf(20);
     // Another share, so no entry of the test above answers.
     const target: SlotTarget = { slot: 1, card: CARD, frame: null };

@@ -21,12 +21,15 @@ import test from 'node:test';
 import { type CardInfo, type ChartWidget, sourceLine, type Widget } from '../../chat/widgets.ts';
 import { readDescription, type Description } from '../description.ts';
 import {
+    citeForms,
     describedPanel as describedPanelOn,
     type DescribedView,
     type LegacyView,
-    localDay,
     type PanelOptions,
     type PanelView,
+    documentedSource,
+    snapshotAsOfOf,
+    utcDay,
 } from '../descriptionBlocks.ts';
 import {
     cardDescription,
@@ -37,7 +40,7 @@ import {
     logRefusedDescriptions,
     panelViewOf as panelViewOn,
 } from '../infoPanel.ts';
-import { faceCaveatsOf, widgetFromLiveCard } from '../liveCards.ts';
+import { faceCaveatsOf, faceTextOf, widgetFromLiveCard } from '../liveCards.ts';
 import { describedBy, payloadDescription } from '../payload.ts';
 import { reviseWidget, widgetFromComponent } from '../widgets.ts';
 import type { ComponentCreated, ComponentRevised, FactSummary } from '../wire.ts';
@@ -47,7 +50,7 @@ const FIXTURES = new URL('./fixtures/descriptions/', import.meta.url);
 const readFixture = (name: string): Record<string, unknown> =>
     JSON.parse(readFileSync(new URL(name, FIXTURES), 'utf8'));
 
-// The day the reader reads the card, which the full citation names.
+// The day the reader opens the card, which a citation naming an address gives.
 const TODAY = '2026-10-12';
 
 const describedPanel = (description: Description, options: Partial<PanelOptions> = {}) =>
@@ -323,12 +326,16 @@ test('the card vector shows what it draws, what it is within, its source, citati
                 { label: 'Years', value: '2010–2024' },
                 { label: 'Unit', value: 'US dollars, current prices' },
             ],
+            recency: [
+                { label: 'Data through', value: '2024' },
+                { label: 'Last refreshed', value: '28 September 2026' },
+            ],
             keepInMind: [CAVEAT_TEXT, REACH_TEXT],
             from: null,
             inputs: [],
             cite: {
                 short: 'OECD Creditor Reporting System (CRS) (2026), via the Development Finance Observatory',
-                full: 'OECD Creditor Reporting System (CRS) (2026), via the Development Finance Observatory. "Gross disbursements to Nigeria for health" [dataset]. Retrieved 12 October 2026.',
+                full: 'OECD Creditor Reporting System (CRS) (2026), via the Development Finance Observatory. "Gross disbursements to Nigeria for health" [dataset]. Retrieved 28 September 2026.',
                 // Only the card's owner is offered a link.
                 offer: null,
             },
@@ -394,6 +401,15 @@ test('the card vector shows what it draws, what it is within, its source, citati
             lookup: null,
         },
     ]);
+
+    // A source that two series cite is listed once.
+    const input = vectorInput('description-card-revision.json');
+    const sources = input['sources'] as object[];
+
+    assert.deepEqual(
+        describedPanel(described({ ...input, sources: [...sources, ...sources] })).sources,
+        view.sources,
+    );
 });
 
 // The kit's card vector whose drawn values each carry their World Bank code.
@@ -649,7 +665,7 @@ test('a source with no document has no page link', () => {
     assert.equal(view.made?.pages.length, 0);
 });
 
-test('a live rendering says so under its title and defines its measure', () => {
+test('a live rendering names its frame, defines its measure, and says it is live only as its slot does', () => {
     const description = described(vectorInput('description-card-live-rendering.json'));
     const view = describedPanel(description);
 
@@ -658,7 +674,8 @@ test('a live rendering says so under its title and defines its measure', () => {
         id: 'spec_91d7345eec81a029629938b3d0ffd775',
         content_version: 'cv_b785befb9f87471de96eb31cd7c56f5c',
     });
-    assert.equal(view.live, 'Drawn live from the latest data');
+    // A page that does not know the slot's freshness says nothing of it.
+    assert.equal(view.live, null);
     assert.deepEqual(view.measure, {
         label: 'Gross disbursements',
         definition:
@@ -689,17 +706,29 @@ test('a snapshot made for the citation is read from the share it came to', () =>
     assert.deepEqual(
         [
             citeLinkOf({ id: 'abc123', cards }),
+            citeLinkOf({ id: 'comp_1', shareCode: 'abc123', cards }),
             citeLinkOf({ id: 'abc123', servedAt: '2026-10-31T09:15:00Z', cards }),
             citeLinkOf({ refusal: { code: 'share_limit' }, cards }),
             citeLinkOf({ refusal: { code: 'failed' } }),
             citeLinkOf({ refusal: { code: 'payload_too_large' }, cards }),
+            citeLinkOf({ refusal: { code: 'share_data_withdrawn' }, cards }),
+            citeLinkOf({
+                refusal: {
+                    code: 'share_cards_refused',
+                    cards: [{ cause: 'unavailable', title: 'Gross ODA' }],
+                },
+                cards,
+            }),
         ],
         [
+            { id: 'abc123' },
             { id: 'abc123' },
             { id: 'abc123', servedAt: '2026-10-31T09:15:00Z' },
             { refusal: 'limited' },
             { refusal: 'failed' },
             { refusal: 'failed' },
+            { refusal: 'refused' },
+            { refusal: 'refused' },
         ],
     );
 });
@@ -757,38 +786,83 @@ test('a cite link is kept per card, revision and frame version', () => {
     assert.equal(new Set(keys).size, 4);
 });
 
-test('both forms name a snapshot, and the reference-list form is retrieved today with its capture date', () => {
-    const description = described(vectorInput('description-card-revision.json'));
-    const fullOf = (options: Partial<PanelOptions>) =>
-        describedPanel(description, options).cite.full;
-    const shortOf = (options: Partial<PanelOptions>) =>
-        describedPanel(description, options).cite.short;
+test('a citation retrieves an address today, and dates the data by the day it was read', () => {
+    const input = vectorInput('description-card-revision.json');
+    const read = described(input);
+    const unread = described({ ...input, cite: { ...(input['cite'] as object), retrieved: 'x' } });
     const cited =
         'OECD Creditor Reporting System (CRS) (2026), via the Development Finance Observatory. "Gross disbursements to Nigeria for health" [dataset].';
     const link = 'https://dfo.one.org/s/abc123';
+    const snapshot = { snapshotUrl: link, snapshotAsOf: '2026-10-05' };
 
-    assert.deepEqual(
+    for (const [name, description, options, expected] of [
         [
-            fullOf({}),
-            fullOf({ snapshotUrl: link, snapshotAsOf: '2026-09-28' }),
-            fullOf({ snapshotUrl: link, snapshotAsOf: null }),
+            'a snapshot',
+            read,
+            snapshot,
+            `${cited} Retrieved 12 October 2026 from ${link} (snapshot, data as of 28 Sep 2026).`,
         ],
         [
-            // The description's own date is when the version was prepared,
-            // so it is never the retrieval date.
-            `${cited} Retrieved 12 October 2026.`,
-            `${cited} Retrieved 12 October 2026 from ${link} (snapshot, data as of 28 Sep 2026).`,
+            'a snapshot of a card with no read date',
+            unread,
+            snapshot,
+            `${cited} Retrieved 12 October 2026 from ${link} (snapshot of 5 Oct 2026).`,
+        ],
+        [
+            'a snapshot with neither date',
+            unread,
+            { snapshotUrl: link },
             `${cited} Retrieved 12 October 2026 from ${link} (snapshot).`,
         ],
-    );
-    assert.deepEqual(
-        [shortOf({}), shortOf({ snapshotUrl: link })],
-        [description.cite.text, `${description.cite.text}. ${link}`],
-    );
+        [
+            'a live address',
+            read,
+            { pageUrl: link },
+            `${cited} Retrieved 12 October 2026 from ${link} (data as of 28 Sep 2026).`,
+        ],
+        [
+            'a live address of a card with no read date',
+            unread,
+            { pageUrl: link },
+            `${cited} Retrieved 12 October 2026 from ${link}.`,
+        ],
+        ['no address', read, {}, `${cited} Retrieved 28 September 2026.`],
+        ['no address and no read date', unread, {}, cited],
+    ] satisfies [string, Description, Partial<PanelOptions>, string][]) {
+        const forms = citeForms(description, { retrievedOn: TODAY, ...options });
+
+        assert.equal(forms.full, expected, name);
+        assert.equal(
+            forms.short,
+            'snapshotUrl' in options || 'pageUrl' in options
+                ? `${description.cite.text}. ${link}`
+                : description.cite.text,
+            name,
+        );
+    }
 });
 
-test('a moment is read as the calendar day it falls on where the reader is', () => {
-    assert.equal(localDay(new Date(2026, 0, 5, 23, 59)), '2026-01-05');
+test('more info says how recent the data is only as far as the description does', () => {
+    const input = vectorInput('description-card-revision.json');
+    const { recency } = describedPanel(
+        described({
+            ...input,
+            cite: { ...(input['cite'] as object), retrieved: undefined },
+            freshness: { ...(input['freshness'] as object), latest_period: '2018/2022' },
+        }),
+    );
+
+    assert.deepEqual(recency, [{ label: 'Data through', value: '2022' }]);
+});
+
+test("a citation's days are UTC days, the snapshot's from when its slot began to show the data", () => {
+    // 5 January still in New York, the 6th in UTC.
+    const late = '2026-01-05T23:30:00-05:00';
+
+    assert.equal(utcDay(new Date(late)), '2026-01-06');
+    assert.equal(snapshotAsOfOf({ servedAt: late }), '2026-01-06');
+    assert.equal(snapshotAsOfOf({ servedAt: 'not a date' }), null);
+    assert.equal(snapshotAsOfOf({}), null);
 });
 
 test('a lead reads through as a string, and any other value is left out', () => {
@@ -1127,7 +1201,7 @@ test("how a card was made holds the card's own steps and not the source pipeline
     );
 });
 
-test('a composed unit reads its sides, and one unit over itself reads Ratio', () => {
+test('a unit reads in words, a composed one by its sides, and one unit over itself reads Ratio', () => {
     const quotient = vectorInput('description-computed-quotient.json');
     const about = quotient['about'] as Record<string, unknown>;
     const usd = { ref: 'USDollar', label: 'US dollars' };
@@ -1135,7 +1209,10 @@ test('a composed unit reads its sides, and one unit over itself reads Ratio', ()
         describedPanel(described({ ...quotient, about: { ...about, unit } })).rows.find(
             (row) => row.label === 'Unit',
         )?.value;
+    const year = { ref: 'Year', label: 'Year' };
     const cases: [unknown, string][] = [
+        [year, 'Years'],
+        [{ numerator: usd, denominator: year }, 'US dollars per Year'],
         [{ numerator: usd, denominator: usd }, 'Ratio'],
         [
             {
@@ -1157,6 +1234,16 @@ test('a composed unit reads its sides, and one unit over itself reads Ratio', ()
                 deflation_basis: 'donor',
             },
             'Nigerian naira, constant 2024 prices, donor prices',
+        ],
+        [
+            {
+                currency: 'USD',
+                label: 'Constant 2024 US dollars, donor prices',
+                prices: 'constant',
+                base_year: 2024,
+                deflation_basis: 'donor',
+            },
+            'Constant 2024 US dollars, donor prices',
         ],
         [
             {
@@ -1507,9 +1594,7 @@ test('a live card carries its live description to the panel', () => {
     // description's sources.
     assert.equal(drawn?.info?.sourceCount, 1);
     assert.equal(drawn?.info?.label, 'OECD Creditor Reporting System (CRS)');
-    const view = panelViewOf(drawn!.info!);
-
-    assert.equal(view.kind === 'described' && view.live, 'Drawn live from the latest data');
+    assert.equal(panelViewOf(drawn!.info!).kind, 'described');
 });
 
 test('an undescribed card renders the legacy rows', () => {
@@ -1569,47 +1654,12 @@ test('a saved card without a description renders the legacy rows', () => {
 });
 
 test("the card face reads a described card's coverage gaps and a legacy card's left out", () => {
-    const provisional = described(vectorInput('description-card-revision.json'));
     const quotient = vectorInput('description-computed-quotient.json');
     const [coverageGap] = quotient['caveats'] as { text: string }[];
-    const stepped = { kind: 'break_in_series', text: 'Step s2 left out 2019.', step: 's2' };
-    const estimated = { kind: 'estimated', text: 'Some values are estimates.' };
-    const summed = { kind: 'reporters_summed', text: 'Reporters report each other.' };
-    const combined = {
-        kind: 'reporters_combined',
-        text: 'France and Germany report as one reporter.',
-    };
 
-    // A provisional value, or a break a step names, stays in More Info.
-    assert.deepEqual(faceCaveatsOf({ description: provisional, leftOut: ['ignored'] }), []);
     assert.deepEqual(
-        faceCaveatsOf({
-            description: described({
-                ...quotient,
-                caveats: [...(quotient['caveats'] as unknown[]), stepped],
-            }),
-        }),
+        faceTextOf({ description: described(quotient), leftOut: ['ignored'] }).cautions,
         [coverageGap!.text],
-    );
-    // An estimate stays in More Info; summed reporters show beside the figure.
-    assert.deepEqual(
-        faceCaveatsOf({
-            description: described({
-                ...quotient,
-                caveats: [...(quotient['caveats'] as unknown[]), estimated, summed],
-            }),
-        }),
-        [coverageGap!.text, summed.text],
-    );
-    // Combined reporters show beside the figure too, in the order served.
-    assert.deepEqual(
-        faceCaveatsOf({
-            description: described({
-                ...quotient,
-                caveats: [...(quotient['caveats'] as unknown[]), estimated, combined, summed],
-            }),
-        }),
-        [coverageGap!.text, combined.text, summed.text],
     );
     assert.deepEqual(faceCaveatsOf({ leftOut: ['No 2024 value for Ghana.'] }), [
         'No 2024 value for Ghana.',
@@ -1743,4 +1793,86 @@ test("a described source card lists its description's sources", () => {
             'Other source (no licence)',
         ].join('\n'),
     );
+});
+
+test('documentation links resolve both graph paths to the same source page id', () => {
+    assert.equal(documentedSource('/api/graph/documentation/dc/d/A'), 'dc/d/A');
+    assert.equal(documentedSource('/v2/graph/node/detail?id=dc%2Fd%2FA'), 'dc/d/A');
+    assert.equal(documentedSource('/v2/graph/node/detail?id=a&id=b'), null);
+    assert.equal(documentedSource('/v2/graph/node/detail?id=dc%2Fa%3Fother'), null);
+});
+
+test('a card states first that its series count amounts twice, before what its data leaves out', () => {
+    const detail = 'The first includes the second, so the figure counts the same amounts twice.';
+    const warnings = [
+        { code: 'empty_result', severity: 'warn', detail: 'No value for 2022.' },
+        { code: 'amounts_overlap', severity: 'warn', detail },
+    ];
+
+    assert.deepEqual(faceCaveatsOf({ leftOut: ['No 2024 value for Ghana.'], warnings }), [
+        detail,
+        'No 2024 value for Ghana.',
+        'No value for 2022.',
+    ]);
+});
+
+test('every warning and caveat but an info one is a caution, and one that repeats another is said once', () => {
+    const quotient = vectorInput('description-computed-quotient.json');
+    const warning = (code: string, severity: string) => ({ code, severity, detail: `${code}.` });
+    const caveat = (kind: string, severity?: string) => ({ kind, text: `${kind}.`, severity });
+    const face = (caveats: object[], warnings: ReturnType<typeof warning>[]) =>
+        faceTextOf({ description: described({ ...quotient, caveats }), warnings });
+
+    assert.deepEqual(
+        face(
+            [
+                caveat('official_donors_read', 'info'),
+                caveat('estimated', 'warn'),
+                caveat('some_repeated', 'warn'),
+                caveat('some_later_caveat', 'grave'),
+            ],
+            [
+                warning('official_donors_read', 'info'),
+                warning('some_info', 'info'),
+                warning('some_repeated', 'warn'),
+                warning('some_degraded', 'degraded'),
+                warning('some_later_severity', 'grave'),
+                warning('amounts_overlap', 'warn'),
+            ],
+        ),
+        {
+            cautions: [
+                'amounts_overlap.',
+                'estimated.',
+                'some_repeated.',
+                'some_later_caveat.',
+                'some_degraded.',
+                'some_later_severity.',
+            ],
+            notes: ['official_donors_read.', 'some_info.'],
+        },
+    );
+
+    // The severity sent decides, whatever the kind.
+    assert.deepEqual(face([caveat('reporters_summed', 'info')], []), {
+        cautions: [],
+        notes: ['reporters_summed.'],
+    });
+
+    // A caveat with none takes its warning's, and is a caution without one. The heavier of two holds.
+    for (const [own, sent, caution] of [
+        [undefined, undefined, true],
+        [undefined, 'info', false],
+        [undefined, 'warn', true],
+        ['info', 'warn', true],
+        ['warn', 'info', true],
+    ] as const) {
+        const { cautions, notes } = face(
+            [caveat('late', own)],
+            sent ? [warning('late', sent)] : [],
+        );
+
+        assert.deepEqual(caution ? cautions : notes, ['late.'], `${own} ${sent}`);
+        assert.equal(cautions.length + notes.length, 1);
+    }
 });

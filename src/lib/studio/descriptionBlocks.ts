@@ -24,7 +24,8 @@ import type {
 import { capitalise } from '../capitalise.ts';
 import { groupSourceCodes, type SourceCodeGroups } from '../sourceCodes.ts';
 import { shortDateText } from '../sources/updateDates.ts';
-import { type CardPeriod, formatPeriod, formatWindow, periodRow } from './period.ts';
+import { type CardPeriod, formatPeriod, formatWindow, lastPoint, periodRow } from './period.ts';
+import { shownUnit } from './statFace.ts';
 
 export type PanelRow = { label: string; value: string };
 
@@ -57,6 +58,8 @@ export type PanelIndicator = {
 /** The view of a card that carries no description. */
 export type LegacyView = {
     kind: 'legacy';
+    // How current the card's data is (`slotLineOf`).
+    live: string | null;
     citation: string | null;
     sources: PanelSource[];
     blocks: PanelBlock[];
@@ -129,6 +132,8 @@ export type DescribedView = {
     measure: { label: string; definition: string } | null;
     codes: SourceCodeGroups | null;
     rows: PanelRow[];
+    // How recent the card's data is (`recencyRows`).
+    recency: PanelRow[];
     terms: PanelTerms[];
     keepInMind: string[];
     from: string | null;
@@ -142,12 +147,20 @@ export type PanelView = LegacyView | DescribedView;
 
 /** Reads a description's `null` members against its gaps. A `null` with its
  *  path in `gaps` is unknown, and a `null` without is none. */
-export type Gaps = { unknown: (path: string) => boolean };
+export type Gaps = {
+    unknown: (path: string) => boolean;
+    /** Whether the thing at `path` has a name to show. One whose `label` is in
+     *  `gaps` is served with its id for a label. */
+    named: (path: string) => boolean;
+};
 
 export const gapsOf = (description: Description): Gaps => {
     const gaps = new Set(description.gaps);
 
-    return { unknown: (path) => gaps.has(path) };
+    return {
+        unknown: (path) => gaps.has(path),
+        named: (path) => !gaps.has(`${path}.label`),
+    };
 };
 
 /** A property's name as a plural label: "sector" reads "Sectors", "flow
@@ -181,31 +194,39 @@ const sameSide = (left: UnitSide, right: UnitSide): boolean => {
     return identity(left) === identity(right);
 };
 
-// A unit's price basis and whose prices deflated it, where the unit says:
-// "constant 2024 prices, donor prices".
-const priceWords = (unit: SimpleUnit): string | null => {
-    if (!unit.prices) {
-        return null;
-    }
+// A unit's price basis and whose prices deflated it, where the unit says and its
+// `label` does not: "constant 2024 prices, donor prices". The API's own labels
+// state them ("Constant 2024 US dollars, donor prices").
+const priceWords = (unit: SimpleUnit, label: string): string => {
+    const named = label.toLowerCase();
 
-    const prices =
-        unit.prices === 'constant' && unit.base_year !== undefined
-            ? `constant ${unit.base_year} prices`
-            : `${unit.prices} prices`;
-
-    return unit.deflation_basis ? `${prices}, ${unit.deflation_basis} prices` : prices;
+    return [
+        unit.prices &&
+            !named.includes(unit.prices) &&
+            (unit.prices === 'constant' && unit.base_year !== undefined
+                ? `constant ${unit.base_year} prices`
+                : `${unit.prices} prices`),
+        unit.prices &&
+            unit.deflation_basis &&
+            !named.includes(`${unit.deflation_basis} prices`) &&
+            `${unit.deflation_basis} prices`,
+    ]
+        .filter(Boolean)
+        .join(', ');
 };
 
 // One side of a composed unit, its price basis in brackets so the words stay
-// with their side: "Nigerian naira (constant 2024 prices, donor prices)".
-const sideWords = (side: UnitSide): string => {
+// with their side: "Nigerian naira (constant 2024 prices, donor prices)". A
+// denominator is one of its unit, so its `value` is 1.
+const sideWords = (side: UnitSide, value?: number): string => {
     if ('stat_var' in side) {
         return side.label;
     }
 
-    const prices = priceWords(side);
+    const label = shownUnit(side.label, value) ?? side.label;
+    const prices = priceWords(side, label);
 
-    return prices ? `${side.label} (${prices})` : side.label;
+    return prices ? `${label} (${prices})` : label;
 };
 
 /** A unit in words: its label with its price basis ("US dollars, constant
@@ -217,12 +238,13 @@ export const unitWords = (unit: DescriptionUnit): string => {
     if ('numerator' in unit) {
         return sameSide(unit.numerator, unit.denominator)
             ? 'Ratio'
-            : `${sideWords(unit.numerator)} per ${sideWords(unit.denominator)}`;
+            : `${sideWords(unit.numerator)} per ${sideWords(unit.denominator, 1)}`;
     }
 
-    const prices = priceWords(unit);
+    const label = shownUnit(unit.label) ?? unit.label;
+    const prices = priceWords(unit, label);
 
-    return prices ? `${unit.label}, ${prices}` : unit.label;
+    return prices ? `${label}, ${prices}` : label;
 };
 
 /** The licence of the description's source at `index` in words: as
@@ -247,12 +269,23 @@ export const licenceWords = (
 };
 
 const DOCUMENTATION_ROUTE = '/api/graph/documentation/';
+const DOCUMENTATION_V2_ROUTE = '/v2/graph/node/detail?';
+const GRAPH_ID = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/;
 
 /** The dcid a source's `documentation` route names, whose page on this site
  *  is /data/sources/<dcid>: the route's path after the documentation door,
  *  each segment decoded. Null for a route outside that door or one that
  *  does not decode. */
 export const documentedSource = (documentation: string | undefined): string | null => {
+    if (documentation?.startsWith(DOCUMENTATION_V2_ROUTE)) {
+        const ids = new URLSearchParams(documentation.slice(DOCUMENTATION_V2_ROUTE.length)).getAll(
+            'id',
+        );
+        const id = ids[0];
+
+        return ids.length === 1 && id && GRAPH_ID.test(id) ? id : null;
+    }
+
     if (!documentation?.startsWith(DOCUMENTATION_ROUTE)) {
         return null;
     }
@@ -287,8 +320,8 @@ export const isInputSource = (source: { content_version?: unknown }): boolean =>
  *  name, linked to the page of the source its document describes, then its
  *  licence as recorded. A computed version's inputs are no credit and stay
  *  out (`inputsOf`). */
-export const sourceEntries = (description: Description): PanelSource[] =>
-    description.sources.flatMap((source, index) =>
+export const sourceEntries = (description: Description): PanelSource[] => {
+    const entries = description.sources.flatMap((source, index) =>
         isInputSource(source)
             ? []
             : [
@@ -303,10 +336,31 @@ export const sourceEntries = (description: Description): PanelSource[] =>
               ],
     );
 
-/** What a computed card's calculation used: each input version by name, once. */
-export const inputsOf = (description: Description): string[] => [
-    ...new Set(description.sources.filter(isInputSource).map((source) => source.label)),
-];
+    // Two series can cite one source, which would read as a repeat.
+    return entries.filter(
+        (entry, index) =>
+            entries.findIndex(
+                ({ name, page, meta }) =>
+                    name === entry.name && page === entry.page && meta === entry.meta,
+            ) === index,
+    );
+};
+
+/** What a computed card's calculation used: each input version by name, once.
+ *  A card whose sources list no input takes those its citation names. */
+export const inputsOf = (description: Description): string[] => {
+    const { named } = gapsOf(description);
+    const { sources, cite } = description;
+    const listed = sources.some(isInputSource)
+        ? sources.map((source, index) =>
+              isInputSource(source) && named(`sources.${index}`) ? source.label : null,
+          )
+        : (cite.inputs ?? []).map(({ label }, index) =>
+              named(`cite.inputs.${index}`) ? label : null,
+          );
+
+    return [...new Set(listed.filter((label) => label != null))];
+};
 
 /** The span a description says its card draws: the drawn period, else the
  *  period it covers. A card saved before the platform stated period fields
@@ -329,16 +383,19 @@ export const aboutRows = (
     saved: { start: string; end: string; grain?: string } | null = describedSpan(description),
 ): PanelRow[] => {
     const { about } = description;
+    const { named } = gapsOf(description);
     const when = periodRow(period, saved);
 
     return [
-        ...(about.drawn?.dimensions ?? []).flatMap(({ property, count, values }) =>
-            values || count === 0
+        ...(about.drawn?.dimensions ?? []).flatMap(({ property, count, values }, index) =>
+            values || !count || !named(`about.drawn.dimensions.${index}.property`)
                 ? []
                 : [{ label: pluralLabel(property.label), value: String(count) }],
         ),
         ...(when ? [when] : []),
-        ...(about.unit ? [{ label: 'Unit', value: unitWords(about.unit) }] : []),
+        ...(about.unit && !unitUnknown(description)
+            ? [{ label: 'Unit', value: unitWords(about.unit) }]
+            : []),
     ];
 };
 
@@ -360,6 +417,15 @@ const codesOf = (
     codes: readonly DescriptionSourceCode[] | undefined,
 ): SourceCodeGroups | null => groupSourceCodes(codes ?? [], publisherOf(description));
 
+// Whether the unit, or a side of a composed one, is not known by name.
+const unitUnknown = (description: Description): boolean => {
+    const { unknown, named } = gapsOf(description);
+
+    return description.about.unit
+        ? !['about.unit', 'about.unit.numerator', 'about.unit.denominator'].every(named)
+        : unknown('about.unit');
+};
+
 const termOf =
     (description: Description) =>
     (value: DrawnValue, index: number): PanelTerm => ({
@@ -374,10 +440,14 @@ const termOf =
 // definition.
 const shownValues = (description: Description) => {
     const { about } = description;
-    const drawn = (about.drawn?.dimensions ?? []).filter(
-        (dimension) => dimension.values && dimension.values.length > 0,
-    );
+    const drawn = (about.drawn?.dimensions ?? [])
+        .map((dimension, index) => ({
+            ...dimension,
+            named: gapsOf(description).named(`about.drawn.dimensions.${index}.property`),
+        }))
+        .filter(({ values }) => values && values.length > 0);
     const defined = (about.fixed ?? [])
+        .filter((_, index) => gapsOf(description).named(`about.fixed.${index}.value`))
         .map(({ value }) => value)
         .filter((value) => value.definition !== undefined);
 
@@ -390,9 +460,9 @@ const shownValues = (description: Description) => {
  *  values its version is fixed to that carry a definition. */
 export const termLists = (description: Description): PanelTerms[] => {
     const { drawn: listed, defined } = shownValues(description);
-    const drawn = listed.map(({ property, values = [] }): PanelTerms => ({
+    const drawn = listed.map(({ property, named, values = [] }): PanelTerms => ({
         key: `drawn:${property.ref}`,
-        label: listed.length > 1 ? pluralLabel(property.label) : 'Shows',
+        label: listed.length > 1 && named ? pluralLabel(property.label) : 'Shows',
         terms: values.map(termOf(description)),
     }));
 
@@ -464,15 +534,12 @@ const reachLine = (description: Description): string[] => {
  *  no caveat of that kind says so, how many series reach the latest period
  *  when some do not, and a sentence when the unit is unknown. */
 export const keepInMind = (description: Description): string[] => {
-    const unitUnknown =
-        description.about.unit === null && gapsOf(description).unknown('about.unit');
-
     return [
         ...description.caveats.map((caveat) => caveat.text),
         ...countLine(description, 'estimated', description.freshness.estimated_values),
         ...countLine(description, 'provisional', description.freshness.provisional_values),
         ...reachLine(description),
-        ...(unitUnknown ? [UNIT_UNKNOWN] : []),
+        ...(unitUnknown(description) ? [UNIT_UNKNOWN] : []),
     ];
 };
 
@@ -497,34 +564,61 @@ export const dateWords = (date: string): string => {
     return parsed ? DATE.format(parsed) : date;
 };
 
-/** The calendar date (`2026-10-12`) a moment falls on in the reader's own
- *  time zone, as the snapshot banner reads it. */
-export const localDay = (moment: Date): string =>
-    [
-        String(moment.getFullYear()).padStart(4, '0'),
-        String(moment.getMonth() + 1).padStart(2, '0'),
-        String(moment.getDate()).padStart(2, '0'),
-    ].join('-');
+/** The calendar date (`2026-10-12`) a moment falls on in UTC, the day every
+ *  date in a citation is given in. */
+export const utcDay = (moment: Date | string): string =>
+    new Date(moment).toISOString().slice(0, 10);
+
+/** The day a snapshot is of: when its slot began to show the card. Null when
+ *  the share's history does not say, so the citation gives no date.
+ *  The day the share was made is no stand-in: a live share made a snapshot
+ *  later serves newer data. */
+export const snapshotAsOfOf = (snapshot: { servedAt?: string } | undefined): string | null => {
+    const at = snapshot?.servedAt;
+
+    return at && !Number.isNaN(Date.parse(at)) ? utcDay(at) : null;
+};
+
+// The day a card's data was read from its sources, or null when its
+// description states no calendar date.
+const dataReadOn = ({ cite }: { cite: Pick<Description['cite'], 'retrieved'> }): Date | null =>
+    cite.retrieved ? calendarDate(cite.retrieved) : null;
+
+/** How recent a described card's data is, in the rows an older card has: the
+ *  last period it reaches, then the day it was read from its sources. Each is left out when the description states
+ *  none. */
+export const recencyRows = (description: Description): PanelRow[] => {
+    const { latest_period: latest } = description.freshness;
+    const read = dataReadOn(description);
+
+    return [
+        ...(latest ? [{ label: 'Data through', value: lastPoint(latest) }] : []),
+        ...(read ? [{ label: 'Last refreshed', value: DATE.format(read) }] : []),
+    ];
+};
 
 const LIVE_NOTE = 'A live link can show new numbers later.';
 
 /** The citation's short form, the description's line, and its
- *  reference-list form: `{text}. "{title}" [dataset]. Retrieved {date}.`,
- *  where the date is the day the reader reads the card (`retrievedOn`).
- *  Cited from a snapshot share (`snapshotUrl`), the short form ends `.
- *  {url}` and the full form ` from {url} (snapshot, data as of {date}).`,
- *  the date the snapshot captured its data (`snapshotAsOf`), or
- *  `(snapshot)` alone when that date is unknown. Cited from a live page
- *  (`pageUrl`), both forms name its address as they name a snapshot's,
- *  with no snapshot note. Only the card's owner (`canShare`), who can make
- *  a snapshot, is offered one while the citation names none. A citation
- *  with no author (`text` empty) gives its quoted title in place of both,
- *  as `"{title}". Retrieved {date}.`. It reads the description's `cite` and
- *  `rendering` alone, so a citation the Library stored cites through it
- *  too. */
+ *  reference-list form, `{text}. "{title}" [dataset].` and then a date. Cited
+ *  from an address, a snapshot share's (`snapshotUrl`) or a live page's
+ *  (`pageUrl`), both forms name it, and the date is the day the reader opens
+ *  it (`retrievedOn`), as `Retrieved {date} from {url}.`. The address is
+ *  followed by `(data as of {date})`, the day the card's data was read from its
+ *  sources (`cite.retrieved`), left out when that is not known. A snapshot's
+ *  gives `(snapshot, data as of {date})`, else `(snapshot of {date})`, the day
+ *  it began to show the card (`snapshotAsOf`), or `(snapshot)` when neither is
+ *  known.
+ *  With no address the date is the day the data was read, as
+ *  `Retrieved {date}.`, left out when the description states none. Only the
+ *  card's owner (`canShare`), who can make a snapshot, is offered one while
+ *  the citation names none. A citation with no author (`text` empty) gives its
+ *  quoted title in place of both, and one with no title is `{text} [dataset]`.
+ *  It reads the description's `cite` and `rendering` alone, so a citation the
+ *  Library stored cites through it too. */
 export const citeForms = (
     description: {
-        cite: Pick<Description['cite'], 'text' | 'title'>;
+        cite: Pick<Description['cite'], 'text' | 'title' | 'retrieved'>;
         rendering?: Description['rendering'];
     },
     {
@@ -536,22 +630,30 @@ export const citeForms = (
     }: PanelOptions,
 ): PanelCite => {
     const { cite } = description;
-    const asOf = snapshotAsOf && calendarDate(snapshotAsOf);
-    const snapshot = asOf ? `snapshot, data as of ${shortDateText(asOf)}` : 'snapshot';
+    const read = dataReadOn(description);
+    const dataDay = read && `data as of ${shortDateText(read)}`;
+    const madeOn = snapshotAsOf ? calendarDate(snapshotAsOf) : null;
+    const snapshot = dataDay
+        ? `snapshot, ${dataDay}`
+        : madeOn
+          ? `snapshot of ${shortDateText(madeOn)}`
+          : 'snapshot';
     const url = snapshotUrl || pageUrl;
-    const from = snapshotUrl
-        ? ` from ${snapshotUrl} (${snapshot})`
-        : pageUrl
-          ? ` from ${pageUrl}`
+    const note = snapshotUrl ? snapshot : dataDay;
+    const dated = url
+        ? ` Retrieved ${dateWords(retrievedOn)} from ${url}${note ? ` (${note})` : ''}.`
+        : read
+          ? ` Retrieved ${DATE.format(read)}.`
           : '';
 
     // A citation that names no author (`text` empty) is its title alone.
     const lead = cite.text || `"${cite.title}"`;
-    const work = cite.text ? `${cite.text}. "${cite.title}" [dataset]` : lead;
+    const named = cite.title ? `${cite.text}. "${cite.title}"` : cite.text;
+    const work = cite.text ? `${named} [dataset]` : lead;
 
     return {
         short: url ? `${lead}. ${url}` : lead,
-        full: `${work}. Retrieved ${dateWords(retrievedOn)}${from}.`,
+        full: `${work}.${dated}`,
         offer:
             canShare && !snapshotUrl
                 ? { note: description.rendering === 'live' ? LIVE_NOTE : null }
@@ -562,13 +664,23 @@ export const citeForms = (
 // A step of the source's own pipeline, which its page tells.
 const SOURCE_STEP = 'source_step';
 
-// The gaps that say a list of steps is unknown: the whole list, the
-// version's own steps, or the source pipeline's.
-const STEP_GAPS = ['steps', 'steps.version', 'steps.source_pipeline'];
+// The gaps that say the card's own steps are unknown: the whole list, or
+// the version's.
+const STEP_GAPS = ['steps', 'steps.version'];
+// The gap that says the source pipeline's steps are unknown. The source's page
+// tells those, so the panel mentions it only when it has no step to list.
+const PIPELINE_GAP = 'steps.source_pipeline';
 const STEPS_UNKNOWN = 'The steps behind these figures are not known.';
 
-const ownSteps = (description: Description): ServedStep[] =>
-    (description.steps ?? []).filter((step) => step.op !== SOURCE_STEP);
+// The card's own steps. An input without a name is left out of its step, whose
+// sentence then says what it did.
+const ownSteps = (description: Description): ServedStep[] => {
+    const { named } = gapsOf(description);
+
+    return (description.steps ?? [])
+        .filter((step) => step.op !== SOURCE_STEP)
+        .map((step) => (named(`steps.${step.id}.input`) ? step : { ...step, input: undefined }));
+};
 
 // The operations that divide one step's values by another's.
 const DIVIDING_OPS = new Set(['quotient', 'share']);
@@ -667,9 +779,12 @@ export const stepRows = (description: Description): PanelStep[] => {
  *  page. */
 export const madeOf = (description: Description): PanelMade | null => {
     const gaps = gapsOf(description);
+    const steps = stepRows(description);
+    const unknown =
+        STEP_GAPS.some(gaps.unknown) || (steps.length === 0 && gaps.unknown(PIPELINE_GAP));
     const made: PanelMade = {
-        steps: stepRows(description),
-        notes: STEP_GAPS.some(gaps.unknown) ? [STEPS_UNKNOWN] : [],
+        steps,
+        notes: unknown ? [STEPS_UNKNOWN] : [],
         pages: sourceEntries(description).flatMap(({ key, name, page }) =>
             page ? [{ key, name: `How ${name} data is processed`, page }] : [],
         ),
@@ -679,27 +794,31 @@ export const madeOf = (description: Description): PanelMade | null => {
 };
 
 /** Whether a description is of a computed version, or of a card drawn from
- *  one, by the schema's own test on its `describes.kind` and its `cite.id`
- *  in the `ops_` family. It takes the two members as saved, so the card face
- *  asks without reading the whole description. */
-export const isComputedBy = (kind: unknown, citeId: unknown): boolean =>
-    kind === 'computed_version' || (typeof citeId === 'string' && citeId.startsWith('ops_'));
+ *  one: by its `describes.kind`, by a `cite.id` in the `ops_` family, or by
+ *  the `cite.inputs` a v2 calculation lists, whose id is a `spec_` like any
+ *  dataset's. It takes the members as saved, so the card face asks without
+ *  reading the whole description. */
+export const isComputedBy = (kind: unknown, citeId: unknown, citeInputs: unknown): boolean =>
+    kind === 'computed_version' ||
+    (typeof citeId === 'string' && citeId.startsWith('ops_')) ||
+    (Array.isArray(citeInputs) && citeInputs.length > 0);
 
 /** Whether the description is of a computed version, or of a card drawn
  *  from one (`isComputedBy`). */
 export const isComputed = (description: Description): boolean =>
-    isComputedBy(description.describes.kind, description.cite.id);
+    isComputedBy(description.describes.kind, description.cite.id, description.cite.inputs);
 
 const COMPUTED_BY = 'Computed by the Development Finance Observatory.';
 
 export type PanelOptions = {
-    // The day the reader reads the card (`2026-10-12`), in their own time
-    // zone, which the full citation gives as its retrieval date.
+    // The UTC day the reader opens the card (`2026-10-12`), which the full citation gives as the day they retrieved the
+    // address it names.
     retrievedOn: string;
     // The link of the snapshot share the card is shown on, which the full
     // citation names.
     snapshotUrl?: string | null;
-    // The day that snapshot captured its data (`2026-09-28`), when known.
+    // The day that snapshot began to show the card (`2026-09-28`), when known,
+    // which a card whose description states no read date gives.
     snapshotAsOf?: string | null;
     // The address of the live page the card is cited from, which both
     // forms name. A snapshot's link (`snapshotUrl`) takes its place.
@@ -707,6 +826,9 @@ export type PanelOptions = {
     // Whether the viewer owns the card and can share it, so is told how to
     // get a link to cite.
     canShare?: boolean;
+    // What the slot a share draws the card from says of how current its data
+    // is (`slotLineOf`).
+    slotLine?: string | null;
     // The card's period fields, which the period row reads (`periodRow`).
     period?: CardPeriod;
     // The span a card saved without period fields shows (`infoPanel.ts`
@@ -723,6 +845,7 @@ export const describedPanel = (
         snapshotUrl = null,
         snapshotAsOf = null,
         canShare = false,
+        slotLine = null,
         period = {},
         savedSpan,
     }: PanelOptions,
@@ -733,13 +856,14 @@ export const describedPanel = (
     return {
         kind: 'described',
         title: description.title,
-        live: description.rendering === 'live' ? 'Drawn live from the latest data' : null,
+        live: slotLine,
         calculation,
         measure: measure?.definition
             ? { label: capitalise(measure.label), definition: measure.definition }
             : null,
         codes: unlistedCodes(description),
         rows: aboutRows(description, period, savedSpan ?? describedSpan(description)),
+        recency: recencyRows(description),
         terms,
         keepInMind: keepInMind(description),
         from: isComputed(description) ? COMPUTED_BY : null,

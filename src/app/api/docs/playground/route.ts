@@ -1,11 +1,13 @@
 import { NextRequest } from 'next/server';
 
-import * as datasetDocuments from '@/app/api/v1/datasets/[...path]/route';
-import * as datasetMint from '@/app/api/v1/datasets/route';
-import * as graph from '@/app/api/v1/graph/[...path]/route';
-import * as components from '@/app/api/v1/presentation/components/[[...path]]/route';
-import * as shares from '@/app/api/v1/presentation/shares/[[...path]]/route';
-import * as search from '@/app/api/v1/search/[...path]/route';
+import {
+    components,
+    datasetDocuments,
+    datasetMint,
+    graph,
+    search,
+    shares,
+} from '@/lib/proxy/legacyPublicRoutes';
 import * as codes from '@/app/codes/[code]/route';
 import { refuseCrossOrigin } from '@/lib/apiKeys/sameOrigin';
 import { apiReferenceServed } from '@/lib/docs/reference/reference';

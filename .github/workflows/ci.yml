@@ -4,8 +4,10 @@ name: CI
 # check, filtering by path would leave a docs-only PR without a triggered run,
 # and the merge would block forever. A draft pull request runs nothing.
 # Marking it ready starts the run. deploy.yml calls this workflow on every
-# push to dev and deploys only when it passes. main moves through a pull
-# request whose own run tested the merge, so main runs no push build.
+# push to dev and deploys only when it passes. deploy-v2.yml calls it on a
+# push to v2 unless scripts/passed-tree.mjs finds that it passed on the same
+# tree on the merged pull request. main moves through a pull request whose
+# own run tested the merge, so main runs no push build.
 #
 # The jobs run in parallel, each on its own checkout and install. The `ci`
 # job waits for all of them and is the check the branch rulesets require.
@@ -15,11 +17,11 @@ name: CI
 # plus `lint:css` (stylelint).
 
 on:
-    # fix/** and feat/** cover a stacked PR, whose base is the branch below it.
+    # A stacked PR targets the branch below it.
     # `ready_for_review` starts the run when a draft is marked ready.
     pull_request:
-        branches: [main, dev, 'fix/**', 'feat/**']
-        types: [opened, synchronize, reopened, ready_for_review]
+        branches: [main, dev, v2, v2-both, 'fix/**', 'feat/**', 'refactor/**', 'cc/**']
+        types: [opened, synchronize, reopened, ready_for_review, edited]
     workflow_call: {}
 
 # A new push to a pull request cancels its running checks. Each dev commit
@@ -59,13 +61,13 @@ jobs:
             - name: Install
               run: pnpm install --frozen-lockfile
 
-            # vendor/developmentfinance-client.provenance.json names the sdk
-            # commit and the spec-kit revision the vendored client was built
-            # from; the commit that vendored the tarball must name the same sdk
-            # commit in its subject. See "API client package" in
-            # docs/development.md.
+            # Check the package against the sdk commit and the contract it
+            # pins in apis. A release to main must use integrated revisions.
             - name: Check client provenance
-              run: pnpm check:client-provenance
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  TARGET: ${{ github.base_ref == 'main' && 'main' || 'v2' }}
+              run: pnpm check:client-provenance --upstream "$TARGET"
 
             - name: Lint
               run: pnpm lint
@@ -75,6 +77,9 @@ jobs:
 
             - name: Typecheck
               run: pnpm typecheck
+
+            - name: Verify the v1 removal manifest
+              run: pnpm test:v1-removal
 
     test:
         if: github.event.pull_request.draft != true
@@ -119,7 +124,10 @@ jobs:
                   PGPORT: 5432
                   PGUSER: postgres
                   PGPASSWORD: postgres
-              run: pnpm test
+                  DFO_V2_REPLY_CHECK: enforce
+              run: |
+                  pnpm test
+                  pnpm test:v1-removal --tests
 
     # Each shard builds the site itself, which takes about as long as
     # passing .next between jobs would, and keeps the standalone server's
@@ -198,6 +206,15 @@ jobs:
             - name: Install headless Chromium
               run: pnpm exec playwright-core install --with-deps --only-shell chromium
 
+            - name: Browse the website after removing v1
+              if: matrix.shard == 1
+              env:
+                  PGHOST: localhost
+                  PGPORT: 5432
+                  PGUSER: postgres
+                  PGPASSWORD: postgres
+              run: pnpm test:v1-removal --browser
+
             - name: Studio replay
               env:
                   PGHOST: localhost
@@ -205,6 +222,7 @@ jobs:
                   PGUSER: postgres
                   PGPASSWORD: postgres
                   STUDIO_REPLAY_SHARD: ${{ matrix.shard }}/2
+                  DFO_V2_REPLY_CHECK: enforce
               run: pnpm test:studio-replay
 
             # Every docs URL of the fixture corpus (e2e/docs/urls.test.ts),
@@ -280,7 +298,9 @@ jobs:
                   pnpm build:export-events
                   pnpm build:migrate-shares
                   pnpm build:check-library-shares
+                  pnpm build:erase-conversations
                   pnpm build:backfill-card-cites
+                  pnpm build:collect-identity-references
 
             - name: Smoke test bundles
               run: scripts/check-bundles.sh

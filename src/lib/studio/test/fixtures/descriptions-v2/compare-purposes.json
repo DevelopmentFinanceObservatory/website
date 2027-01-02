@@ -1,0 +1,254 @@
+{
+    "describes": {
+        "kind": "card_revision",
+        "component_id": "comp_01MAQ3XTTW58P38YDGRDG2AAQX",
+        "revision": 1
+    },
+    "title": "Gross disbursements for ODA for health and population policy, programme, and reproductive health minus gross disbursements for ODA for education, 2020 to 2023",
+    "lead": null,
+    "about": {
+        "drawn": {
+            "dimensions": [],
+            "series": 1,
+            "period": {
+                "start": "2020",
+                "end": "2023",
+                "grain": "year"
+            }
+        },
+        "unit": {
+            "ref": "CurrencyUSD",
+            "label": "US dollars"
+        }
+    },
+    "sources": [
+        {
+            "ref": "provenance/OECDCreditorReportingSystem",
+            "label": "OECD Creditor Reporting System (CRS)",
+            "publisher": "OECD",
+            "licence": "OECD Terms and Conditions",
+            "series": 1,
+            "documentation": "/v2/graph/node/detail?id=provenance%2FOECDCreditorReportingSystem"
+        }
+    ],
+    "freshness": {
+        "latest_period": "2023",
+        "series_reaching_it": 1,
+        "estimated_values": null,
+        "provisional_values": null,
+        "partial_periods": null
+    },
+    "steps": [
+        {
+            "id": "s1",
+            "op": "retrieve",
+            "input": {
+                "id": "spec_5234c093be7da484160efaed4cf06a4e",
+                "content_version": "cv_219185957b15a40193d776d93604e14b",
+                "label": "Gross disbursements for ODA for education"
+            },
+            "options": {
+                "groupby": {
+                    "by": ["time_period"],
+                    "op": "sum"
+                }
+            },
+            "text": "Retrieved gross disbursements for ODA for education."
+        },
+        {
+            "id": "s2",
+            "op": "sum_variables",
+            "input": "s1",
+            "policy": "sum_family_members",
+            "summed": {
+                "count": 85,
+                "variables": []
+            },
+            "text": "Summed 85 variables."
+        },
+        {
+            "id": "s3",
+            "op": "aggregate",
+            "input": "s2",
+            "policy": "aggregate_skip_absent_grain_cells",
+            "params": {
+                "aggregation": "sum",
+                "group_by": ["time_period"]
+            },
+            "kept": {
+                "groups": 4,
+                "periods": 4
+            },
+            "left_out": [],
+            "period_coverage": [
+                {
+                    "period": "2020",
+                    "entities": 71
+                },
+                {
+                    "period": "2021",
+                    "entities": 79
+                },
+                {
+                    "period": "2022",
+                    "entities": 86
+                },
+                {
+                    "period": "2023",
+                    "entities": 81
+                }
+            ],
+            "unit": {
+                "ref": "CurrencyUSD",
+                "label": "US dollars"
+            },
+            "text": "Aggregated gross disbursements for ODA for education, skipping absent values: each year's total covers 71 to 86 entities."
+        },
+        {
+            "id": "s4",
+            "op": "retrieve",
+            "input": {
+                "id": "spec_e30760a4a9af25e9c3934b66623a2df5",
+                "content_version": "cv_d840cd2dcff3ef4dcd3609bfc83fbf5b",
+                "label": "Gross disbursements for ODA for health and population policy, programme, and reproductive health"
+            },
+            "options": {
+                "groupby": {
+                    "by": ["crsPurpose", "time_period"],
+                    "op": "sum"
+                }
+            },
+            "text": "Retrieved gross disbursements for ODA for health and population policy, programme, and reproductive health."
+        },
+        {
+            "id": "s5",
+            "op": "sum_variables",
+            "input": "s4",
+            "policy": "sum_family_members",
+            "summed": {
+                "count": 132,
+                "variables": []
+            },
+            "text": "Summed 132 variables."
+        },
+        {
+            "id": "s6",
+            "op": "aggregate",
+            "input": "s5",
+            "policy": "aggregate_skip_absent_grain_cells",
+            "params": {
+                "aggregation": "sum",
+                "group_by": ["time_period"]
+            },
+            "kept": {
+                "groups": 4,
+                "periods": 4
+            },
+            "left_out": [],
+            "period_coverage": [
+                {
+                    "period": "2020",
+                    "entities": 320
+                },
+                {
+                    "period": "2021",
+                    "entities": 350
+                },
+                {
+                    "period": "2022",
+                    "entities": 352
+                },
+                {
+                    "period": "2023",
+                    "entities": 347
+                }
+            ],
+            "unit": {
+                "ref": "CurrencyUSD",
+                "label": "US dollars"
+            },
+            "text": "Aggregated gross disbursements for ODA for health and population policy, programme, and reproductive health, skipping absent values: each year's total covers 320 to 352 entities."
+        },
+        {
+            "id": "s7",
+            "op": "compare",
+            "stat_var": "ops_aa845a1aaf8678b6222dab1bd153c165",
+            "inputs": {
+                "left": "s3",
+                "right": "s6"
+            },
+            "sides": {
+                "left": {},
+                "right": {}
+            },
+            "policy": "compare_intersect_periods",
+            "params": {},
+            "kept": {
+                "periods": 4
+            },
+            "left_out": [],
+            "unit": {
+                "ref": "CurrencyUSD",
+                "label": "US dollars"
+            },
+            "text": "Calculated gross disbursements for ODA for health and population policy, programme, and reproductive health minus gross disbursements for ODA for education for each year both report."
+        },
+        {
+            "id": "s8",
+            "op": "select",
+            "input": {
+                "id": "spec_3a2b291f76c5e368b965f244ec41ac8b",
+                "content_version": "cv_10eed8abfd871055a5f3d77a1b965623",
+                "label": "Gross disbursements for ODA for health and population policy, programme, and reproductive health minus gross disbursements for ODA for education"
+            },
+            "policy": "card_selection",
+            "params": {
+                "coordinates": {
+                    "stat_var": ["ops_aa845a1aaf8678b6222dab1bd153c165"]
+                },
+                "window": {
+                    "end": "2023",
+                    "start": "2020"
+                }
+            },
+            "kept": {
+                "series": 1
+            },
+            "text": "Drew 1 series of gross disbursements for ODA for health and population policy, programme, and reproductive health minus gross disbursements for ODA for education, 2020 to 2023."
+        }
+    ],
+    "caveats": [],
+    "cite": {
+        "component_id": "comp_01MAQ3XTTW58P38YDGRDG2AAQX",
+        "revision": 1,
+        "title": "Gross disbursements for ODA for health and population policy, programme, and reproductive health minus gross disbursements for ODA for education",
+        "text": "OECD Creditor Reporting System (CRS) (2026), processed by the Development Finance Observatory",
+        "id": "spec_3a2b291f76c5e368b965f244ec41ac8b",
+        "content_version": "cv_10eed8abfd871055a5f3d77a1b965623",
+        "retrieved": "2026-12-25",
+        "data": "/v2/datasets/spec_3a2b291f76c5e368b965f244ec41ac8b/versions/cv_10eed8abfd871055a5f3d77a1b965623",
+        "inputs": [
+            {
+                "id": "spec_5234c093be7da484160efaed4cf06a4e",
+                "content_version": "cv_219185957b15a40193d776d93604e14b",
+                "label": "Gross disbursements for ODA for education"
+            },
+            {
+                "id": "spec_e30760a4a9af25e9c3934b66623a2df5",
+                "content_version": "cv_d840cd2dcff3ef4dcd3609bfc83fbf5b",
+                "label": "Gross disbursements for ODA for health and population policy, programme, and reproductive health"
+            }
+        ]
+    },
+    "gaps": [
+        "steps.source_pipeline",
+        "lead",
+        "freshness.estimated_values",
+        "freshness.provisional_values",
+        "freshness.partial_periods"
+    ],
+    "built_from": {
+        "facts_schema": 1,
+        "vocabulary": "voc_55f178cf550995ea6857f0ac249a6dfb"
+    }
+}

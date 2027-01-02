@@ -1,0 +1,244 @@
+'use client';
+
+import { use, useEffect, useEffectEvent, useState } from 'react';
+
+import styles from '../DataSearch.module.scss';
+
+import { CiteAs } from './AboutAnswer';
+import { FileActions } from './FileActions';
+import { PreviewGrid, SearchGuestContext } from './PartView';
+
+import Button from '@/components/atoms/Button/Button';
+import {
+    openVersions,
+    openedShareOf,
+    seriesRows,
+    shareTargets,
+    versionCautions,
+    versionDownloads,
+    versionFailureText,
+    versionHeading,
+    type OpenedShare,
+    type OpenedVersion,
+    type UnopenedVersion,
+    type VersionTarget,
+} from '@/lib/search/v2/versionOpen';
+import { withdrawnLinkText } from '@/lib/search/withdrawn';
+
+const SavedFile = ({ href }: { href: string }) => (
+    <Button variant="outline" small href={href} prefetch={false} download>
+        Download saved file
+    </Button>
+);
+
+const VersionFacts = ({ opened }: { opened: OpenedVersion }) => {
+    const { facts } = opened;
+    const { title, description } = versionHeading(facts);
+    const series = seriesRows(facts);
+    const cautions = versionCautions(facts);
+    const savedFile = opened.target.savedFileHref;
+    const downloads = savedFile ? [] : versionDownloads(facts);
+    const csv = downloads.find(({ format, pending }) => format === 'csv' && !pending);
+
+    return (
+        <div className={styles.results}>
+            {opened.target.question && <p className={styles.eyebrow}>{opened.target.question}</p>}
+            {title && <p className={styles.resultsTitle}>{title}</p>}
+            {description && <p className={styles.stepsLine}>{description}</p>}
+            {opened.target.liveFallback && (
+                <p className={styles.stepsLine}>
+                    This older snapshot did not store a version. These figures are live data.
+                </p>
+            )}
+            {opened.instead && (
+                <p className={styles.stepsLine}>
+                    {opened.instead === 'latest'
+                        ? 'The version this link names is no longer kept. This is the latest data.'
+                        : 'This version was replaced. These are the figures of the version that replaced it.'}
+                </p>
+            )}
+            {cautions.length > 0 && (
+                <ul aria-label="Warnings">
+                    {cautions.map((text) => (
+                        <li key={text} className={styles.stepsLine}>
+                            {text}
+                        </li>
+                    ))}
+                </ul>
+            )}
+            {series.length > 0 && (
+                <div className={styles.seriesTable} role="region" aria-label="Series" tabIndex={0}>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th scope="col">Series</th>
+                                <th scope="col">Unit</th>
+                                <th scope="col">Span</th>
+                                <th scope="col">Latest</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {series.map((row, index) => (
+                                <tr key={`${row.label}-${index}`}>
+                                    <td>{row.label}</td>
+                                    <td>{row.unit ?? '—'}</td>
+                                    <td>{row.points}</td>
+                                    <td>{row.latest}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            )}
+            <PreviewGrid
+                rows={{
+                    items: facts.preview ?? [],
+                    amounts_unit: facts.amounts_unit,
+                    total: { ...facts.coverage, dimensions: facts.dimensions },
+                }}
+            />
+            {facts.cite_text && <CiteAs text={facts.cite_text} />}
+            <FileActions
+                csv={
+                    csv &&
+                    (async () => ({ dataset: opened.dataset, version: facts.id, open: csv.href }))
+                }
+                downloads={downloads.map((link) => (
+                    <Button
+                        key={link.format}
+                        variant="outline"
+                        small
+                        href={link.href}
+                        prefetch={false}
+                        download
+                        aria-disabled={link.pending || undefined}
+                    >
+                        {`Download ${link.label}`}
+                    </Button>
+                ))}
+            >
+                {savedFile && <SavedFile href={savedFile} />}
+            </FileActions>
+        </div>
+    );
+};
+
+type Opened =
+    | { phase: 'loading' }
+    | { phase: 'failed'; text: string }
+    | {
+          phase: 'ready';
+          withdrawnParts: number[];
+          title: string | null;
+          versions: (OpenedVersion | UnopenedVersion)[];
+      };
+
+const readShare = async (id: string, signal: AbortSignal): Promise<OpenedShare | null> => {
+    const res = await fetch(`/api/share/${encodeURIComponent(id)}`, { signal });
+
+    return res.ok ? openedShareOf(await res.json(), id) : null;
+};
+
+/**
+ * A share or dataset link opened on the `/v2` version path
+ * (src/lib/search/v2/versionOpen): each part's version facts, its series,
+ * its first rows and its files, or a line for one that did not open. The
+ * parent keys it by the link, so another link mounts a fresh view.
+ */
+export const OpenedLinkView = ({
+    link,
+}: {
+    link: { kind: 'share'; id: string } | { kind: 'datasets'; targets: VersionTarget[] };
+}) => {
+    const guest = use(SearchGuestContext);
+    const [opened, setOpened] = useState<Opened>({ phase: 'loading' });
+    const key = link.kind === 'share' ? `share:${link.id}` : JSON.stringify(link.targets);
+
+    // Reads the link's parts; the effect sets `opened` once the read ends,
+    // unless its signal aborted first.
+    const open = useEffectEvent(async (signal: AbortSignal): Promise<Opened> => {
+        try {
+            const share = link.kind === 'share' ? await readShare(link.id, signal) : null;
+
+            if (link.kind === 'share' && !share) {
+                return { phase: 'failed', text: 'There is no such share.' };
+            }
+
+            const targets = share
+                ? shareTargets(share)
+                : link.kind === 'datasets'
+                  ? link.targets
+                  : [];
+            const versions = await openVersions(targets, { signal, guest });
+
+            return {
+                phase: 'ready',
+                title: share?.query ?? null,
+                versions,
+                withdrawnParts: share?.withdrawnParts ?? [],
+            };
+        } catch (error) {
+            return { phase: 'failed', text: versionFailureText(error, guest) };
+        }
+    });
+
+    useEffect(() => {
+        const controller = new AbortController();
+
+        void open(controller.signal).then((result) => {
+            if (!controller.signal.aborted) {
+                setOpened(result);
+            }
+        });
+
+        return () => controller.abort();
+    }, [key]);
+
+    if (opened.phase === 'loading') {
+        return (
+            <p className={styles.stepsLine} aria-live="polite">
+                Opening the data…
+            </p>
+        );
+    }
+
+    if (opened.phase === 'failed') {
+        return <p className={styles.errorLine}>{opened.text}</p>;
+    }
+
+    return (
+        <>
+            {opened.title && <h1 className={styles.query}>{opened.title}</h1>}
+            {opened.withdrawnParts.map((index) => (
+                <p key={index} className={styles.resultsEmpty}>
+                    The data for part {index + 1} was withdrawn.
+                </p>
+            ))}
+            {opened.versions.map((version) =>
+                version.facts ? (
+                    <VersionFacts key={version.target.partIndex} opened={version} />
+                ) : (
+                    <div key={version.target.partIndex} className={styles.results}>
+                        {(version.target.question || opened.versions.length > 1) && (
+                            <p className={styles.eyebrow}>
+                                {version.target.question ?? version.target.dataset}
+                            </p>
+                        )}
+                        <p
+                            className={
+                                version.failure === null ? styles.resultsEmpty : styles.errorLine
+                            }
+                        >
+                            {version.failure ?? withdrawnLinkText(version.target.version)}
+                        </p>
+                        {version.savedFileHref && (
+                            <div className={styles.actions}>
+                                <SavedFile href={version.savedFileHref} />
+                            </div>
+                        )}
+                    </div>
+                ),
+            )}
+        </>
+    );
+};

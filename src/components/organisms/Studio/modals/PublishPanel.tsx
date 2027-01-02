@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 
 import styles from './PublishPanel.module.scss';
 import type { ShareScope } from './ShareModal';
@@ -10,14 +10,16 @@ import Icon from '@/components/atoms/Icon/Icon';
 import { useLibraryEnabled } from '@/hooks/useLibraryEnabled';
 import EvergreenWarnings from '@/components/organisms/Library/EvergreenWarnings';
 import ArtifactFields from '@/components/organisms/Library/ArtifactFields';
+import { actionKeys } from '@/lib/actionKeys';
 import type { SavedConversation } from '@/lib/chat/history';
 import type { ShareMode } from '@/lib/chat/shareMode';
 import type { Widget } from '@/lib/chat/widgets';
 import { artifactPath, kindLabel } from '@/lib/library/artifact';
 import {
     type EvergreenWarning,
+    isKeyReusedRefusal,
     isSlugTakenRefusal,
-    isWithdrawnRefusal,
+    isArtifactWithdrawnRefusal,
     publishArtifact,
     publishRefusalText,
     readEvergreenWarnings,
@@ -25,6 +27,7 @@ import {
 import { blankText, evergreenOutcome, isComplete, type Refusals } from '@/lib/library/fields';
 import { LIMITS, publishKeySlot, readArtifactText, readSlug, slugOf } from '@/lib/library/publish';
 import { isLiveDataCard } from '@/lib/studio/liveCards';
+import { OWN_WORDS_TEXT, sharesOwnWords } from '@/lib/studio/shareDialog';
 
 /**
  * The Share dialog's Publish tab, which admins alone are shown: it puts the
@@ -78,12 +81,23 @@ type PublishPanelProps = {
     // The cards on the sheet, and each one's title as its face shows it.
     widgets: readonly Widget[];
     titleOf: (id: string) => string;
-    // The conversation as it is saved, which the publish sends, or null when
-    // there is none to send.
-    snapshot: () => SavedConversation | null;
+    // The conversation as the publish sends it, or null when there is none to
+    // send.
+    snapshot: () => Promise<SavedConversation | null>;
+    // The conversation as the dialog last read it, and a call to read it again.
+    saved: SavedConversation | null;
+    readSaved: () => void;
 };
 
-const PublishPanel = ({ scope, title, widgets, titleOf, snapshot }: PublishPanelProps) => {
+const PublishPanel = ({
+    scope,
+    title,
+    widgets,
+    titleOf,
+    snapshot,
+    saved,
+    readSaved,
+}: PublishPanelProps) => {
     const cards = widgets.filter((widget) => widget.kind !== 'text');
     const publishable = widgets.filter(isPublishable);
     const options =
@@ -117,7 +131,7 @@ const PublishPanel = ({ scope, title, widgets, titleOf, snapshot }: PublishPanel
     } | null>(null);
     // One key per slot (`publishKeySlot`: artifact, mode and chosen slug),
     // made on its first try and sent again on every retry.
-    const keysRef = useRef(new Map<string, string>());
+    const [keys] = useState(actionKeys);
     const ids = useId();
     const libraryEnabled = useLibraryEnabled();
 
@@ -125,21 +139,12 @@ const PublishPanel = ({ scope, title, widgets, titleOf, snapshot }: PublishPanel
     const canLive = subjects.some(isLiveDataCard);
     const typedSlug = slug !== null && slug.trim() !== '' ? slug : null;
     const shownSlug = slug ?? (text.title.trim() ? slugOf(text.title) : '');
+    const ownWords =
+        saved !== null &&
+        (picked === CANVAS
+            ? sharesOwnWords(saved, 'canvas', undefined)
+            : sharesOwnWords(saved, 'card', picked));
     const mode: ShareMode = canLive && live ? 'live' : 'snapshot';
-
-    const publishKey = (at: string): string => {
-        const known = keysRef.current.get(at);
-
-        if (known) {
-            return known;
-        }
-
-        const made = crypto.randomUUID();
-
-        keysRef.current.set(at, made);
-
-        return made;
-    };
 
     const publish = async (event: React.FormEvent) => {
         event.preventDefault();
@@ -164,24 +169,25 @@ const PublishPanel = ({ scope, title, widgets, titleOf, snapshot }: PublishPanel
             return;
         }
 
-        const conversation = snapshot();
-
-        if (!conversation) {
-            setError(COPY.failed);
-
-            return;
-        }
-
         setBusy(true);
         setError(null);
         setRefusals(null);
         setSlugError(null);
 
+        const conversation = await snapshot();
+
+        if (!conversation) {
+            setBusy(false);
+            setError(COPY.failed);
+
+            return;
+        }
+
         const single = picked !== CANVAS;
         const slot = publishKeySlot(picked, mode, chosen.value);
         const answer = await publishArtifact({
             ...checked.value,
-            publishKey: publishKey(slot),
+            publishKey: keys.of(slot),
             ...(chosen.value ? { slug: chosen.value } : {}),
             share: {
                 kind: single ? 'card' : 'canvas',
@@ -196,13 +202,15 @@ const PublishPanel = ({ scope, title, widgets, titleOf, snapshot }: PublishPanel
         if (answer.ok) {
             setPublished({ ...answer.value, warnings: readEvergreenWarnings(answer.value) });
         } else {
-            if (isWithdrawnRefusal(answer.problem)) {
+            if (isArtifactWithdrawnRefusal(answer.problem)) {
                 // The withdrawn artifact owns this key, so the next try
                 // starts a new one.
-                keysRef.current.delete(slot);
+                keys.forget(slot);
                 // A new try follows the title, so the server numbers the
                 // slug the withdrawn artifact keeps.
                 setSlug(null);
+            } else if (isKeyReusedRefusal(answer.problem)) {
+                keys.forget(slot);
             }
 
             const refusal = publishRefusalText(
@@ -326,6 +334,7 @@ const PublishPanel = ({ scope, title, widgets, titleOf, snapshot }: PublishPanel
                                 const next = event.target.value;
 
                                 setPicked(next);
+                                readSaved();
                                 // The URL follows the new artifact's title.
                                 setSlug(null);
                                 setSlugError(null);
@@ -379,6 +388,11 @@ const PublishPanel = ({ scope, title, widgets, titleOf, snapshot }: PublishPanel
                     </div>
                 </div>
             </ArtifactFields>
+            {ownWords && (
+                <p id={`${ids}-own-words`} className={styles.addressNote}>
+                    {OWN_WORDS_TEXT}
+                </p>
+            )}
             {error && (
                 <p className={styles.error} role="alert">
                     {error}
@@ -389,6 +403,7 @@ const PublishPanel = ({ scope, title, widgets, titleOf, snapshot }: PublishPanel
                 full
                 icon="arrow"
                 type="submit"
+                aria-describedby={ownWords ? `${ids}-own-words` : undefined}
                 disabled={busy || !isComplete(text)}
             >
                 {busy ? 'Publishing…' : 'Publish to Library'}

@@ -41,6 +41,7 @@ import {
     resolveCardView,
 } from './layout';
 import { createOutlineView, takesOutline } from './outlineView';
+import UnavailableCard from './cards/UnavailableCard';
 import ReadableImage, { type ReadableImageRequest } from './ReadableImage';
 import { moveTo, shapedAt, step } from './rows';
 import { useArrivals } from './useArrivals';
@@ -66,6 +67,7 @@ import { standingFor } from '@/lib/studio/cardIdentity';
 import { cardRefOf } from '@/lib/studio/cardDownload';
 import { cardImageName, cardNode, downloadCardImage } from '@/lib/studio/cardImage';
 import { cardUnitOffer } from '@/lib/studio/cardUnit';
+import { faceStaleLine } from '@/lib/studio/dataThrough';
 import { cardLiveOf, type LiveCanvas } from '@/lib/studio/liveCards';
 import { flyTarget } from '@/lib/studio/promptShell';
 import { type ThemeDerived, themeVars } from '@/lib/studio/theme';
@@ -225,6 +227,16 @@ export type WhiteboardProps = {
     live?: LiveCanvas;
     // The Prompt layout's canvas. Absent in the classic layout.
     prompt?: PromptCanvas;
+    // A read-only sheet laid out whole in a page that does the scrolling: it
+    // neither pans nor draws a grid or waves, and its text can be selected.
+    page?: boolean;
+    // The cards with nothing to draw, which keep their boxes, each with its sentence.
+    unavailable?: Readonly<Record<string, string>>;
+    // What a card says of data that may not be the latest, where the live canvas's
+    // own words (`faceStaleLine`) are not enough.
+    staleLines?: Readonly<Record<string, string>>;
+    // The cards that stand at the height of their content (useSlots).
+    fromContent?: readonly string[];
 };
 
 /**
@@ -278,6 +290,10 @@ const Whiteboard = ({
     centerSingle = false,
     live,
     prompt,
+    page = false,
+    unavailable,
+    staleLines,
+    fromContent,
 }: WhiteboardProps) => {
     // Fluid cell: GRID_CELL scaled by the live root font-size. All cell↔px
     // math uses it; `f` scales the raw-px interaction constants (scroll
@@ -339,7 +355,7 @@ const Whiteboard = ({
         update,
         preview: previewOf,
         settle,
-        endUndo,
+        claimSize,
         raise,
         actions,
     } = useSlots({
@@ -351,6 +367,7 @@ const Whiteboard = ({
         initialOrder,
         initialPads,
         initialMine,
+        fromContent,
         viewCols,
         column,
         onLayoutChange,
@@ -407,7 +424,7 @@ const Whiteboard = ({
         view,
         theme,
         // The Prompt canvas draws no wave under reduced motion.
-        enabled: !centerSingle && !(prompt && reduceMotion),
+        enabled: !centerSingle && !page && !(prompt && reduceMotion),
     });
 
     const { drag, grab, held } = dragging;
@@ -567,6 +584,7 @@ const Whiteboard = ({
         spawnWave,
         busy: () => dragging.isDragging() || pan.isPanning(),
         quiet: (id) => claimed.has(id),
+        still: readOnly,
         // Under Prompt a new answer's first row comes to one cell under the
         // top, or moves the least when that row holds another question's card
         // (revealBlock). A card joining rows on show, its turn's placeholders among
@@ -1119,7 +1137,9 @@ const Whiteboard = ({
                 styles.board,
                 pan.panning && styles.boardPanning,
                 dockAware && styles.boardPrompt,
+                page && styles.boardPage,
             )}
+            data-page={page ? '' : undefined}
             // As wide as the view, and as tall as the rows with a cell of air
             // below; under Prompt, with the prompt's foot below that.
             // min-height covers the empty state.
@@ -1147,22 +1167,25 @@ const Whiteboard = ({
                             : null;
                 },
             })}
-            onPointerDown={pan.startPan}
-            onPointerMove={pan.movePan}
-            onPointerUp={pan.endPan}
-            onPointerCancel={pan.endPan}
-            // Test rig for the arrival shockwave: on the classic canvas a plain
-            // click on the empty sheet (no pan, no card, no interactive
-            // target) ripples from wherever you clicked.
-            onClick={(event) => {
-                const press = pressRef.current;
+            {...(!page && {
+                onPointerDown: pan.startPan,
+                onPointerMove: pan.movePan,
+                onPointerUp: pan.endPan,
+                onPointerCancel: pan.endPan,
+            })}
+            {...(onSelect && {
+                onClick: (event: React.MouseEvent<HTMLDivElement>) => {
+                    const press = pressRef.current;
 
-                pressRef.current = null;
+                    pressRef.current = null;
 
-                // A keyboard click (detail 0) is the select toggle's own. A
-                // press that moved dragged the card, panned the sheet or
-                // selected text.
-                if (onSelect && press && event.detail > 0) {
+                    // A keyboard click (detail 0) is the select toggle's own. A
+                    // press that moved dragged the card, panned the sheet or
+                    // selected text.
+                    if (!press || event.detail === 0) {
+                        return;
+                    }
+
                     const next = selectionAfter({
                         target: press.target,
                         moved:
@@ -1175,57 +1198,36 @@ const Whiteboard = ({
                     if (next !== undefined) {
                         onSelect(next);
                     }
-                }
-
-                const target = event.target as HTMLElement;
-
-                if (
-                    pan.panMoved() ||
-                    pan.panFromCard() ||
-                    target.closest(
-                        'article, button, a, input, textarea, select, [data-card-box], [data-beacon], [data-nowave]',
-                    )
-                ) {
-                    return;
-                }
-
-                // On the Prompt canvas a press on the empty sheet clears the
-                // selection, and draws no ripple.
-                if (dockAware) {
-                    return;
-                }
-
-                const rect = event.currentTarget.getBoundingClientRect();
-
-                spawnWave(
-                    (event.clientX - rect.left - origin.x) / CELL,
-                    (event.clientY - rect.top - origin.y) / CELL,
-                );
-            }}
+                },
+            })}
         >
-            <BeaconLayer beacons={beacons} onFly={flyTo} clearPrompt={dockAware} />
+            {!page && <BeaconLayer beacons={beacons} onFly={flyTo} clearPrompt={dockAware} />}
 
             {dockAware && (
                 <span className={styles.footProbe} data-board-foot="" aria-hidden="true" />
             )}
 
-            <div
-                className={styles.gridLayer}
-                style={{ top: gridOrigin.y - CELL, left: gridOrigin.x - CELL }}
-            >
-                <GridPattern variant="light" cell={CELL} />
-            </div>
+            {!page && (
+                <div
+                    className={styles.gridLayer}
+                    style={{ top: gridOrigin.y - CELL, left: gridOrigin.x - CELL }}
+                >
+                    <GridPattern variant="light" cell={CELL} />
+                </div>
+            )}
 
             {/* The effects canvas — shockwaves draw here procedurally (one
                 2D surface instead of hundreds of animated DOM cells). */}
-            <div className={styles.fxLayer}>
-                <canvas
-                    ref={fxCanvasRef}
-                    className={styles.fxCanvas}
-                    style={{ width: view.width, height: view.height }}
-                    aria-hidden="true"
-                />
-            </div>
+            {!page && (
+                <div className={styles.fxLayer}>
+                    <canvas
+                        ref={fxCanvasRef}
+                        className={styles.fxCanvas}
+                        style={{ width: view.width, height: view.height }}
+                        aria-hidden="true"
+                    />
+                </div>
+            )}
 
             {/* Where the held card lands if it is let go now. */}
             {marker && (
@@ -1373,6 +1375,7 @@ const Whiteboard = ({
                               },
                     readOnly,
                     live: cardLiveOf(live, widget.id),
+                    staleLine: staleLines?.[widget.id] ?? faceStaleLine(widget, live),
                     onViewPlan:
                         onViewPlan && !readOnly && viewPlanIds?.has(widget.id)
                             ? () => onViewPlan(widget.id)
@@ -1406,6 +1409,8 @@ const Whiteboard = ({
                         // The card's own module reads these (lift tint, inert
                         // when filtered out).
                         data-card-id={widget.id}
+                        // Over the dim it is outside the board, and keeps its page form.
+                        data-page={page ? '' : undefined}
                         data-dragging={isDragged ? '' : undefined}
                         data-dimmed={dimmed ? '' : undefined}
                         style={
@@ -1503,7 +1508,6 @@ const Whiteboard = ({
                                             styles.resizeGrip,
                                             widthOnly && styles.resizeGripWidth,
                                         )}
-                                        data-nowave=""
                                         data-no-drag=""
                                         onPointerDown={resizing.startResize(widget.id, {
                                             widget,
@@ -1520,46 +1524,54 @@ const Whiteboard = ({
                                         </svg>
                                     </span>
                                 )}
-                            <CardBody
-                                widget={widget}
-                                view={cardView}
-                                chartSource={chartSource}
-                                scale={f}
-                                theme={theme}
-                                widthCells={slot.w}
-                                ownWidth={size?.w}
-                                heightCells={slot.h}
-                                // A loaded height is read at the card's own
-                                // width, as an ask is.
-                                loadedCells={size && slot.w === size.w ? size.saved : undefined}
-                                onFit={(report) => fitCard(widget.id, report)}
-                                // A card drawn narrower than its own width
-                                // would answer an ask at the drawn width, so
-                                // the ask is answered when the view widens.
-                                ask={size && slot.w === size.w ? size.ask : undefined}
-                                ratio={ratios[widget.id]}
-                                onRatio={(ratio) => onRatioChange(widget.id, ratio)}
-                                pitch={pitches?.[widget.id]}
-                                onPitch={
-                                    onPitchChange
-                                        ? (pitch) => onPitchChange(widget.id, pitch)
-                                        : undefined
-                                }
-                                shown={shownRows?.[widget.id]}
-                                onShown={
-                                    onShownRowsChange
-                                        ? (count, by) => {
-                                              // A press on the control is the
-                                              // reader's change, and the answer
-                                              // to an ask follows the grip or
-                                              // Tidy, which keep their own Undo.
-                                              if (by === 'press') endUndo();
-                                              onShownRowsChange(widget.id, count);
-                                          }
-                                        : undefined
-                                }
-                                extras={extras}
-                            />
+                            {unavailable?.[widget.id] ? (
+                                <UnavailableCard
+                                    title={title}
+                                    message={unavailable[widget.id]}
+                                    extras={readOnly ? undefined : extras}
+                                />
+                            ) : (
+                                <CardBody
+                                    widget={widget}
+                                    view={cardView}
+                                    chartSource={chartSource}
+                                    scale={f}
+                                    theme={theme}
+                                    widthCells={slot.w}
+                                    ownWidth={size?.w}
+                                    heightCells={slot.h}
+                                    // A loaded height is read at the card's own
+                                    // width, as an ask is.
+                                    loadedCells={size && slot.w === size.w ? size.saved : undefined}
+                                    onFit={(report) => fitCard(widget.id, report)}
+                                    // A card drawn narrower than its own width
+                                    // would answer an ask at the drawn width, so
+                                    // the ask is answered when the view widens.
+                                    ask={size && slot.w === size.w ? size.ask : undefined}
+                                    ratio={ratios[widget.id]}
+                                    onRatio={(ratio) => onRatioChange(widget.id, ratio)}
+                                    pitch={pitches?.[widget.id]}
+                                    onPitch={
+                                        onPitchChange
+                                            ? (pitch) => onPitchChange(widget.id, pitch)
+                                            : undefined
+                                    }
+                                    shown={shownRows?.[widget.id]}
+                                    onShown={
+                                        onShownRowsChange
+                                            ? (count, by) => {
+                                                  // A press on the control is the
+                                                  // reader's change, and the answer
+                                                  // to an ask follows the grip or
+                                                  // Tidy, which keep their own Undo.
+                                                  if (by === 'press') claimSize(widget.id);
+                                                  onShownRowsChange(widget.id, count);
+                                              }
+                                            : undefined
+                                    }
+                                    extras={extras}
+                                />
+                            )}
                         </div>
                     </div>
                 );

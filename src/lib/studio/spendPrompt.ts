@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { inboxOf } from '../auth/inbox.ts';
-import { limiterBucket } from '../proxy/caller.ts';
+import { countedBucket } from '../proxy/caller.ts';
 import {
     refundReservation,
     reserveHit,
@@ -9,7 +9,7 @@ import {
     type Reservation,
 } from '../proxy/limitCounter.ts';
 import { problem } from '../proxy/problem.ts';
-import { GUEST_PROMPTS, USER_DAILY_PROMPTS } from './promptAllowance.ts';
+import { guestPromptAllowance, USER_DAILY_PROMPTS } from './promptAllowance.ts';
 import type { ToolError } from './wire.ts';
 
 /**
@@ -19,7 +19,8 @@ import type { ToolError } from './wire.ts';
  * An email code makes a separate account for each spelling of an address
  * (`ana.silva@gmail.com`, `anasilva+1@gmail.com`), and those accounts share
  * one allowance. A guest is counted by network
- * address, an IPv6 one by its /64 (limiterBucket), so a cleared or private
+ * address, an IPv6 one by its /56 (countedBucket, the block dfo-apis and the
+ * Studio visitor key count by), so a cleared or private
  * browser starts no fresh allowance. Guests behind one shared address (an
  * office, a carrier's NAT) share its allowance and are asked to sign in
  * sooner. Both allowances run per UTC day.
@@ -68,7 +69,10 @@ export type PromptSpend =
 // email address.
 const counterOf = (prompter: Prompter) =>
     'address' in prompter
-        ? { key: `studio-guest:${limiterBucket(prompter.address)}`, allowance: GUEST_PROMPTS }
+        ? {
+              key: `studio-guest:${countedBucket(prompter.address)}`,
+              allowance: guestPromptAllowance(),
+          }
         : {
               key: `studio-user:${createHash('sha256').update(inboxOf(prompter.email)).digest('hex')}`,
               allowance: USER_DAILY_PROMPTS,
@@ -93,7 +97,7 @@ export const spendPrompt = async (db: CounterDb, prompter: Prompter): Promise<Pr
                 ? {
                       error: 'resource_exhausted',
                       retry: 'do_not_retry',
-                      detail: `This network has used today's ${GUEST_PROMPTS} guest prompts. Sign in to keep exploring Studio. It's free.`,
+                      detail: `This network has used today's ${allowance} guest prompts. Sign in to keep exploring Studio. It's free.`,
                       retry_after_seconds: reservation.reset,
                   }
                 : {
@@ -164,6 +168,9 @@ export const admitTurn = async (
  * receives `admit`, which spends the caller's prompt through `spend` and
  * answers as admitTurn does. The prompt comes back, through `refund`, when
  * the response `forward` returns is not ok, since the turn never started.
+ * A caller that left (`left`) after its turn went out, and before a refusal
+ * of it, keeps the charge:
+ * the harness may hold the turn, which the caller can resume.
  * It also comes back when a spend lands after admitTurn gave up on it and
  * refused the turn. A prompt is refunded once. The spend refunds when it
  * finds the turn already answered, and the turn's end refunds when it finds
@@ -173,13 +180,18 @@ export const admitTurn = async (
 export const meterTurn = async <R>(
     spend: () => Promise<{ receipt: R | null; refusal: ToolError | null }>,
     refund: (receipt: R) => Promise<void>,
-    forward: (admit: () => Promise<Response | null>) => Promise<Response>,
+    left: AbortSignal,
+    forward: (
+        admit: () => Promise<Response | null>,
+        onUpstream: (step: 'sent' | 'refused') => void,
+    ) => Promise<Response>,
     timeoutMs: number = ADMIT_TIMEOUT_MS,
 ): Promise<Response> => {
     // Whoever spent a prompt on this call, and whether the call has been
     // answered, so exactly one side gives a prompt back.
     let receipt: R | null = null;
     let answered = false;
+    let held = false;
 
     const spendAndRecord = async () => {
         const result = await spend();
@@ -195,11 +207,16 @@ export const meterTurn = async <R>(
         return result.refusal;
     };
 
-    const response = await forward(() => admitTurn(spendAndRecord, timeoutMs));
+    const response = await forward(
+        () => admitTurn(spendAndRecord, timeoutMs),
+        (step) => {
+            held = step === 'sent';
+        },
+    );
 
     answered = true;
 
-    if (receipt !== null && !response.ok) {
+    if (receipt !== null && !response.ok && !(held && left.aborted)) {
         await refund(receipt);
     }
 

@@ -7,22 +7,107 @@
  */
 
 import { LIBRARY_AUTHOR, type LibraryArtifact } from './artifact.ts';
-import { listOf } from '../share/cardFacts.ts';
-import { citeForms, type PanelCite } from '../studio/descriptionBlocks.ts';
+import { type Component, isWithdrawnItem } from '../components/client.ts';
+import { drawingUnread } from '../components/shareChart.ts';
+import { citeRetrievedOf, citeTitleOf, listOf } from '../share/cardFacts.ts';
+import { citeForms, type PanelCite, utcDay } from '../studio/descriptionBlocks.ts';
+import { widgetTitle } from '../studio/widgetTitle.ts';
 
 /** One citation in the two forms the panel shows, under `label`, the titles
  *  of the cards it cites, or null on a page with one citation. */
 export type CardCitation = Pick<PanelCite, 'short' | 'full'> & { label: string | null };
 
-/** The cards the page drew: the share's data card ids in page order
- *  (`dataIds`), and each drawn card's id and title. */
+/** What dfo-apis answered for the cards the page shows: the share's data card
+ *  ids in page order (`dataIds`, empty when the share was not read), each
+ *  drawn card's id, title, the title its data is cited by (`citeTitleOf`) and
+ *  the day its data was read (`citeRetrievedOf`), as served for this view, and
+ *  the ids of the cards refused as withdrawn, or not known to stand, which are cited without a title. A card in neither list
+ *  got no verdict. */
 export type DrawnCards = {
     dataIds: readonly string[];
-    charts: readonly { id: string; title: string }[];
+    charts: readonly {
+        id: string;
+        title: string;
+        citeTitle: string | null;
+        citeRetrieved: string | null;
+    }[];
+    withdrawn: readonly string[];
 };
 
-// A moment's UTC calendar day (`2026-12-12`), the day the Library prints.
-const utcDay = (moment: string | Date): string => new Date(moment).toISOString().slice(0, 10);
+/**
+ * What `component`, an artifact's page or its one card, drew for the artifact's
+ * citations `cardCites`. A page's items name no card of the artifact, so a
+ * citation is matched to the item served under its title, and one citation and
+ * one item left over to each other. Any more left over cannot be told apart,
+ * and their citations take no title, as a withdrawn card's do, unless none of
+ * the items left had an answer.
+ */
+export const componentCards = (
+    component: Component | null,
+    cardCites: LibraryArtifact['cardCites'],
+): DrawnCards => {
+    const dataIds = cardCites.map(({ card }, place) => card ?? `card-${place + 1}`);
+
+    if (!component) {
+        return { dataIds, charts: [], withdrawn: [] };
+    }
+
+    const served = component.kind === 'page' ? component.items : [component];
+    const items = served.flatMap((item, place) => {
+        if (typeof item === 'string') {
+            return [{ withdrawn: isWithdrawnItem(component, place), drawn: null }];
+        }
+
+        if (item.kind === 'note') {
+            return [];
+        }
+
+        const title = item.title ?? (item.chart && widgetTitle(item.chart));
+
+        // Without a title or its drawing, the card's title is not known.
+        return [
+            {
+                withdrawn: false,
+                drawn:
+                    title === null && drawingUnread(item)
+                        ? null
+                        : {
+                              title: title ?? '',
+                              citeTitle: item.chart && citeTitleOf(item.chart),
+                              citeRetrieved: item.chart && citeRetrievedOf(item.chart),
+                          },
+            },
+        ];
+    });
+    const left = new Set(items);
+    const matches = cardCites.map(({ title }) => {
+        const match = [...left].find(
+            ({ drawn }) => title && drawn && [drawn.title, drawn.citeTitle].includes(title),
+        );
+
+        if (match) left.delete(match);
+
+        return match;
+    });
+
+    const open = matches.flatMap((match, place) => (match ? [] : [place]));
+    const rest = [...left];
+
+    if (open.length === 1 && rest.length === 1) {
+        matches[open[0]] = rest[0];
+    }
+
+    const unread =
+        rest.length >= open.length && rest.every((item) => !item.withdrawn && !item.drawn);
+
+    return {
+        dataIds,
+        charts: matches.flatMap((match, place) =>
+            match?.drawn ? [{ id: dataIds[place], ...match.drawn }] : [],
+        ),
+        withdrawn: dataIds.filter((_, place) => matches[place]?.withdrawn ?? !unread),
+    };
+};
 
 /**
  * The page's citations (`CardCitation`), cited from `citeAs`, the page's
@@ -36,12 +121,21 @@ const utcDay = (moment: string | Date): string => new Date(moment).toISOString()
  * A card whose source gives a citation cites it, as `World Bank (2026).
  * "World Development Indicators" [dataset].`. Any other card cites its own
  * sources with its title, else its title alone, since the artifact's sources
- * may belong to a sibling card.
+ * may belong to a sibling card. A drawn card's title is the one it is served
+ * with now (`drawn`), since the stored one can state a figure of data
+ * corrected since. A withdrawn card is cited by its sources with no title, or
+ * by the Observatory when it lists none, and so is a card its share no longer
+ * holds as a data card, as dfo-apis serves a stored card it withdrew. A card
+ * with no verdict keeps its stored title, and so does the dataset a source's
+ * citation names, which is not the card's words.
  * An artifact that holds no card's citation gives one, of the artifact's
  * sources, or of the Observatory when it lists none, with the artifact's
  * title. Sources are listed as a source line lists them (`listOf`). A
  * snapshot is cited as a snapshot share is, with `(snapshot, data as of
- * <publish date>)` after the address.
+ * <date>)` after the address, the day the card's data was read from its
+ * sources (`retrieved`), else `(snapshot of <date>)`, the day the artifact was
+ * published. A live card's data can be newer than at publish, so it gives
+ * `(data as of <date>)` only from the card as served now (`citeRetrieved`).
  *
  * Cards whose citations read the same in both forms share one, at the place
  * of the first. With several citations, each is labelled with the titles of
@@ -68,21 +162,37 @@ export const cardCitations = (
     const artifactSources = named(artifact.sources.map((source) => source.name));
     const { cardCites } = artifact;
     const keyed = cardCites.every(({ card }) => card !== undefined);
-    const titles = new Map(drawn.charts.map(({ id, title }) => [id, title]));
-    const labelOf = (card: string | undefined, place: number): string =>
-        (card !== undefined ? titles.get(card) : undefined) ?? `Card ${place + 1}`;
+    const charts = new Map(drawn.charts.map((chart) => [chart.id, chart]));
+    const withdrawn = new Set(drawn.withdrawn);
+    const read = drawn.dataIds.length > 0;
+    const held = (id: string) => !read || drawn.dataIds.includes(id);
+    // Unnamed citations stand at their cards' places only while the share holds as many cards.
+    const placed = keyed || !read || drawn.dataIds.length === cardCites.length;
+    const observatory = `${LIBRARY_AUTHOR} (${new Date(artifact.publishedAt).getUTCFullYear()})`;
     const cites =
         cardCites.length > 0
-            ? cardCites.map((stored, place) => ({
-                  text: 'text' in stored ? stored.text : (named(stored.sources) ?? ''),
-                  title: stored.title,
-                  label: labelOf(keyed ? stored.card : drawn.dataIds[place], place),
-              }))
+            ? cardCites.map((stored, place) => {
+                  const id = (keyed ? stored.card : drawn.dataIds[place]) ?? '';
+                  const chart = placed ? charts.get(id) : undefined;
+                  const own = withdrawn.has(id) || !placed || !held(id) ? '' : stored.title;
+                  const title =
+                      'text' in stored
+                          ? chart?.citeTitle || stored.title
+                          : (chart?.title.trim() ?? own);
+                  const text = 'text' in stored ? stored.text : (named(stored.sources) ?? '');
+                  const atPublish = 'text' in stored ? stored.retrieved : undefined;
+                  const retrieved = snapshot ? atPublish : chart?.citeRetrieved;
+
+                  return {
+                      text: text || (title ? '' : observatory),
+                      title,
+                      ...(retrieved ? { retrieved } : {}),
+                      label: chart?.title || `Card ${place + 1}`,
+                  };
+              })
             : [
                   {
-                      text:
-                          artifactSources ??
-                          `${LIBRARY_AUTHOR} (${new Date(artifact.publishedAt).getUTCFullYear()})`,
+                      text: artifactSources ?? observatory,
                       title: artifact.title,
                       label: '',
                   },

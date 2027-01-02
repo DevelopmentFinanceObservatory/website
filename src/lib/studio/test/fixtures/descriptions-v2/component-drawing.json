@@ -1,0 +1,162 @@
+{
+    "id": "comp_01MAKWVRCS1XP024VKMM7HPW35",
+    "kind": "line",
+    "revision": 1,
+    "drawn_on": {
+        "version": "cv_7c00927b2d6df8bcbb9ff4c757505513",
+        "retention": "temporary",
+        "expires_at": "2027-01-22T17:07:35Z"
+    },
+    "warnings": [
+        {
+            "code": "not_kept",
+            "severity": "warn",
+            "detail": "This component does not keep its version.",
+            "params": {
+                "version": "cv_7c00927b2d6df8bcbb9ff4c757505513",
+                "expires_at": "2027-01-22T17:07:35Z"
+            }
+        }
+    ],
+    "payload": {
+        "chart": {
+            "catalog_version": "2026.12.6",
+            "stored_intent": {},
+            "resolved_payload": {
+                "schema_version": 1,
+                "catalog_version": "2026.12.6",
+                "provenance": {
+                    "inputs": [
+                        {
+                            "spec_id": "spec_227fc1e2a741daa7a0f2a22631538f56",
+                            "content_version": "cv_7c00927b2d6df8bcbb9ff4c757505513"
+                        }
+                    ],
+                    "execution_ref": null,
+                    "sources": [
+                        {
+                            "id": "src_dc_base_worlddevelopmentindicators_9957fdf7",
+                            "name": "World Development Indicators",
+                            "url": "https://datatopics.worldbank.org/world-development-indicators/",
+                            "licence": "Creative Commons Attribution License",
+                            "retrieved": "2026-12-23",
+                            "ref": "dc/base/WorldDevelopmentIndicators",
+                            "source": { "id": "dc/s/WorldBank", "name": "World Bank" },
+                            "data_commons": { "id": "base", "name": "Data Commons by Google" }
+                        }
+                    ],
+                    "freshness": {
+                        "data_through": "2025",
+                        "last_refreshed": null,
+                        "next_expected": null,
+                        "partial_period": false
+                    },
+                    "warnings": [],
+                    "generated_at": "2026-12-23T17:32:36.424222Z",
+                    "citation": "World Development Indicators (2026), via the Development Finance Observatory",
+                    "refreshed_from": null
+                },
+                "component": {
+                    "type": "line_chart",
+                    "title": {
+                        "text": "Population of Kenya and Uganda, 2015 to 2025",
+                        "authorship": "model"
+                    },
+                    "series": [
+                        {
+                            "id": "s_1e00d38ba3ff0f19",
+                            "label": "Kenya",
+                            "unit": null,
+                            "source_ref": "src_dc_base_worlddevelopmentindicators_9957fdf7",
+                            "points": [
+                                { "period": "2015", "value": 47088526 },
+                                { "period": "2016", "value": 48139687 },
+                                { "period": "2017", "value": 49197766 },
+                                { "period": "2018", "value": 50207107 },
+                                { "period": "2019", "value": 51202827 },
+                                { "period": "2020", "value": 52217334 },
+                                { "period": "2021", "value": 53219166 },
+                                { "period": "2022", "value": 54252461 },
+                                { "period": "2023", "value": 55339003 },
+                                { "period": "2024", "value": 56432944 },
+                                { "period": "2025", "value": 57532493 }
+                            ]
+                        },
+                        {
+                            "id": "s_5eef3456775d5478",
+                            "label": "Uganda",
+                            "unit": null,
+                            "source_ref": "src_dc_base_worlddevelopmentindicators_9957fdf7",
+                            "points": [
+                                { "period": "2015", "value": 37531446 },
+                                { "period": "2016", "value": 38799152 },
+                                { "period": "2017", "value": 40177388 },
+                                { "period": "2018", "value": 41565831 },
+                                { "period": "2019", "value": 42999637 },
+                                { "period": "2020", "value": 44457152 },
+                                { "period": "2021", "value": 45910930 },
+                                { "period": "2022", "value": 47312719 },
+                                { "period": "2023", "value": 48656601 },
+                                { "period": "2024", "value": 50015092 },
+                                { "period": "2025", "value": 51384894 }
+                            ]
+                        }
+                    ],
+                    "x_axis": { "window": { "start": "2015", "end": "2025" } },
+                    "y_axis": {
+                        "label": "Total population",
+                        "scale": "linear",
+                        "range": { "min": null, "max": null }
+                    }
+                },
+                "component_id": "comp_01MAKWVRCS1XP024VKMM7HPW35",
+                "revision": 1
+            },
+            "fact_summary": {
+                "changed": [],
+                "series": [
+                    {
+                        "id": "s_1e00d38ba3ff0f19",
+                        "label": "Kenya",
+                        "coordinates": {
+                            "measurementMethod": null,
+                            "observationAbout": "country/KEN",
+                            "provenance": "dc/base/WorldDevelopmentIndicators",
+                            "stat_var": "dcid:Count_Person",
+                            "unit": null
+                        },
+                        "point_count": 11,
+                        "first_value": "4.71e+07",
+                        "last_value": "5.75e+07"
+                    },
+                    {
+                        "id": "s_5eef3456775d5478",
+                        "label": "Uganda",
+                        "coordinates": {
+                            "measurementMethod": null,
+                            "observationAbout": "country/UGA",
+                            "provenance": "dc/base/WorldDevelopmentIndicators",
+                            "stat_var": "dcid:Count_Person",
+                            "unit": null
+                        },
+                        "point_count": 11,
+                        "first_value": "3.75e+07",
+                        "last_value": "5.14e+07"
+                    }
+                ],
+                "series_cut": 0,
+                "window": { "start": "2015", "end": "2025" },
+                "unit": null,
+                "change": null,
+                "source_refs": null,
+                "order": null,
+                "defaults": []
+            },
+            "period_mode": "rolling",
+            "period_start": "2015",
+            "period_end": "2025",
+            "latest_periods": null,
+            "period_grain": "year"
+        }
+    }
+}

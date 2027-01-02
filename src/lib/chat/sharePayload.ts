@@ -1,9 +1,10 @@
 import { asRecord } from '../asRecord.ts';
+import { COMPONENT_ID as V2_COMPONENT_ID, componentPagesEnabled } from '../components/paths.ts';
 import { savedCanvasWidgetsOf } from './canvas.ts';
 import type { SavedConversation } from './history.ts';
 import type { ShareMode, StudioShareKind, StudioShareRequest } from './shareMode.ts';
 import { pruneForShare } from './sharePrune.ts';
-import type { CardRef, FrameRef } from './widgets.ts';
+import { type CardRef, type FrameRef, withoutExpiry } from './widgets.ts';
 
 /**
  * What a Studio share holds in dfo-apis: its slots, the data cards dfo-apis
@@ -56,7 +57,10 @@ export const slotOf = (widget: StoredWidget): ShareSlot | null => {
     if (
         !ref ||
         typeof ref.component_id !== 'string' ||
-        !COMPONENT_ID.test(ref.component_id) ||
+        !(
+            COMPONENT_ID.test(ref.component_id) ||
+            (componentPagesEnabled() && V2_COMPONENT_ID.test(ref.component_id))
+        ) ||
         !Number.isSafeInteger(ref.revision) ||
         (ref.revision as number) < 1
     ) {
@@ -105,7 +109,8 @@ export const SHARE_MAX_CARDS = 24;
  * share needs a slot for every shown data card, and holds every data card,
  * because live share pages show none of the numbers stored with the share. A
  * snapshot slots its first `maxSlots` shown cards with a ref, and keeps the
- * rest and a card with no ref as stored, with the cards that only a
+ * rest and a card with no ref as stored, without a warning that their version
+ * is not kept (`withoutExpiry`), with the cards that only a
  * conversation share's transcript shows.
  */
 export const slotCanvas = (
@@ -144,15 +149,15 @@ export const slotCanvas = (
         const slot = slotIndex.get(widget);
         const held = slot !== undefined || (mode === 'live' && widget.kind !== 'text');
 
-        return held ? heldCard(widget, slot) : widget;
+        return held ? heldCard(widget, slot) : withoutExpiry(widget);
     });
 
     return { slots, widgets };
 };
 
-// The title a live card share gets when its sharer set none. The page title
-// and the embed's title come from the share, and a live card's own title is
-// withheld from the page with its data, so it stays out of them too.
+// The title a live card share gets when its sharer set none. A live card's own
+// title comes with its data, so its component page is headed by the card
+// (`headedByCard` in components/shareChart.ts).
 export const LIVE_CARD_TITLE = 'Live card';
 
 /** The title of a Studio share: a card share's own title, else the

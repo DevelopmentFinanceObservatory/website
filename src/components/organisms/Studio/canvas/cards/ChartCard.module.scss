@@ -72,6 +72,9 @@
     position: relative;
     flex: 1 1 var(--plot-basis, auto);
     min-width: 0;
+
+    // Set by a host whose card grows with its text (ComponentShare).
+    height: var(--plot-height, auto);
     min-height: 0;
 
     // Chart.js keeps the canvas at its last size for a frame after the box
@@ -223,6 +226,13 @@
         outline: 1px solid var(--color-sage-dark);
         outline-offset: 2px;
     }
+}
+
+.sparkLines {
+    @include flex(column, flex-start, stretch);
+
+    gap: rem(4);
+    min-width: 0;
 }
 
 // The title and its More Info mark share the line, and the title gives way.

@@ -4,11 +4,12 @@ import { useEffect, useState } from 'react';
 
 import BuiltWithMark from './BuiltWithMark';
 import styles from './CardChrome.module.scss';
+import { LiveDot } from '../LiveNote';
 
 import Icon from '@/components/atoms/Icon/Icon';
 import HoverPopup from '@/components/molecules/HoverPopup/HoverPopup';
-import { type CardInfo, sourceLine } from '@/lib/chat/widgets';
-import { faceCaveatsOf } from '@/lib/studio/liveCards';
+import { type CardInfo, creditedNames, sourceLine } from '@/lib/chat/widgets';
+import { faceTextOf } from '@/lib/studio/liveCards';
 import { noteParts } from '@/lib/studio/noteLinks';
 
 // A chrome-bar tag ("Source Name") with its content in the house popup.
@@ -59,6 +60,25 @@ const SourceLine = ({ info, onInfo }: { info: CardInfo; onInfo: () => void }) =>
                 </span>
             )}
         </button>
+    );
+};
+
+// The credit of a card with no More Info to open: every source by name, led by
+// the word `SourceLine` reads out.
+const PlainSource = ({ source, info }: { source?: string; info?: CardInfo }) => {
+    const names = creditedNames({ source, info });
+
+    if (names.length === 0) {
+        const credit = info && sourceLine(info);
+
+        return credit && <span className={styles.sourceText}>{credit.lead}</span>;
+    }
+
+    return (
+        <span className={styles.sourceText}>
+            <span className={styles.srOnly}>{names.length > 1 ? 'Sources:' : 'Source:'}</span>{' '}
+            {names.join(', ')}
+        </span>
     );
 };
 
@@ -127,46 +147,55 @@ const NoteLine = ({ note }: { note: string }) => {
     );
 };
 
-// What the card's data leaves out, on one line above the source, or wrapped on
-// a narrow stat card. It shows the first gap in the platform's words, clipped
-// to the card's width, and how many more there are. A click opens More Info,
-// which lists every one in full.
-const LeftOutLine = ({ leftOut, onInfo }: { leftOut: string[]; onInfo?: (() => void) | null }) => {
-    const line = (
-        <>
-            <span className={styles.leftOutLabel}>{leftOut[0]}</span>
-            {leftOut.length > 1 && (
-                <span className={styles.leftOutMore}>+{leftOut.length - 1} more</span>
-            )}
-        </>
+/** What may make the card's figure wrong, incomplete or counted twice, each in full. */
+export const Cautions = ({ cautions }: { cautions: string[] }) =>
+    cautions.length > 0 && (
+        <div className={styles.cautions}>
+            {cautions.map((text) => (
+                <p key={text} className={styles.leftOut}>
+                    {text}
+                </p>
+            ))}
+        </div>
     );
 
-    return onInfo ? (
-        <button type="button" className={styles.leftOut} data-left-out="" onClick={onInfo}>
-            {line}
-        </button>
-    ) : (
-        <p className={styles.leftOut} data-left-out="">
-            {line}
-        </p>
-    );
-};
+// What else the card says, on one line above the source, or wrapped on a
+// narrow stat card. It shows the first sentence, clipped to the card's width,
+// and how many more there are. A click opens More Info, which lists every one
+// in full.
+const NotesLine = ({ notes, onInfo }: { notes: string[]; onInfo?: (() => void) | null }) => (
+    <button type="button" className={styles.leftOut} data-left-out="" onClick={onInfo ?? undefined}>
+        <span className={styles.leftOutLabel}>{notes[0]}</span>
+        {notes.length > 1 && <span className={styles.leftOutMore}>+{notes.length - 1} more</span>}
+    </button>
+);
+
+/** That the card's data may not be the latest, in words after the caution's dot. */
+export const StaleLine = ({ children }: { children: string }) => (
+    <p className={styles.staleLine}>
+        <LiveDot stale />
+        <span>{children}</span>
+    </p>
+);
 
 type CardChromeProps = {
     source?: string;
     info?: CardInfo;
     onInfo?: (() => void) | null;
     note?: string;
+    staleLine?: string;
 };
 
-// The card's foot holds what its data leaves out (`info.leftOut`), then the
-// bar, then the user's note.
-const CardChrome = ({ note, ...bar }: CardChromeProps) => {
-    const leftOut = faceCaveatsOf(bar.info);
+// The card's foot holds its cautions, then what else it says (`faceTextOf`),
+// then that it may not be the latest, then the bar, then the user's note.
+const CardChrome = ({ note, staleLine, ...bar }: CardChromeProps) => {
+    const { cautions, notes } = faceTextOf(bar.info);
 
-    return leftOut.length > 0 || note ? (
+    return cautions.length > 0 || notes.length > 0 || staleLine || note ? (
         <div className={styles.foot}>
-            {leftOut.length > 0 && <LeftOutLine leftOut={leftOut} onInfo={bar.onInfo} />}
+            <Cautions cautions={cautions} />
+            {notes.length > 0 && <NotesLine notes={notes} onInfo={bar.onInfo} />}
+            {staleLine && <StaleLine>{staleLine}</StaleLine>}
             <ChromeBar {...bar} />
             {note && <NoteLine note={note} />}
         </div>
@@ -176,10 +205,12 @@ const CardChrome = ({ note, ...bar }: CardChromeProps) => {
 };
 
 // The source, and Built with on the right.
-const ChromeBar = ({ source, info, onInfo }: Omit<CardChromeProps, 'note'>) => (
+const ChromeBar = ({ source, info, onInfo }: Omit<CardChromeProps, 'note' | 'staleLine'>) => (
     <div className={styles.chrome}>
         <span className={styles.chromeTags}>
-            {info && onInfo ? (
+            {!onInfo ? (
+                <PlainSource source={source} info={info} />
+            ) : info ? (
                 <SourceLine info={info} onInfo={onInfo} />
             ) : (
                 <InfoTag label="Source Name" content={source} />

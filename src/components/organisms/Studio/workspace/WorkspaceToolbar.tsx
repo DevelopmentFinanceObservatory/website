@@ -205,10 +205,11 @@ const WorkspaceToolbar = ({
                             }}
                         />
                     )}
-                    {note}
+                    {solo && note}
                     {!readOnly && <MoreMenu items={items} />}
                     {tidy && <TidyStatus message={tidyMessage} />}
                 </div>
+                {!solo && note && <div className={styles.notePhone}>{note}</div>}
                 {/* The filters ride a strip over the sheet's top edge — only
                     while the sheet is what's on screen. */}
                 {cardTabs && (solo || chatCollapsed) && (

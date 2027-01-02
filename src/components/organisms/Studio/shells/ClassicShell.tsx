@@ -15,6 +15,7 @@ import CardInfoPanel from '../modals/CardInfoPanel';
 import StudioModals from '../modals/StudioModals';
 import styles from '../Studio.module.scss';
 import ChatPanel from '../workspace/ChatPanel';
+import SaveNotice from '../workspace/SaveNotice';
 import RouteArrival from '../workspace/RouteArrival';
 import WorkspaceToolbar from '../workspace/WorkspaceToolbar';
 
@@ -22,6 +23,7 @@ import Button from '@/components/atoms/Button/Button';
 import FeedbackWidget from '@/components/organisms/FeedbackWidget/FeedbackWidget';
 import Header from '@/components/organisms/Header/Header';
 import { sharedCardAddress } from '@/lib/studio/cardDownload';
+import { isLiveCanvas } from '@/lib/studio/liveCards';
 import { themeVars } from '@/lib/studio/theme';
 
 /**
@@ -39,13 +41,15 @@ const ClassicShell = () => {
         solo,
         guest,
         walled,
+        guestPrompts,
+        promptsWaiting,
         phone,
         chat,
         doc,
         save,
         modals,
         landingHistory,
-        mode: { current: mode, leaving, inWorkspace, begin, sendDraft, startNew },
+        mode: { current: mode, leaving, inWorkspace, begin, sendDraft, startNew, clear, putAside },
         stage: { sectionRef, theme: derivedTheme, filtersRow, chatShown },
         drafts: {
             query,
@@ -100,6 +104,7 @@ const ClassicShell = () => {
             className={classNames(
                 styles.section,
                 filtersRow && styles.filtersRow,
+                !solo && (save.notice || isLiveCanvas(liveCanvas)) && styles.noteRow,
                 chatShown && styles.chatShown,
             )}
             data-arrival={arrival ? 'route' : undefined}
@@ -139,6 +144,7 @@ const ClassicShell = () => {
                 open={infoCardId !== null}
                 onOpenChange={(next) => !next && setInfoCardId(null)}
                 shared={infoWidget && sharedCardAddress(shared, infoWidget.id, model.canvas.live)}
+                live={model.canvas.live}
                 // A share row's `live` is set either way (readRecordView).
                 snapshot={
                     shared?.live === false
@@ -165,8 +171,11 @@ const ClassicShell = () => {
                     shareData={shareData}
                     cardTitleOf={cardTitleOf}
                     createShare={save.createShare}
-                    buildSnapshot={save.buildSnapshot}
+                    shareSnapshot={save.shareSnapshot}
+                    publicSnapshot={save.publicSnapshot}
                     guest={guest}
+                    onClear={clear}
+                    onSignIn={putAside}
                 />
             )}
 
@@ -178,7 +187,7 @@ const ClassicShell = () => {
                 title={inWorkspace && phone ? title : undefined}
                 titleEditable={inWorkspace && phone && !readOnly}
                 onEditTitle={modals.title.show}
-                onBack={mode === 'start' || readOnly ? undefined : startNew}
+                onBack={mode === 'start' || readOnly ? undefined : () => startNew()}
                 // A share is a plain read-only view with the logo and title
                 // only, and no way back or account.
                 back={!readOnly}
@@ -190,7 +199,7 @@ const ClassicShell = () => {
                             variant="bordered"
                             className={styles.barExtra}
                             style={{ '--i': 0 } as React.CSSProperties}
-                            onClick={startNew}
+                            onClick={() => startNew()}
                         >
                             New Chat
                         </Button>
@@ -226,10 +235,14 @@ const ClassicShell = () => {
                     examples={examples}
                     inputRef={inputRef}
                     history={account ? landingHistory.history : null}
-                    openingId={landingHistory.openingId}
-                    onOpenHistory={landingHistory.openHistory}
+                    reading={landingHistory.reading}
+                    onOpenSaved={landingHistory.open}
                     leaving={leaving}
-                    wall={walled ? <GuestWall /> : null}
+                    wall={
+                        walled ? (
+                            <GuestWall prompts={guestPrompts} waiting={promptsWaiting} />
+                        ) : null
+                    }
                 />
             )}
 
@@ -250,14 +263,16 @@ const ClassicShell = () => {
                         title={title}
                         onEditTitle={modals.title.show}
                         phone={phone}
-                        onNewChat={startNew}
+                        onNewChat={() => startNew()}
                         onCustomize={() => modals.customize.setOpen((prev) => !prev)}
                         onShare={readOnly ? undefined : () => modals.share.show({ kind: 'whole' })}
                         tidy={!readOnly && visibleWidgets.length > 1 ? tidy : undefined}
                         canUndo={canUndo}
                         tidyMessage={tidyMessage}
                         note={
-                            liveCanvas ? (
+                            save.notice ? (
+                                <SaveNotice kind={save.notice} />
+                            ) : isLiveCanvas(liveCanvas) ? (
                                 <LiveNote live={liveCanvas} dataThrough={liveDataThrough} />
                             ) : undefined
                         }
@@ -278,7 +293,11 @@ const ClassicShell = () => {
                         // Skipped on a phone, where focus opens the keyboard, and on
                         // a share, which opens straight on the workspace.
                         autoFocus={!shared && !phone}
-                        wall={walled ? <GuestWall /> : null}
+                        wall={
+                            walled ? (
+                                <GuestWall prompts={guestPrompts} waiting={promptsWaiting} />
+                            ) : null
+                        }
                         arrival={routed && <RouteArrival {...routed} />}
                         shareMarks={doc.shareMarks}
                         titles={doc.titles}

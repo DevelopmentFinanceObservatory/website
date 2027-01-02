@@ -72,9 +72,6 @@ export type {
     Warning,
 } from '@developmentfinance/client/wire';
 
-/** The envelope's contract version. */
-export type SchemaVersion = Present<wire.Resolution['schema_version']>;
-
 /** The three outcomes a part with data to show can carry. */
 export type ResolveStatus = Exclude<wire.KnownPart['status'], 'unsupported'>;
 
@@ -83,7 +80,7 @@ export type EntityRoleKey = wire.ResolvedEntity['role'];
 
 /** Who the data on a provenance comes from: the Observatory, Data Commons by Google, or the UN
  *  System Data Commons. */
-export type DataCommonsRef = wire.SearchModelsGrammarDataCommonsRef;
+export type DataCommonsRef = wire.DataCommonsRef;
 
 /** The fixed slot-grammar axes. */
 export type SlotAxis = wire.SlotKey['axis'];
@@ -100,8 +97,10 @@ export type PartyKind = Present<wire.SeriesEntityRef['party_kind']>;
 /** A Spec's coverage, one of the exact, breadth and bare forms. */
 export type Coverage = wire.ResolvedSpec['coverage'];
 
-/** Why a definite Spec's observations were withheld; doubles as the paired warning's code. */
-export type ObservationsOmissionReason = wire.ObservationsOmission['reason'];
+/** Why a definite Spec's observations were withheld; doubles as the paired warning's code.
+ *  The pinned wire type leaves `withdrawal_check_failed` out. */
+export type ObservationsOmissionReason =
+    wire.ObservationsOmission['reason'] | 'withdrawal_check_failed';
 
 /** What a question asked of a part's data beyond showing it. */
 export type OperationVerb = wire.RequestedOperation['verb'];
@@ -263,15 +262,30 @@ export type UnreadableSpec = Pick<Spec, 'spec_id'> &
         stat_vars?: unknown;
     };
 
-/** A Spec as a part holds it: read, or flagged unreadable. `view.statVarsUnreadable` tells them
+/** A Spec as a part holds it: read, or flagged unreadable. `statVarsUnreadable` tells them
  *  apart. */
 export type PartSpec = Spec | UnreadableSpec;
 
 /** A spec as the view helpers read it: a part's spec, read or unreadable, or a copy holding only
  *  the members its caller has. Any member may be absent, so each reader checks the ones it names.
- *  An unreadable spec's `stat_vars` reads as `unknown` until `view.statVarsUnreadable` rules it
+ *  An unreadable spec's `stat_vars` reads as `unknown` until `statVarsUnreadable` rules it
  *  out. */
 export type SpecReading = Partial<Spec> | UnreadableSpec;
+
+/** True when searchClient.flattenSpec could not read this spec, because its `stat_vars`
+ *  is not the wire's ResolvedStatVars object shape or it lacks the
+ *  definition/resolved split, and logged the raw value to the
+ *  console at parse time. A card reading this spec's variable label should
+ *  show a failure state. */
+export function statVarsUnreadable(spec: SpecReading | null | undefined): spec is UnreadableSpec {
+    return !!spec && 'stat_vars_unreadable' in spec;
+}
+
+/** What the page renders of a catalogue or declined answer. The starting
+ *  point the page shows from its own catalogue carries only these. */
+export type PartlessAnswer =
+    | Pick<wire.CatalogueAnswer, 'kind' | 'scope'>
+    | Pick<wire.DeclinedAnswer, 'kind' | 'reason' | 'scope'>;
 
 /** A set of competing Specs, each flattened. */
 type CandidateSet = Omit<wire.CandidateSet, 'specs'> & { specs: PartSpec[] };
@@ -580,6 +594,9 @@ export interface HydratedPart {
     /** `part.spec` with its trailing observations/facet_options merged in;
      *  populated only when `part.status === 'definite'`. */
     hydratedSpec: PartSpec | null;
+    /** The rows a snapshot saved of this part, null until they land. Absent
+     *  for live data, and once the snapshot's version cannot be read. */
+    captured?: Spec['observations'];
     /** True while this part's hydrated spec exists, its `observations` is
      *  still null, and one of the run's streams is open (the base run is
      *  loading, or an edit post is in flight): "the observations have not

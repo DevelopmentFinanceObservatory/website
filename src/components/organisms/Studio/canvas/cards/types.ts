@@ -87,4 +87,7 @@ export type CardExtras = {
     // whether this card is loading, drawn on current data, or failed (with
     // the code). Absent on a text card and on every card of a snapshot.
     live?: CardLive;
+    // What the card says when its data may not be the latest. Absent when it
+    // is current, and where one line over the canvas says it for every card.
+    staleLine?: string;
 };

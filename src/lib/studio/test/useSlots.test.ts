@@ -461,6 +461,29 @@ test('a card that redraws a card in its place leaves its placeholder where it st
     hook.unmount();
 });
 
+test('a card lands in its placeholder in the update that takes the card beside it off', async () => {
+    const props: Props = {
+        widgets: [card('a', 1), card('b', 2)],
+        coming: announced().filter((ghost) => ghost.id === 's1.0'),
+    };
+    const hook = ghostBoard(props);
+
+    await hook.settle();
+
+    assert.deepEqual(hook.result().slots.rows.rows, [[['a'], ['b'], ['coming:2:s1.0']]]);
+    // Another tab's turn replaced `a` and `b` with cards this page never drew.
+    props.widgets = [card('k', 2, 's1.0')];
+    props.coming = [];
+    hook.result().bump(1);
+    await hook.settle();
+
+    const { rows } = hook.result().slots;
+
+    assert.deepEqual(rows.rows, [[['k']]]);
+    assert.deepEqual(Object.keys(rows.size), ['k']);
+    hook.unmount();
+});
+
 test('a turn whose placeholders change ids in one update keeps its place', async () => {
     // A running plan's planned placeholder for turn 2 stands between a card
     // of turn 1 and a note with no turn. Its drawing line then retires it
@@ -1369,6 +1392,24 @@ test('a board saved with a chart held under its least width opens with every car
     assert.deepEqual((await widthsOf([[['k'], ['w']]]))[0], [15, 0, 22]);
 });
 
+test('a card the saved rows do not name opens at its saved size', async () => {
+    const { initialLayout } = apart(['a', 'b'], 9);
+    const hook = ghostBoard({
+        widgets: [card('a', 1), card('b', 1)],
+        coming: [],
+        initialLayout,
+        initialOrder: [[['a']]],
+    });
+
+    await hook.settle();
+
+    const { rows, size } = hook.result().slots.rows;
+
+    assert.deepEqual(rows.flat(2), ['a', 'b']);
+    assert.deepEqual([size['b']?.w, size['b']?.h], [14, 9]);
+    hook.unmount();
+});
+
 test('on a phone every card and outline fills the column, a fading one too', async () => {
     // Its title and legend leave its plot little of the height a key number of
     // another question is raised to, so the packer narrows it.
@@ -1615,7 +1656,7 @@ test('an outline arriving after Tidy keeps Undo, which keeps the outline, and it
     plain.unmount();
 });
 
-test("a reader's change that moves no row ends Undo and keeps the tidied rows", async () => {
+test("a reader's change to a card's rows ends Undo, marks the card and keeps the tidied rows", async () => {
     // Key numbers of turns 1 and 2 on rows of their own, which Tidy merges.
     const hook = ghostBoard({
         widgets: [card('a', 1), card('b', 2)],
@@ -1631,10 +1672,11 @@ test("a reader's change that moves no row ends Undo and keeps the tidied rows", 
 
     const tidied = hook.result().slots.rows;
 
-    hook.result().slots.endUndo();
+    hook.result().slots.claimSize('a');
     await hook.settle();
     assert.equal(hook.result().slots.canUndo, false);
-    assert.equal(hook.result().slots.rows, tidied);
+    assert.deepEqual(hook.result().slots.rows.rows, tidied.rows);
+    assert.equal(hook.result().slots.rows.size['a']?.mine, 'sized');
     assert.equal(hook.result().slots.actions.undo(), 'unchanged');
     hook.unmount();
 });

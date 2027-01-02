@@ -229,6 +229,8 @@ image before the service rolls out.
 
 Postgres quotes the row it refused in an error, and drizzle quotes a query's params, so an error loses both where it is made and can then be logged, stored or reported like any other. Every connection uses the `Client` or `Pool` of `db/client.ts`, and ESLint refuses the ones `pg` exports. They leave an error its code and the schema, table, column and constraint it names, and Postgres's own message where that points at a missing table or column in the statement or refuses permission on an object. Postgres points at nothing for most DDL, so a migration that alters or drops a missing table prints `42P01` without the table's name. `patches/drizzle-orm@0.45.2.patch` takes the params off `DrizzleQueryError` and adds the database error's message, so a stack names the code. The patch names one version, so an install with another version of drizzle-orm fails until the patch is made again (`pnpm patch drizzle-orm`). `db/test/error-values.test.ts` covers both.
 
+A failed migration names its file and the statement's place in it (`0036_name.sql, statement 2 of 5`), and both files when two hold the statement.
+
 ### Card reference backfill
 
 `scripts/backfill-card-refs.ts` gives Studio cards stored without a
@@ -275,8 +277,8 @@ Changing any of these is fine if the workflows and `deploy/Dockerfile` change in
 - pnpm is the package manager, with a committed `pnpm-lock.yaml` and a `packageManager` field in `package.json`. The pnpm setup in `ci.yml` reads its version from that field and fails without it.
 - TypeScript runs in strict mode on the Next.js App Router.
 - `package.json` defines `lint`, `typecheck`, `test` and `build` scripts, which `ci.yml` runs.
-- `ci.yml` runs on every ready pull request, and `deploy.yml` calls it on every push to `dev`. It runs five jobs in parallel, each on its own checkout and install: `static` (client provenance, ESLint, Stylelint, typecheck), `test` (`pnpm test` against a Postgres service), `replay` (two shards, each building the site and playing half the Studio replay tests, with the first also checking the docs URLs), `bundles` (the five `db/` bundle builds and `scripts/check-bundles.sh`), and `workflow-lint` (actionlint and zizmor, offline, at the versions pinned in `ci.yml`, over `.github`). The `ci` job passes only when every other job succeeds, and it is the check the branch rulesets require. `just check` runs the same steps one after another, except the docs URL check.
-- `deploy.yml` deploys to the dev service once `ci` passes, when the push changes a file outside `prototypes/` and `.github/workflows/deploy-prototypes.yml`.
+- `ci.yml` runs on every ready pull request, `deploy.yml` calls it on every push to `dev`, and `deploy-v2.yml` calls it on a push to `v2` unless it already passed on the same tree on the merged pull request (`deploy/README.md`, v2 environment). It runs five jobs in parallel, each on its own checkout and install: `static` (client provenance, ESLint, Stylelint, typecheck), `test` (`pnpm test` against a Postgres service), `replay` (two shards, each building the site and playing half the Studio replay tests, with the first also checking the docs URLs), `bundles` (the five `db/` bundle builds and `scripts/check-bundles.sh`), and `workflow-lint` (actionlint and zizmor, offline, at the versions pinned in `ci.yml`, over `.github`). The `ci` job passes only when every other job succeeds, and it is the check the branch rulesets require. `just check` runs the same steps one after another, except the docs URL check.
+- `deploy.yml` deploys to the dev service once `ci` passes, when the push changes a file outside `prototypes/` and `.github/workflows/deploy-prototypes.yml`. `deploy-v2.yml` deploys to the v2 environment once `ci` has passed on the pushed tree, when the client provenance check passes, the commit is still the tip of `v2` and the repository variable `DEPLOY_V2` is `true`.
 - `next.config.ts` sets `output: 'standalone'`, so `deploy/Dockerfile` can copy the standalone server into the runtime image.
 
 ## Branches and releases
@@ -308,6 +310,14 @@ Withdrawing an artifact (Delete in its Edit dialog) first takes its share down i
 
 `db/check-library-shares.ts` (`node dist/check-library-shares.cjs` in the image, a daily Cloud Run Job) proves that every published Library artifact reads and draws as its page draws it. It lists the `library_artifact` rows with no `withdrawn_at` and reads each one's share from dfo-apis (`GET /api/presentation/shares/{id}`) with the runtime service account's ID token. The share's mode must be the artifact's. For each card the page shows from a slot (`shownPageCards` in `src/lib/studio/slotCards.ts`: the payload's held data cards among those the share shows through `shownCardsOf` in `src/lib/chat/canvas.ts`, the rule EmbedView and the Library page apply, which is every card its canvas shows and only the first for a card share, or every filled slot when the payload has none) it reads and draws the slot's card (`GET .../slots/{n}`) through the page's own read, `slotTargetOf` and `readSlotTarget` in `src/lib/share/cardLoad.ts`, uncached, which refuses a snapshot slot's answer on another frame or of another card. Then it reads each such slot's JSON rows (`GET .../slots/{n}/data`). A card the canvas hides, such as an older live card the latest turn replaced, holds no slot and is not read. It checks four artifacts at a time, each making its reads in turn. Each artifact's line names it by `artifact` (its id) and `slug`, with `result` (`ok`, `failed` or `unfinished`). No line carries a share id. Each failed read is one JSON log line with `event` `library_share_check_failed`, severity `ERROR`, and the read's `read` (`share`, `card` or `data`), `slot`, `widget`, `class`, `status`, dfo-apis' `code` and `retryable`. The classes are `share_gone` (the share answers 404, so the page shows nothing), `empty_slot` (the page draws a card from a slot that holds none, or names no slot), `undrawable` (a slot's card resolves nothing the page can draw), `frame_unavailable` (a slot's card or rows answer 404 `frame_unavailable`), `no_rows` (a live slot answers 200 with no rows; a snapshot keeps the rows it was published with), `refused` (any other refusal, a data card whose slot records no frame, a snapshot slot that answers another frame or card than its record pins, a share whose mode is not the artifact's, with code `mode_mismatch`, or an answer that arrives but cannot be read) and `transient` (a 5xx, a 429, a timeout, or an answer that never came or stopped before its end). The class names the fault, and `retryable` decides whether the read is made again: a read that met no answer, a 429, a 5xx with no problem document, or a refusal dfo-apis marks `retryable` (a `frame_unavailable` whose frame is expired or pending, a `service_unavailable`). An artifact whose failures are all final is logged as it finishes, as is one that reads (`library_share_check_ok`). After 30 seconds the run makes each retryable read again, alone, and logs its artifact. The run stops 57 minutes after the command starts (`RUN_DEADLINE_MS`), three minutes under the Job's 3600 s task timeout, which leaves time for the container's start, the log lines and the pool's close. The deadline aborts every read in flight and the wait before the second reads, and no read starts after it. Each artifact without a verdict by then logs a line for each failure its reads met before the deadline, then one `library_share_check_failed` line with class `unfinished`, code `run_deadline` and `read` null. A read the deadline cuts off is left out, and a second read it cuts off leaves the first one's failure. Opening the pool and listing the artifacts spend the same deadline, so a database that never answers ends the run with a `check_failed` line of code `run_deadline`. A share whose payload holds malformed canvas fields reads as a save without them, as the viewers read it, and a payload the check still cannot read fails that artifact alone, as `refused` with code `payload_invalid`. The run's last line, `library_share_check_summary`, counts the artifacts, the unfinished ones, the failures by class, the reads made again, and the requests, response bytes and milliseconds the run took. A run that cannot run at all, for want of a setting or the database, logs one `library_share_check_failed` line with class `check_failed` and the error's code. The job exits 1 when any artifact fails after the second read, any is unfinished, or the run cannot run, and 0 otherwise, including when no artifact is published. A log-based metric on `jsonPayload.event="library_share_check_failed"` is the alert hook, so keep that name unchanged. Run it locally with `DATABASE_URL` and `SEARCH_API_BASE` set, after `pnpm build:check-library-shares`.
 
+### Conversation erasure
+
+The harness (dfo-ai) keeps its own copy of every Studio conversation. `db/erase-conversations.ts` (`node dist/erase-conversations.cjs` in the image, a daily Cloud Run Job) has it erase the ones nobody can open: those whose account was deleted, which leaves `studio_session_owner.user_id` null, and those whose owner has no saved conversation naming them, which two runs a day apart must find. A guest's conversation has no owner row, so the job never sends it.
+
+Without `--apply` the run writes nothing in either database and counts what it would erase. With `--apply` the erasure is permanent. The first run that finds a conversation unsaved sets its `unsaved_at`, which a save, a signed-in turn or an answer to its pause clears. The next takes the owner off, so the proxy refuses further turns, sets `queued_at`, and sends the id to `POST /api/studio/erase`. A row gets its `erased_at` when a later run hears that the harness holds nothing under the id. A conversation with a turn running is left for the next run.
+
+The last line, `conversation_erase_summary`, counts the conversations sent (`due`), the unsaved ones whose owner is still on (`unsaved`, which only a dry run sends), and the harness's answers (`erased`, `absent`, `busy`, `failed`). A run that stops, or in which one failed, logs `conversation_erase_failed` and exits 1, and the next run sends what is left. No line carries an id. Run it locally with `DATABASE_URL`, `STUDIO_API_BASE` and `STUDIO_TOKEN` set, after `pnpm build:erase-conversations`.
+
 ### Card citation backfill
 
 `db/backfill-card-cites.ts` (`node dist/backfill-card-cites.cjs` in the image) gives each stored citation of a published Library artifact the id of the card it cites (`LibraryCardCite.card`), so the page reads a card's citation by its id. An artifact published before citations named their cards holds them in its share's page order (`shownDataCardIds`), so the backfill reads each share from dfo-apis and names the citation at each place by the card at that place. It writes an artifact only when its share shows as many distinct data cards as it holds citations, and only while its citations equal the ones it read. Each artifact gets one `library_card_cites_backfill` log line with its `outcome`, and the run ends with a `library_card_cites_backfill_summary` line counting them. The run exits 1 when an artifact was left unnamed for a fault an operator can act on (`unreadable`, `count_mismatch`, `duplicate_ids` or `changed`), and 0 otherwise. `share_gone` and `mixed` are permanent states, logged and counted apart.
@@ -316,6 +326,44 @@ Run it dry first, which logs what a write would do and writes nothing, then with
 
 - On Cloud Run, as an execution of the Library share check Job, whose command is `node`, with its arguments overridden: `gcloud run jobs execute <library share check job> --region northamerica-northeast1 --wait --args=dist/backfill-card-cites.cjs`, then again with `--args=dist/backfill-card-cites.cjs,--write`. The Job holds the database settings and the service account that dfo-apis accepts.
 - Locally, with `DATABASE_URL` and a `SEARCH_API_BASE` that reaches dfo-apis through an authenticated proxy: `pnpm build:backfill-card-cites`, then `node dist/backfill-card-cites.cjs` and `node dist/backfill-card-cites.cjs --write`.
+
+### Identity reference collector
+
+`db/collect-identity-references.ts` (`node dist/collect-identity-references.cjs` in the image) writes the website's part of an identity snapshot, the JSON Lines file `scripts/identity_assemble.py` in dfo-apis joins with the parts of the other two services. It names every dataset (`spec_`) and computed frame (`ops_`) id the database stores, with the content version beside it where one is stated. `db/identity-references.ts` holds the extraction.
+
+- The references come from `share_ref`, `conversation.data` and `share.data`. A second query counts them by another route, and a difference stops the run.
+- Every column must be read by a source, declared in `UNREAD` with a reason, or of a type that cannot hold an id. A migration that adds any other column stops the run by name until the column is declared.
+- Each read and declared column is searched whole for ids and versions, in the database, and the part lists what no reference names, such as a link in a reply.
+
+The part's first line is its header, which names the release and the time the run started. Each reference line after it is one stored pair:
+
+- `key` is a random name for the line.
+- `source` is the source the pair came from.
+- `spec_id` is the dataset or computed frame id.
+- `content_version` is the version stored with the id, left out when none is.
+- `version_dropped` is true when the stored version does not fit the version grammar.
+- `definition` is the stored `share_ref.identity`, present only when it reads as an identity document.
+
+The last line is the trailer:
+
+- `counts` is the number of references each source holds, from the second query.
+- `collections` is how many of them name a collection (`col_`), per source.
+- `other_ids` is how many of them name nothing the id grammar knows, per source.
+- `schemas` lists the database schemas the run read.
+- `columns` says how each column was treated (`read`, `unread`, `type` or `ungranted`) and why.
+- `text_ids` gives, for each searched column, the distinct ids `found`, their `occurrences`, and in `unextracted` the ids no reference names.
+- `unextracted_versions` lists each version no reference names together with its id, as `<id>@<version>` where the text shows the id and as the version alone elsewhere. A version that stands alone counts as named when any reference has that version, whatever its id.
+- `version_columns` names, for each entry of `unextracted_versions`, the columns it was found in.
+- `usage_log` gives, for `event.props` alone, the count of ids recorded (`references`) and the `ids` and `versions` no reference names, which open nothing and so do not stop the assembly.
+- `definitions_withheld` lists the ids whose stored identity did not read as an identity document and was left out.
+- `read_at` is when the run began and finished reading.
+
+With `--share-owners` in place of `--release`, the command writes the owner of each share made while signed in ([share-export.md](share-export.md), "Reconcile owners during the v2 transition").
+
+The run reads in one read-only transaction as the runtime role. It exits 0 when the part is written, and 1 when it is not, with nothing left at the output. An output that exists is refused. The log line names tables, columns, codes, counts and the ids of `definitions_withheld` alone.
+
+- On Cloud Run, as an execution of the Library share check Job with its arguments overridden: `gcloud run jobs execute <library share check job> --region northamerica-northeast1 --wait --args=dist/collect-identity-references.cjs,--release,<release>,--out,gs://<bucket>/<object>`. The Job's service account must be allowed to create objects in the bucket.
+- Locally, with `DATABASE_URL`: `pnpm build:collect-identity-references`, then `node dist/collect-identity-references.cjs --release <release> --out <path>`.
 
 ### Evergreen check
 
@@ -453,6 +501,8 @@ The index lives in memory, one per corpus object (`src/lib/docs/search/`). The f
 
 The same run plays the chart on the Prompt layout at a phone's width and with reduced motion, card changes through the page's own controls (`e2e/studio-replay/regressions.ts`), with the harness's answers built from the recorded cards (`changes.ts`), and placeholders for coming cards (`placeholders.ts`), from recordings with the contract's `coming`, `placeholder_id` and `expected_cards` members added (`coming.ts`). `cardSources.ts` checks that number, chart, and table cards show long source names in full at 1440 and 390 px. A reply shown twice, a placeholder left at the end of a turn, and a second turn or answer request while a stream is open also fail it. Two of them need a signed-in reader, since only an account's page saves its conversation and reads the harness's state. For those, `account.ts` creates a database of the run's own on the Postgres that `pnpm test` uses (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`), migrates it, adds a test account with one session, and drops it at the end. The account, its session token and the site's auth secret are made per run and appear in no output. Without a reachable Postgres those two fail and name the variables to set. With `STUDIO_REPLAY_NO_DB=1` they are reported as skipped instead.
 
+`routes.test.ts` in the same directory asks the built site for the Studio card, share and guest addresses over a stub dfo-apis, and checks the handler that answers each once the rewrites in `next.config.ts` and `src/proxy.ts` have run.
+
 Run it locally after `pnpm build`, or with `just studio-replay`, which builds first, with the `PG*` variables you give `pnpm test`. It takes about three minutes. `STUDIO_REPLAY_SHARD=i/n` runs the i-th test and every n-th after it, in the order the file declares them, so the runs for `1/n` to `n/n` together play every test once. CI runs `1/2` and `2/2` in parallel. A value other than `i/n` with `1 <= i <= n` fails the run before any test starts. Before the first run, install the browser with `pnpm exec playwright-core install --only-shell chromium`.
 
 ### Record or edit a scenario
@@ -485,7 +535,7 @@ A capture passes when no more than `--max-pixels <n>` pixels differ outside the 
 
 ## API client package
 
-The Search, Datasets and Graph types come from `@developmentfinance/client`, vendored as `vendor/developmentfinance-client-0.10.0.tgz`. The tarball is the `typescript/` package of the sdk repository, built and packed. It records only its package version, so `vendor/developmentfinance-client.provenance.json` beside it names the sdk commit it was packed from and the spec-kit revision that commit's `contract/SOURCE` pins. To refresh the tarball, pack that package into `vendor/`, update the provenance file, and re-lock:
+The Search, Datasets and Graph types come from `@developmentfinance/client`, vendored as `vendor/developmentfinance-client-0.10.0.tgz`. The tarball is the `typescript/` package of the sdk repository, built and packed. It includes the apis pin in `dist/contract-source`. The package version can match a published release while the vendored build differs, so `vendor/developmentfinance-client.provenance.json` beside it names the sdk commit it was packed from and the apis revision that commit's `contract/SOURCE` pins. To refresh the tarball, pack that package into `vendor/`, update the provenance file, and re-lock:
 
 ```sh
 cd <sdk checkout>/typescript
@@ -495,11 +545,11 @@ cd <website checkout>
 just relock-client
 ```
 
-Write the sdk checkout's `git rev-parse HEAD` as `sdk.commit` and its `contract/SOURCE` as `spec_kit.commit` in the provenance file, both as full hashes. Name the sdk commit in the subject of the commit that vendors the tarball, as the earlier ones do (`chore(deps): vendor the client at sdk 82701c8`), and keep it in the pull request title, since a squash merge takes its subject from there. CI's `pnpm check:client-provenance` (`scripts/check-client-provenance.mjs`) fails when the provenance file names a tarball other than the one `package.json` installs, when either hash is not a full commit hash, or when the last commit that touched the tarball names no sdk commit or a different one from the provenance file. It reads the git log, so run it after committing.
+Write the sdk checkout's `git rev-parse HEAD` as `sdk.commit` and its `contract/SOURCE` as `apis.commit` in the provenance file, both as full hashes. Name the sdk commit in the subject of the commit that vendors the tarball, as the earlier ones do (`chore(deps): vendor the client at sdk 82701c8`), and keep it in the pull request title, since a squash merge takes its subject from there. `pnpm check:client-provenance` checks the repository URLs, the pinned revisions, the package's contract source and the commit subject. Run it after committing. CI uses `--upstream v2` or `--upstream main` to check both revisions against their target branches, the sdk's `contract/SOURCE` and the proxy codes at that revision. After these checks pass, CI builds the pinned SDK commit in a fresh checkout with its frozen lockfile and compares the entire uncompressed tar archive with the vendored package. Merge the API and SDK changes with their history intact before merging the website change. If a squash changes a pin, rebuild and vendor the integrated SDK commit.
 
 A new package version packs under a new file name. Point the `@developmentfinance/client` entry in `package.json` and the provenance file's `package` at it, delete the old tarball, then re-lock. `just relock-client` deletes the client's stale directory under `node_modules/.pnpm` (pnpm keeps an installed `file:` package of the same name and version, so a rebuilt tarball is otherwise ignored), has pnpm re-resolve the client's lockfile entries from the tarball with `pnpm install --lockfile-only --fix-lockfile`, runs `pnpm install --frozen-lockfile`, and imports the client to prove it loads. The re-lock needs the registry. It changes the client's entries and those of any dependency the new tarball adds. pnpm 10.34.9 also fills in deprecation notices and writes `eslint-plugin-import`'s peer suffix in one of two equivalent forms, so a re-lock can touch those few lines too. Commit the tarball and the lockfile together.
 
-The tarball carries the statuses of the codes the proxy raises itself and not their descriptions. `src/lib/proxy/proxy-codes.json` holds the full file, copied from the spec-kit repository's `python/client-contract/src/dfo_client_contract/proxy-codes.json` and formatted with Prettier. Copy it again when the client contract changes it.
+The tarball carries the statuses of the codes the proxy raises itself. `src/lib/proxy/proxy-codes.json` holds the full file, copied from the apis repository's `contract/client/proxy-codes.json` and formatted with Prettier. Copy it again when the client contract changes it.
 
 ## Conventions
 
@@ -515,3 +565,90 @@ The tarball carries the statuses of the codes the proxy raises itself and not th
     - _Text fill on scroll_: `SectionHeading` (label + h2, one continuous progression, per-section colors via `--section-label-color` and `--section-heading-color`) or the `TextFill` atom for any other text (`--text-fill-color`). Both are driven by `useFillProgress`, which lerps the displayed progress toward the scroll target so the fill trails the scroll smoothly. The scrub window lives in `utils/scroll.ts#travelProgress`.
     - _Parallax and scroll work_: `useScrollFrame(callback)` (rAF-throttled scroll and resize, disabled by passing `null`), progress formulas in `utils/scroll.ts` (`centeredProgress`, `travelProgress`, `enterProgress`), `usePrefersReducedMotion()` for gating, and `useInView(ref)` for visibility flags. The header hides on scroll down and returns on scroll up (direction tracking in `Header.tsx`, same scroll frame as its theme probe).
 - Safe areas: the viewport is `viewport-fit: cover`. The page paints under the notch and home-indicator bands, and the fixed pieces (header, footer, Studio, drawers) pad by `env(safe-area-inset-*)` themselves.
+
+## Component switches
+
+`.env.example` describes each `V2_*` switch. All are off when unset, and four depend on each other:
+
+- `V2_VERSIONS_ENABLED` opens the `/v2` gateway and the citation links `/v/{cv}` and `/v/{cv}/data`. Creating a component through it (`POST /v2/components`) needs an identity, so the call answers `401` unless `V2_VISITOR_TOKENS_ENABLED` is on too. It also needs an `Idempotency-Key` header, which the gateway passes through unchanged.
+- `V2_VISITOR_TOKENS_ENABLED` needs `V2_COMPONENT_ACCOUNTS_ENABLED`, and through it a migrated database. With the first on and the second off, the server logs the error, answers every request with 500 and fails its startup probe: a token lets an account create components, which its deletion must remove.
+- `V2_COMPONENT_SHARE_WRITES_ENABLED` covers creation only. With it off, owners can edit and withdraw their component pages while `V2_COMPONENTS_ENABLED` and `V2_VISITOR_TOKENS_ENABLED` are on. A live share and a Library publish send the canvas's `layout` with the page, so turn it on only where the API's `POST /v2/components` takes that member. An API without it refuses the page with `request_invalid`, and no link is made.
+- `V2_COMPONENT_ACCOUNTS_ENABLED` moves a guest's pages to the account that signs in. The sign-in records the move in `guest_move` before it clears the guest's cookie, and the row goes once the API confirms the move. A move that fails, or that waits because the setting is off, is made at the account's next session read with the setting on, in any browser. An account deletion makes the pending moves first, and answers 503 and keeps the account when one fails. Turning it off does not undo it: a server that starts with it on first records that in `component_accounts_served`, and from then on every account deletion asks the API to delete the account's components, because they stay public after the setting is off. If the API refuses, the account is kept. The database holds the same rule for every way a `user` row can be deleted: from that first start, the `user_components_deleted` trigger refuses the delete until `components_deleted_at` says that the API confirmed. The API call needs the identity of a Cloud Run service, so a local database that has once run with the setting on cannot delete an account until `just db-reset`.
+
+## Going back from v2
+
+To take v2 away from readers, keep this website's v2 image and turn switches off. The image keeps serving the pages made on v2 with either assistant, and the database needs no change. The image that `main` builds is the last resort, because it cannot read component pages and cannot delete an account.
+
+### With the v2 image
+
+The API needs no change. It gives out version 1 definitions on `/api`, which the assistant that predates v2 reads, and version 2 on `/v2`, which the v2 assistant reads, whatever `DFO_V2_IDENTITY` says. Leave that setting on: the v2 assistant needs it for search and new cards until it is replaced. This holds for an API image that gives each surface its own version, which "The identity version 2 setting" in dfo-apis' `deploy/README.md` says how to check. If only the website goes back and the v2 assistant stays, do step 1 alone. To take both back, go in this order:
+
+1. On the website, turn off `V2_SEARCH_ENABLED`, `V2_STUDIO_SEED_ENABLED`, `V2_GRAPH_ENABLED`, `V2_DOWNLOAD_CITATIONS_ENABLED`, `V2_COMPONENT_SHARE_WRITES_ENABLED` and `V2_COMPONENT_SHARE_REDIRECTS_ENABLED`. Keep `V2_COMPONENTS_ENABLED`, `V2_COMPONENT_ACCOUNTS_ENABLED`, `V2_VISITOR_TOKENS_ENABLED` and `V2_VERSIONS_ENABLED` on: they serve the component pages, their files, the citation links and account deletion.
+2. Leave the API, its worker and its jobs on the v2 image with `DFO_V2_IDENTITY` and the other v2 settings as they are, since the four website switches that stay on read `/v2`.
+3. Roll the assistant back, by the rollback section of its own deployment guide. `STUDIO_PROMPT_ENABLED` can stay on if the older assistant accepts `hold_removals`.
+
+Search, downloads, Studio for guests and accounts, sign-in with a conversation in progress, and new shares work in this state. Component pages, their embeds and files, `/v/{cv}` links and conversations that the v2 assistant wrote open. Data from v2 goes on refreshing. These things stop:
+
+- A canvas that holds a card made with the v2 assistant cannot get a new live link, and such a card cannot get a new link of its own, live or snapshot. The share dialog says "This cannot be shared as it stands." A snapshot link to the whole canvas works.
+- A card made with the v2 assistant has no menu to change its unit. A page open since before the assistant went back still shows the menu, and Studio answers a pick with "This card's unit cannot change."
+- Studio and the Library make no new component pages. Owners can edit and withdraw the ones they have.
+
+To return to v2, go through the steps in reverse: the v2 assistant, then the six website switches. Conversations, datasets and shares made in between stay.
+
+### With the image from `main`
+
+Use this only if the v2 image cannot serve. Component pages, their embeds and files, and the `/v/{cv}` citation links answer `404` until the v2 image returns. A Get Data link or search share made on v2 shows no data, because `/api` does not serve version 2 definitions. Other shares open. The link of a share whose component page was edited on v2 shows the share as it was before the edit.
+
+1. Keep the API on its v2 image with its v2 settings as they are, `DFO_V2_MOUNT_COMPONENTS` and `DFO_V2_IDENTITY` on, and roll the assistant back as above. This image searches and builds every download through `/api`, at version 1. The components stay stored, and the API can still delete an account's components.
+2. Freeze pushes to this repository's `main`. The next push deploys over the rollback.
+3. Take "Delete account" off the account page, or complete each deletion by hand. The `user_components_deleted` trigger refuses to delete a `user` row until the API confirms that the account's components are gone, and this image never asks the API. The attempt answers 500 after the account's share links and sessions are gone, and the account stays. Find those accounts:
+
+    ```sql
+    SELECT id, deleting_at FROM "user" WHERE deleting_at IS NOT NULL AND components_deleted_at IS NULL;
+    ```
+
+    For each one, call the API's `POST /internal/components/delete-account` as the website's service account. After the API confirms, record it, and the deletion then succeeds. Leave the trigger in place, since without it the account goes and its components stay public.
+
+    ```sql
+    UPDATE "user" SET components_deleted_at = now() WHERE id = '<user id>';
+    ```
+
+4. Ask Library admins to delete nothing published on v2. The deletion answers `204` and withdraws the Library item, but the component page behind it stays public. Find the items deleted anyway, and withdraw their pages once the v2 image is back:
+
+    ```sql
+    SELECT slug, share_id, published_by FROM library_artifact WHERE withdrawn_at IS NOT NULL AND share_id LIKE 'comp\_%';
+    ```
+
+## Legacy API retirement
+
+`V1_ROUTE_NOTICES` maps each route group to an explicit UTC `deprecated_at`
+and an optional `sunset_at`. Outside callers get 30 days of notice before
+the switch to v2, and every `/api/v1` route group ends at the switch.
+Review 30 days of website traffic for each group. Record a week of zero
+first-party calls and verify the replacement before adding the group to
+`V1_ROUTE_RETIREMENTS`. An empty list leaves the mirrors in service.
+
+The route table in `src/lib/proxy/route-tombstones.json` comes from the API
+client contract. Every public v1 route has a row, so each carries its group's notice. Each retired route returns `410 route_removed` with a
+`next` request for the replacement, where there is one. Dataset and version reads return new
+response shapes. The indicator table also requires the v2 download checks.
+With `V2_GRAPH_ENABLED`, Graph Explorer reads its schema, usage, terms, search, node, and check routes through the site's reader-gated `/api/graph-explorer` bridge. The bridge uses the refresh grant in `LIVE_REFRESH_PRINCIPAL`. The public Graph mirror, its schema routes included, stays available until the `graph` group is retired or the mirror deleted. The retirement handler preserves replacement links for retired operations after the mirror is removed.
+
+The legacy search surface has three entry points:
+
+- `src/components/organisms/DataSearch/v1/` contains the editable v1 page and its editors. With `V2_SEARCH_ENABLED` and `V2_VERSIONS_ENABLED`, the v2 viewer opens old shares and dataset links. Turning off version reads also rolls Search back to the v1 editor. Edited permalinks use the site's `/api/search-restore` route when v2 is on and the v1 editor when it is off.
+- `src/app/api/legacy-search/` serves rollback search. Its path and method allowlist is separate from the public `src/app/api/v1/` mirrors and their unversioned aliases. The site refuses this route once Search and version reads are both enabled.
+- `src/lib/search/v1/` writes search shares to the legacy share store. `storedSearchShare.ts` reads that store while any of its share links are in use.
+
+V2 Search reads catalogue counts and examples through the private Search API. The site uses the refresh grant in `LIVE_REFRESH_PRINCIPAL` for catalogue and edited-link restore calls. The browser sends neither proof. The reply checker uses the full pinned `runtime-openapi.strict.json` document. The generated search fixtures retain the API contract copies recorded in their provenance manifest.
+
+With version or component reads enabled, the website uses the refresh grant for share creation, reads, history, downloads, snapshots, and deletion. The owner token is a separate credential. A service refusal leaves it intact. Both modes use the same stored records, so existing links and retries survive a rollback. Deploy the API operations before the website. Exact files require the original version and digest. A missing or withdrawn file cannot be replaced with a fresh build.
+
+The `/api/v1` catch-all stays outside the deletion list so retired addresses keep their problem responses and replacement links. `pnpm test:v1-removal` checks the current routes in a disposable copy, removes the files and folders in `v1-folders.txt`, and switches the two compositions. It fails when a module that only v1 loads is missing from the list, checks TypeScript, imports the source modules, and tests the retired handlers. Use `pnpm test:v1-removal --tests` with the test database for the shared suite and `pnpm test:v1-removal --browser` with Chromium for the built site.
+
+To prepare a deletion PR, run `pnpm test:v1-removal --write` on a clean branch in a separate checkout. It applies the same edits to that checkout. Inspect the diff and run all three checks again. Partial removal fails the manifest check.
+
+An archived link with the old website Cloud Run origin can meet ingress
+restrictions at that host. For a link whose original website origin is
+verified, keep its path and query and use `https://developmentfinance.org`
+to reach the compatibility response.

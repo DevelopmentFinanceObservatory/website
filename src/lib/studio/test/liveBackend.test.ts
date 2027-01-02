@@ -79,7 +79,27 @@ test('each transport outcome is a back-end error with its own code', async () =>
 
         assert.ok(failure instanceof BackendError, name);
         assert.equal(failure.code, code, name);
+        assert.equal(
+            failure.retryable,
+            code === 'backend_unreachable' || code === 'backend_timeout',
+            name,
+        );
         assert.ok(!failure.message.includes('Bad credential'), name);
+    }
+});
+
+test('a refusal with no problem body is retryable by its status', async () => {
+    for (const [status, retryable] of [
+        [429, true],
+        [502, true],
+        [404, false],
+    ] as const) {
+        const failure = await failureOf(
+            backendOver(() => new Response('No body.', { status })).backend,
+        );
+
+        assert.ok(failure instanceof BackendError);
+        assert.equal(failure.retryable, retryable, String(status));
     }
 });
 

@@ -86,13 +86,16 @@
  */
 import {
     conflictingKeysProblem,
+    foreignTokenProblem,
     cookielessLimitedProblem,
     anonymousDailyProblem,
     dailyQuotaProblem,
     invalidKeyProblem,
     rateLimitedProblem,
+    repeatedCredentialProblem,
+    uncheckedKeyProblem,
 } from './problem.ts';
-import { readApiKey } from './apiKey.ts';
+import { readApiKey, readCredential } from './apiKey.ts';
 import {
     accountDailyCounterKey,
     addressCounterKey,
@@ -214,6 +217,73 @@ export const limitHeaders = ({ verdict, tier }: Access): Record<string, string> 
 });
 
 const accountLimit = (key: ValidKey, defaultLimit: number): number => key.rateLimit ?? defaultLimit;
+
+type KeyLimits = Pick<
+    AccessDeps,
+    'hitAccount' | 'hitDaily' | 'refundDaily' | 'defaultLimit' | 'defaultDailyLimit'
+>;
+
+const countAccount = async (deps: KeyLimits, surface: Surface, key: ValidKey): Promise<Access> => {
+    const verdict = await deps.hitAccount(
+        surface,
+        key.accountId,
+        accountLimit(key, deps.defaultLimit),
+    );
+    const identity: Identity = { kind: 'keyed', keyId: key.keyId, accountId: key.accountId };
+
+    if (!verdict.allowed) {
+        return {
+            refusal: rateLimitedProblem(
+                verdict,
+                limitHeaders({ identity, verdict, tier: 'key' }),
+                'account',
+            ),
+            identity,
+            verdict,
+            outcome: 'limited',
+            tier: 'key',
+            scope: 'account',
+        };
+    }
+
+    const spent = (daily: RateVerdict, scope: 'account' | 'key'): Access => ({
+        refusal: dailyQuotaProblem(
+            daily,
+            limitHeaders({ identity, verdict: daily, tier: 'key' }),
+            scope,
+        ),
+        identity,
+        verdict: daily,
+        outcome: 'limited',
+        tier: 'key',
+        scope,
+    });
+
+    const capKey = keyDailyCounterKey(key.keyId);
+
+    if (key.dailyLimit !== null) {
+        const capped = await deps.hitDaily(capKey, key.dailyLimit);
+
+        if (!capped.allowed) {
+            return spent(capped, 'key');
+        }
+    }
+
+    const daily = await deps.hitDaily(
+        accountDailyCounterKey(key.accountId),
+        key.accountDailyLimit ?? deps.defaultDailyLimit,
+    );
+
+    if (!daily.allowed) {
+        if (key.dailyLimit !== null) {
+            await deps.refundDaily(capKey);
+        }
+
+        return spent(daily, 'account');
+    }
+
+    return { identity, verdict, outcome: 'allowed', tier: 'key' };
+};
 
 /**
  * Decide the call. `keys` is false when keys are switched off
@@ -369,68 +439,6 @@ export const decideAccess = async (
         return { refusal: invalidKeyProblem(), identity: anonymous, outcome: 'invalid' };
     }
 
-    const countAccount = async (key: ValidKey): Promise<Access> => {
-        const verdict = await deps.hitAccount(
-            surface,
-            key.accountId,
-            accountLimit(key, deps.defaultLimit),
-        );
-        const identity: Identity = { kind: 'keyed', keyId: key.keyId, accountId: key.accountId };
-
-        if (!verdict.allowed) {
-            return {
-                refusal: rateLimitedProblem(
-                    verdict,
-                    limitHeaders({ identity, verdict, tier: 'key' }),
-                    'account',
-                ),
-                identity,
-                verdict,
-                outcome: 'limited',
-                tier: 'key',
-                scope: 'account',
-            };
-        }
-
-        const spent = (daily: RateVerdict, scope: 'account' | 'key'): Access => ({
-            refusal: dailyQuotaProblem(
-                daily,
-                limitHeaders({ identity, verdict: daily, tier: 'key' }),
-                scope,
-            ),
-            identity,
-            verdict: daily,
-            outcome: 'limited',
-            tier: 'key',
-            scope,
-        });
-
-        const capKey = keyDailyCounterKey(key.keyId);
-
-        if (key.dailyLimit !== null) {
-            const capped = await deps.hitDaily(capKey, key.dailyLimit);
-
-            if (!capped.allowed) {
-                return spent(capped, 'key');
-            }
-        }
-
-        const daily = await deps.hitDaily(
-            accountDailyCounterKey(key.accountId),
-            key.accountDailyLimit ?? deps.defaultDailyLimit,
-        );
-
-        if (!daily.allowed) {
-            if (key.dailyLimit !== null) {
-                await deps.refundDaily(capKey);
-            }
-
-            return spent(daily, 'account');
-        }
-
-        return { identity, verdict, outcome: 'allowed', tier: 'key' };
-    };
-
     if (!deps.tagValid(read.key)) {
         return { refusal: invalidKeyProblem(), identity: anonymous, outcome: 'forged' };
     }
@@ -438,13 +446,13 @@ export const decideAccess = async (
     const cached = await deps.verifier.cachedValid(read.key);
 
     if (cached) {
-        return countAccount(cached);
+        return countAccount(deps, surface, cached);
     }
 
     const found = await deps.verifier.verify(read.key);
 
     if (found.kind === 'valid') {
-        return countAccount(found);
+        return countAccount(deps, surface, found);
     }
 
     const address = await countAnonymous(true);
@@ -459,4 +467,79 @@ export const decideAccess = async (
         refusal: invalidKeyProblem(limitHeaders(address)),
         outcome: 'invalid',
     };
+};
+
+/**
+ * Who a `/v2` call is: the identity of a call whose upstream counts it (the
+ * `/v2` gateway, where dfo-apis counts every caller the site names). The one
+ * credential it carries is checked while `keys` is on, by the contract's
+ * `x-request-checks.credentials` (readCredential): a repeated header or two
+ * different credentials answer 400, a key that is malformed, forged or
+ * invalid and a token that is no key 401, and a key that could not be checked
+ * 503. A valid key is the account's. With `ignoresCredential`, on a route that
+ * reads none, a credential that would be refused leaves the call anonymous.
+ * `keyLimits` counts a valid key's call against its account.
+ */
+export const identifyCaller = async (
+    deps: Pick<AccessDeps, 'verifier' | 'tagValid'>,
+    {
+        surface,
+        keys,
+        headers,
+        keyLimits,
+        ignoresCredential = false,
+    }: {
+        surface: Surface | undefined;
+        keys: boolean;
+        headers: Headers;
+        keyLimits?: KeyLimits;
+        ignoresCredential?: boolean;
+    },
+): Promise<Access> => {
+    const anonymous: Identity = { kind: 'anonymous' };
+
+    if (!surface || !keys || !honorsKeys(surface)) {
+        return { identity: anonymous };
+    }
+
+    const refused = (refusal: Response, outcome?: KeyOutcome): Access => ({
+        identity: anonymous,
+        ...(outcome && { outcome }),
+        ...(!ignoresCredential && { refusal }),
+    });
+    const read = readCredential(headers);
+
+    switch (read.kind) {
+        case 'none':
+            return { identity: anonymous };
+        case 'repeated':
+            return refused(repeatedCredentialProblem(read.header));
+        case 'conflict':
+            return refused(conflictingKeysProblem());
+        case 'token':
+            return refused(foreignTokenProblem());
+        case 'malformed':
+        case 'too-long':
+            return refused(invalidKeyProblem(), 'invalid');
+    }
+
+    if (!deps.tagValid(read.key)) {
+        return refused(invalidKeyProblem(), 'forged');
+    }
+
+    const found =
+        (await deps.verifier.cachedValid(read.key)) ?? (await deps.verifier.verify(read.key));
+
+    if (found.kind === 'valid') {
+        if (keyLimits) return countAccount(keyLimits, surface, found);
+
+        return {
+            identity: { kind: 'keyed', keyId: found.keyId, accountId: found.accountId },
+            outcome: 'allowed',
+        };
+    }
+
+    return found.kind === 'unavailable'
+        ? refused(uncheckedKeyProblem(), 'unavailable')
+        : refused(invalidKeyProblem(), 'invalid');
 };

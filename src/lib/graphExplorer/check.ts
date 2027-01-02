@@ -10,6 +10,7 @@ import {
     bounded,
     GraphFailure,
     requestGraph,
+    SCHEMA_URL,
     type FailureReason,
     type RequestOptions,
     type WaitCause,
@@ -34,7 +35,7 @@ import {
 } from './wire.ts';
 
 /** The route the check posts to. */
-export const CHECK_URL = '/api/graph/schema/check';
+export const CHECK_URL = `${SCHEMA_URL}/check`;
 
 /**
  * How long one check request may take: the Graph API's deadline, then time

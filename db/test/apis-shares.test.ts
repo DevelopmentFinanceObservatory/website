@@ -1,3 +1,5 @@
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -9,7 +11,10 @@ import {
     takeDownUserShares,
     type SharesBackend,
 } from '../../src/lib/chat/apisShares.ts';
+import { problemReply } from '../../src/lib/test/contractBodies.ts';
+import { contractExempt } from '../../src/lib/test/contractReplies.ts';
 import { putShareToken, readShareToken } from '../../src/lib/chat/shareTokens.ts';
+import { CollectionRefused, writeShareOwners } from '../identity-references.ts';
 import { applyMigrations } from '../apply-migrations.ts';
 import { user } from '../schema.ts';
 import { createTestDatabase } from './harness.ts';
@@ -21,6 +26,10 @@ type Call = { url: string; method: string; token: string | null };
 // The site's cache expiry, which these tests leave to
 // src/lib/library/test/chartData.test.ts.
 const expire = (): void => {};
+
+// The account's components, whose deletion
+// component-accounts.test.ts covers.
+const deleteComponents = async (): Promise<void> => {};
 
 // A dfo-apis that answers each call with `answer`, recording the method,
 // path, and the write token it was sent.
@@ -111,6 +120,32 @@ test('owner writes to shares held in dfo-apis', async (t) => {
         throw new Error('no statement waited on a lock');
     };
 
+    await t.test('the mapper receives current share owners without write tokens', async () => {
+        const dir = await mkdtemp(path.join(tmpdir(), 'share-owners-'));
+        const out = path.join(dir, 'owners.json');
+        try {
+            await putShareToken(db, {
+                shareId: 'OwnTest1',
+                userId: 'owner',
+                writeToken: 'shw_test',
+            });
+            const target = { file: out };
+
+            assert.equal(await writeShareOwners(database.runtimePool(), { target }), 1);
+            assert.deepEqual(JSON.parse(await readFile(out, 'utf8')), { OwnTest1: 'owner' });
+            assert.equal((await stat(out)).mode & 0o777, 0o600);
+            await assert.rejects(
+                writeShareOwners(database.runtimePool(), { target }),
+                CollectionRefused,
+            );
+        } finally {
+            await database
+                .runtimePool()
+                .query("delete from share_token where share_id = 'OwnTest1'");
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+
     await t.test("a signed-in maker's token is kept, and a guest's is not", async () => {
         const { backend } = backendOf(created);
 
@@ -167,6 +202,107 @@ test('owner writes to shares held in dfo-apis', async (t) => {
         ]);
         assert.equal(await readShareToken(db, write), 'shw_made');
     });
+
+    await t.test(
+        'protected writes keep the token unless the share store confirms its loss',
+        async (t) => {
+            const versionSetting = process.env.V2_VERSIONS_ENABLED;
+            process.env.V2_VERSIONS_ENABLED = 'true';
+            t.after(() => {
+                if (versionSetting === undefined) delete process.env.V2_VERSIONS_ENABLED;
+                else process.env.V2_VERSIONS_ENABLED = versionSetting;
+            });
+
+            const write = { shareId: 'Ab3dEf7h', userId: 'owner' };
+            const metadataPath = '/internal/presentation/shares/Ab3dEf7h';
+            for (const [metadata, code, retryable] of [
+                [problemReply(404, 'not_found'), null, false],
+                [
+                    contractExempt(
+                        new Response('route missing', { status: 404 }),
+                        'An intermediary answered 404 instead of the API.',
+                    ),
+                    'backend_refused',
+                    false,
+                ],
+                [problemReply(401, 'unauthenticated'), 'unauthenticated', false],
+                [problemReply(410, 'version_withdrawn'), 'version_withdrawn', false],
+                [problemReply(503, 'service_unavailable'), 'service_unavailable', true],
+            ] as const) {
+                const { backend, calls } = backendOf(() => metadata);
+                const attempt = ownerShareWrite(
+                    { db, backend: { ...backend, firstPartyFetch: backend.fetch }, expire },
+                    { ...write, action: 'snapshot' },
+                );
+
+                if (code === null) assert.equal(await attempt, 'not_found');
+                else await assert.rejects(attempt, { code, retryable, status: metadata.status });
+                assert.equal(await readShareToken(db, write), 'shw_made');
+                assert.deepEqual(calls, [{ url: metadataPath, method: 'GET', token: null }]);
+            }
+
+            const { backend, calls } = backendOf((call) =>
+                call.method === 'GET'
+                    ? Response.json(
+                          {
+                              id: write.shareId,
+                              kind: 'canvas',
+                              mode: 'live',
+                              title: null,
+                              revision: 1,
+                              slots: [],
+                              payload: null,
+                              created_at: '2026-10-28T10:00:00Z',
+                          },
+                          { headers: { 'cache-control': 'no-store' } },
+                      )
+                    : Response.json(
+                          { id: write.shareId, revision: 2 },
+                          { headers: { 'cache-control': 'no-store' } },
+                      ),
+            );
+            assert.equal(
+                await ownerShareWrite(
+                    { db, backend: { ...backend, firstPartyFetch: backend.fetch }, expire },
+                    { ...write, action: 'snapshot' },
+                ),
+                'done',
+            );
+            assert.equal(await readShareToken(db, write), 'shw_made');
+            assert.deepEqual(calls, [
+                { url: metadataPath, method: 'GET', token: null },
+                {
+                    url: metadataPath + '/snapshot',
+                    method: 'POST',
+                    token: 'shw_made',
+                },
+            ]);
+
+            const removal = { shareId: 'Ab3dEf7z', userId: 'owner' };
+            for (const [status, code, extra, gone] of [
+                [404, 'not_found', {}, false],
+                [404, 'not_found', { cause: 'route_missing' }, false],
+                [404, 'not_found', { cause: 'frame_unavailable' }, false],
+                [404, 'not_found', { cause: 'share_not_found' }, true],
+                [403, 'forbidden', {}, false],
+                [403, 'forbidden', { cause: 'write_token_invalid' }, true],
+            ] as const) {
+                await putShareToken(db, { ...removal, writeToken: 'shw_made' });
+                const service = backendOf(() => problemReply(status, code, extra)).backend;
+                const attempt = ownerShareWrite(
+                    { db, backend: { ...service, firstPartyFetch: service.fetch }, expire },
+                    { ...removal, action: 'delete' },
+                );
+                if (!gone) {
+                    await assert.rejects(attempt, { status });
+                    assert.equal(await readShareToken(db, removal), 'shw_made');
+                } else {
+                    assert.equal(await attempt, 'not_found');
+                    assert.equal(await readShareToken(db, removal), null);
+                }
+            }
+        },
+    );
 
     await t.test(
         'a search or conversation share is not switched, and keeps its token',
@@ -242,11 +378,10 @@ test('owner writes to shares held in dfo-apis', async (t) => {
         assert.equal(await readShareToken(db, write), null);
     });
 
-    await t.test('a token dfo-apis refuses, or a share it no longer has, is dropped', async () => {
+    await t.test('a token dfo-apis refuses is dropped', async () => {
         for (const [status, code] of [
             [403, 'write_token_invalid'],
             [401, 'write_token_required'],
-            [404, 'not_found'],
         ] as const) {
             await putShareToken(db, {
                 shareId: 'Ab3dEf7h',
@@ -265,6 +400,21 @@ test('owner writes to shares held in dfo-apis', async (t) => {
             );
             assert.equal(await readShareToken(db, write), null, code);
         }
+    });
+
+    await t.test('a missing rollback route never proves that the share is gone', async () => {
+        const write = { shareId: 'Ab3dEf7h', userId: 'owner' };
+        await putShareToken(db, { ...write, writeToken: 'shw_old' });
+        const { backend, calls } = backendOf(
+            holding('canvas', () => problemReply(404, 'not_found')),
+        );
+        for (const action of ['delete', 'snapshot'] as const) {
+            await assert.rejects(ownerShareWrite({ db, backend, expire }, { ...write, action }), {
+                status: 404,
+            });
+            assert.equal(await readShareToken(db, write), 'shw_old');
+        }
+        assert.equal(calls[0]?.url, '/api/presentation/shares/Ab3dEf7h');
     });
 
     await t.test('another refusal throws and keeps the token', async () => {
@@ -308,11 +458,20 @@ test('owner writes to shares held in dfo-apis', async (t) => {
                         )
                 ).rows.map(({ share_id: id }) => id);
 
-            // The first share is gone already, the second's token is lost,
+            const missing = backendOf(() => problemReply(404, 'not_found'));
+            await assert.rejects(
+                takeDownUserShares({ db, backend: missing.backend, deleteComponents }, 'owner'),
+                { status: 404 },
+            );
+            assert.deepEqual(await tokens(), ['Aaaaaaa1', 'Aaaaaaa2', 'Aaaaaaa3', 'Bbbbbbb1']);
+            assert.equal(await deletingAt('owner'), null);
+
+            // A repeat DELETE by the original owner succeeds with 204.
+            // The second share's token is lost,
             // which leaves nothing to try again, and dfo-apis fails the third.
             const failing = backendOf(({ url }) =>
                 url.endsWith('Aaaaaaa1')
-                    ? Response.json({ code: 'not_found' }, { status: 404 })
+                    ? new Response(null, { status: 204 })
                     : url.endsWith('Aaaaaaa2')
                       ? Response.json({ code: 'write_token_invalid' }, { status: 403 })
                       : url.endsWith('Aaaaaaa3')
@@ -323,10 +482,13 @@ test('owner writes to shares held in dfo-apis', async (t) => {
                         : new Response(null, { status: 204 }),
             );
 
-            await assert.rejects(takeDownUserShares({ db, backend: failing.backend }, 'owner'), {
-                name: 'SharesError',
-                code: 'service_unavailable',
-            });
+            await assert.rejects(
+                takeDownUserShares({ db, backend: failing.backend, deleteComponents }, 'owner'),
+                {
+                    name: 'SharesError',
+                    code: 'service_unavailable',
+                },
+            );
             assert.deepEqual(failing.calls, [
                 {
                     url: '/api/presentation/shares/Aaaaaaa1',
@@ -359,7 +521,7 @@ test('owner writes to shares held in dfo-apis', async (t) => {
 
             const { backend, calls } = backendOf(() => new Response(null, { status: 204 }));
 
-            await takeDownUserShares({ db, backend }, 'owner');
+            await takeDownUserShares({ db, backend, deleteComponents }, 'owner');
             assert.deepEqual(
                 calls.map(({ url }) => url),
                 ['/api/presentation/shares/Aaaaaaa3'],
@@ -414,12 +576,18 @@ test('owner writes to shares held in dfo-apis', async (t) => {
             const first = gated(() =>
                 Response.json({ code: 'service_unavailable', retryable: true }, { status: 503 }),
             );
-            const firstRun = takeDownUserShares({ db, backend: first.backend }, 'owner');
+            const firstRun = takeDownUserShares(
+                { db, backend: first.backend, deleteComponents },
+                'owner',
+            );
 
             await until(() => first.calls.length === 1);
 
             const second = gated(() => new Response(null, { status: 204 }));
-            const secondRun = takeDownUserShares({ db, backend: second.backend }, 'owner');
+            const secondRun = takeDownUserShares(
+                { db, backend: second.backend, deleteComponents },
+                'owner',
+            );
 
             await until(() => second.calls.length === 1);
 
@@ -468,7 +636,7 @@ test('owner writes to shares held in dfo-apis', async (t) => {
                 return new Response(null, { status: 204 });
             });
 
-            await takeDownUserShares({ db, backend }, 'owner');
+            await takeDownUserShares({ db, backend, deleteComponents }, 'owner');
             assert.deepEqual(
                 calls.map(({ url, token }) => [url, token]),
                 [

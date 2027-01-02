@@ -1,14 +1,15 @@
 'use client';
 
 import classNames from 'classnames';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import styles from './EmbedView.module.scss';
 
 import CardBody from '@/components/organisms/Studio/canvas/cards/CardBody';
 import type { CardExtras } from '@/components/organisms/Studio/canvas/cards/types';
 import { resolveCardView } from '@/components/organisms/Studio/canvas/layout';
-import LiveNote from '@/components/organisms/Studio/canvas/LiveNote';
+import UnavailableCard from '@/components/organisms/Studio/canvas/cards/UnavailableCard';
+import { CanvasNote } from '@/components/organisms/Studio/canvas/LiveNote';
 import Whiteboard from '@/components/organisms/Studio/canvas/Whiteboard';
 import { useLiveCards } from '@/components/organisms/Studio/hooks/useLiveCards';
 import CardInfoPanel from '@/components/organisms/Studio/modals/CardInfoPanel';
@@ -38,6 +39,7 @@ import {
     cardLiveOf,
     embedCardsOf,
     isLiveCanvas,
+    isStaleCanvas,
     type LiveCanvas,
     liveNote,
     type SharedView,
@@ -51,6 +53,17 @@ const noop = () => undefined;
 // or views prop changes identity.
 const NO_NOTES: Record<string, string> = {};
 const NO_VIEWS: NonNullable<SavedConversation['views']> = {};
+
+/** What the embed of a component says that no share does: its live line (`liveLineOf`), and by card
+ *  id why a stale card was not updated (`reasons`), what a card with nothing to draw says in its box, the files More Info
+ *  lists, and the cards that stand at the height of their content. */
+export type EmbedParts = {
+    line: { text: string; stale: boolean } | null;
+    reasons: Record<string, string>;
+    unavailable: Record<string, string>;
+    files: Record<string, ReactNode>;
+    fromContent: readonly string[];
+};
 
 // The bottom edge of the root's content, read with nothing stretching it to
 // the frame. Each child's min-height is lifted (the whiteboard and a text
@@ -286,7 +299,7 @@ const useHostFoot = ({
     foot: Omit<EmbedFoot, 'strip'>;
     title: string;
 }): boolean => {
-    const { note, image, revision } = foot;
+    const { note, stale, image, revision } = foot;
     const [drawn, setDrawn] = useState(false);
 
     useEffect(() => {
@@ -301,7 +314,7 @@ const useHostFoot = ({
         // the frame for a strip of 0.
         let stripHeight = strip?.getBoundingClientRect().height ?? 0;
         const postFoot = () =>
-            post(embedFootMessage({ note, strip: stripHeight, image, revision }));
+            post(embedFootMessage({ note, stale, strip: stripHeight, image, revision }));
         // Follows the strip as its line wraps or the frame's width changes.
         const measured = new ResizeObserver(() => {
             const height = strip?.getBoundingClientRect().height ?? 0;
@@ -353,7 +366,7 @@ const useHostFoot = ({
             measured.disconnect();
             window.removeEventListener('message', onMessage);
         };
-    }, [enabled, rootRef, note, image, revision, title]);
+    }, [enabled, rootRef, note, stale, image, revision, title]);
 
     return enabled && drawn;
 };
@@ -396,6 +409,7 @@ const SingleCard = ({
     theme,
     onCardInfo,
     live,
+    staleLine,
     frameWidth,
     onContentMin,
 }: {
@@ -404,6 +418,7 @@ const SingleCard = ({
     theme: ThemeDerived;
     onCardInfo: (id: string) => void;
     live: LiveCanvas | undefined;
+    staleLine: string | undefined;
     frameWidth: number;
     onContentMin: (height: number) => void;
 }) => {
@@ -437,6 +452,7 @@ const SingleCard = ({
         onShare: null,
         readOnly: true,
         live: cardLiveOf(live, widget.id),
+        staleLine,
     };
 
     return (
@@ -477,22 +493,28 @@ const SingleCard = ({
  * filled and named a period, the strip names it too: the one period they
  * share, or the earliest and latest for a canvas whose cards differ
  * (`liveDataThrough`). Until then, and when a card names none or fails, it
- * reads "Live data".
+ * reads "Live data". A card from a `stale` slot turns the line to "Data
+ * through 2023 · may not be the latest" (`liveNote`).
  *
  * With `footHost` the embed offers its foot to the page framing it, and
  * leaves out the strip once a page of the site answers that it draws the
  * line itself, beside Download image for a one-card share (useHostFoot).
  * The foot names `revision`, the revision of the share record the view was
  * read from, when a card shows as moved on, so the page reloads at it.
+ *
+ * `component` holds the parts only a component has. Where every card it draws is stale for
+ * one reason, the strip gives the reason, and otherwise each such card gives its own.
  */
 const EmbedView = ({
     shared,
     footHost = false,
     revision = null,
+    component,
 }: {
     shared: SharedView;
     footHost?: boolean;
     revision?: number | null;
+    component?: EmbedParts;
 }) => {
     const { kind, saved } = shared;
 
@@ -537,8 +559,20 @@ const EmbedView = ({
         );
     };
     const single = kind === 'card' ? widgets[0] : undefined;
-    const noted = isLiveCanvas(live);
-    const dataThrough = noted ? liveDataThrough(widgets, live) : null;
+    const canvasLine = isLiveCanvas(live)
+        ? { text: liveNote(live, liveDataThrough(widgets, live)), stale: isStaleCanvas(live) }
+        : null;
+    const line = component ? component.line : canvasLine;
+    const reasons = component?.reasons;
+    const drawnReasons = new Set(
+        shared.drawn.filter((id) => shared.served[id]).map((id) => reasons?.[id]),
+    );
+    // The reason every data card drawn shares, which the strip gives for them all.
+    const [reason] = drawnReasons.size === 1 ? drawnReasons : [];
+    const staleLines = reason ? undefined : reasons;
+    const note = line && (reason ?? line.text);
+    const stale = line?.stale ?? false;
+    const unavailable = component?.unavailable;
     const singleState = single && cardLiveOf(live, single.id)?.state;
 
     const width = useWidth(rootRef);
@@ -560,7 +594,8 @@ const EmbedView = ({
         enabled: footHost,
         rootRef,
         foot: {
-            note: noted ? liveNote(live.createdAt, dataThrough) : null,
+            note,
+            stale,
             // A live card is photographed once it has stopped loading, its
             // error face included.
             image: single !== undefined && singleState?.status !== 'loading',
@@ -568,7 +603,7 @@ const EmbedView = ({
         },
         title: single ? (saved.titles?.[single.id] ?? widgetTitle(single)) : '',
     });
-    const strip = noted && !hostDraws;
+    const strip = line !== null && !hostDraws;
 
     useNoteStripReserve(rootRef, strip);
 
@@ -583,17 +618,24 @@ const EmbedView = ({
             style={themeVars(theme) as React.CSSProperties}
         >
             {kind === 'card' ? (
-                single && (
+                single &&
+                (unavailable?.[single.id] ? (
+                    <UnavailableCard
+                        title={saved.titles?.[single.id] ?? ''}
+                        message={unavailable[single.id]}
+                    />
+                ) : (
                     <SingleCard
                         widget={single}
                         saved={saved}
                         theme={theme}
                         onCardInfo={openInfo}
                         live={live}
+                        staleLine={staleLines?.[single.id]}
                         frameWidth={width}
                         onContentMin={setContentMin}
                     />
-                )
+                ))
             ) : (
                 <Whiteboard
                     widgets={widgets}
@@ -624,15 +666,19 @@ const EmbedView = ({
                     focusedId={infoCardId}
                     readOnly
                     live={live}
+                    unavailable={unavailable}
+                    staleLines={staleLines}
+                    fromContent={component?.fromContent}
                 />
             )}
 
-            {noted && (
-                <LiveNote
-                    live={live}
-                    dataThrough={dataThrough}
+            {note && (
+                <CanvasNote
+                    stale={stale}
                     className={classNames(styles.noteStrip, hostDraws && styles.measured)}
-                />
+                >
+                    {note}
+                </CanvasNote>
             )}
 
             <CardInfoPanel
@@ -643,6 +689,9 @@ const EmbedView = ({
                 returnFocus={sourceLineOf}
                 onOpenChange={(next) => !next && setInfoCardId(null)}
                 shared={infoWidget && sharedCardAddress(shared, infoWidget.id, live)}
+                live={live}
+                staleLine={infoCardId === null ? undefined : reasons?.[infoCardId]}
+                files={infoCardId === null ? undefined : component?.files[infoCardId]}
                 snapshot={
                     shared.live
                         ? undefined

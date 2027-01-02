@@ -26,3 +26,14 @@ test('studioIdentity: two calls with the key unset log one warning', async () =>
 
     assert.equal(warnings.length, 1);
 });
+
+test('studioIdentity: a failed session read logs the name of its error alone', async (t) => {
+    const logged = t.mock.method(console, 'error', () => {});
+    const { caller } = studioIdentity('turn', new Headers(), async () => {
+        throw new TypeError('bad cookie: session=secret');
+    });
+
+    await caller?.();
+    assert.equal(logged.mock.callCount(), 1);
+    assert.equal(logged.mock.calls[0]?.arguments.at(-1), 'TypeError');
+});

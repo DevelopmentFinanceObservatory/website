@@ -797,6 +797,10 @@ export type Pause = {
     switch?: PlanState;
 };
 
+/** A pause a page can put away and open again (useChat's `heldPause`): the
+ *  page turn that offered it, and the latest plan of that turn. */
+export type HeldPause = { turn: number; pause: Pause; turnPlan: PlanState | null };
+
 /** The pause a planner question opens. A question asked while a switch
  *  waits (the pending plan is switching) carries the waiting plan. */
 export const questionPause = (

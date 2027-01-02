@@ -5,6 +5,7 @@ import type { SavedConversation } from '../src/lib/chat/history.ts';
 import type { ShareMode } from '../src/lib/chat/shareMode.ts';
 import { slotCanvas, viewerCopy, type ShareSlot } from '../src/lib/chat/sharePayload.ts';
 import type { ShareKind } from '../src/lib/chat/sharePrune.ts';
+import { userSubject } from '../src/lib/tokens/subject.ts';
 
 /**
  * The share export: every row of `share` as the lines docs/share-export.md
@@ -72,7 +73,7 @@ const isCanvasState = (data: unknown): data is SavedConversation => {
 
 const placeSearch = (row: StoredShare, base: LineBase): Placement => {
     if (row.mode !== null && row.mode !== 'live' && row.mode !== 'snapshot') {
-        return { refusal: `mode ${JSON.stringify(row.mode)} is not live or snapshot` };
+        return { refusal: 'mode is not live or snapshot' };
     }
 
     // A search share with no stored mode is live (searchShareMode).
@@ -107,7 +108,7 @@ const placeStudio = (
     }
 
     if (row.mode !== null && row.mode !== 'live' && row.mode !== 'snapshot') {
-        return { refusal: `mode ${JSON.stringify(row.mode)} is not live or snapshot` };
+        return { refusal: 'mode is not live or snapshot' };
     }
 
     // A Studio share with no stored mode is a snapshot (isLiveStudioShare).
@@ -154,7 +155,7 @@ export const placeShare = (row: StoredShare): Placement => {
 
     const base: LineBase = {
         id: row.id,
-        owner: row.user_id,
+        owner: row.user_id === null ? null : userSubject(row.user_id),
         created_at: row.created_at,
         title: row.title,
     };
@@ -167,7 +168,7 @@ export const placeShare = (row: StoredShare): Placement => {
         case 'card':
             return placeStudio(row, row.kind, base);
         default:
-            return { refusal: `kind ${JSON.stringify(row.kind)} is not a share kind` };
+            return { refusal: 'kind is not a share kind' };
     }
 };
 

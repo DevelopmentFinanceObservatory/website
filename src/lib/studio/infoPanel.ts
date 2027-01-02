@@ -6,6 +6,9 @@
  */
 
 import type { CardInfo, CardSource, Widget } from '../chat/widgets.ts';
+import type { Warning } from '../search/v2/types.ts';
+import { isOverlap, warningSentences, warningsOf } from '../search/v2/warnings.ts';
+import { CARDS_REFUSED_CODE, DATA_WITHDRAWN_CODE } from '../components/refusedCards.ts';
 import { readDescription, type Description } from './description.ts';
 import {
     describedPanel,
@@ -17,9 +20,10 @@ import {
     type PanelView,
     sourceEntries,
 } from './descriptionBlocks.ts';
-import { periodRow } from './period.ts';
+import { lastPoint, periodRow } from './period.ts';
 import { warnDescriptionRefused } from './payload.ts';
 import type { ShareMint } from './shareDialog.ts';
+import { shownUnit } from './statFace.ts';
 import type { HeldPeriod } from './wire.ts';
 
 // A `spec_` or `ops_` id names the card's own frame, a sum of indicators,
@@ -84,12 +88,13 @@ export const heldLabels = (
         });
 
 /**
- * The legacy view: the citation, every source (whose graph name and link
+ * The legacy view: how current the data is (`slotLine`), the citation, every source (whose graph name and link
  * the panel looks up by id on open), the years, indicator count, unit and
- * freshness, what the card's data leaves out, then each indicator a saved
- * card holds, with its id and description where a reader can use them.
+ * freshness, the warnings of its version, what the card's data leaves out,
+ * then each indicator a saved card holds, with its id and description where a
+ * reader can use them.
  */
-export const legacyPanel = (info: CardInfo): LegacyView => {
+export const legacyPanel = (info: CardInfo, slotLine: string | null = null): LegacyView => {
     const when = cardPeriodRow(info);
     const facts: PanelBlock = {
         key: 'facts',
@@ -97,11 +102,16 @@ export const legacyPanel = (info: CardInfo): LegacyView => {
         rows: [
             ...(when ? [when] : []),
             { label: 'Indicators', value: String(info.indicatorCount) },
-            ...(info.unit ? [{ label: 'Unit', value: info.unit }] : []),
-            ...(info.dataThrough ? [{ label: 'Data through', value: info.dataThrough }] : []),
+            ...(info.unit ? [{ label: 'Unit', value: shownUnit(info.unit) ?? info.unit }] : []),
+            ...(info.dataThrough
+                ? [{ label: 'Data through', value: lastPoint(info.dataThrough) }]
+                : []),
             ...(info.lastRefreshed ? [{ label: 'Last refreshed', value: info.lastRefreshed }] : []),
         ],
-        items: heldLabels(info.held, info.dataThrough),
+        items: [
+            ...heldLabels(info.held, info.dataThrough),
+            ...warningSentences(cardWarnings(info)),
+        ],
     };
     const leftOut: PanelBlock = {
         key: 'left_out',
@@ -112,6 +122,7 @@ export const legacyPanel = (info: CardInfo): LegacyView => {
 
     return {
         kind: 'legacy',
+        live: slotLine,
         citation: info.citation ?? null,
         sources: legacySources(info).map((source) => ({
             key: source.id ?? source.name,
@@ -158,6 +169,30 @@ export const cardDescription = (info: Pick<CardInfo, 'description'>): Descriptio
     }
 
     return readByObject.get(description);
+};
+
+/** The warnings of a card's version (`info.warnings`), less those the card
+ *  words itself: as a caveat of its description, or without one as a gap
+ *  (`leftOut`). A warning is known there by its code. Where several share a
+ *  code and the card words some as they were sent, the others stay, since they
+ *  are about something else. An overlap comes first, since a list of more than
+ *  a few notes folds the last ones. */
+export const cardWarnings = (
+    info: Pick<CardInfo, 'warnings' | 'description' | 'leftOut' | 'leftOutCodes'>,
+): Warning[] => {
+    const caveats = cardDescription(info)?.caveats;
+    const codes = new Set(caveats?.map(({ kind }) => kind) ?? info.leftOutCodes);
+    const texts = new Set(caveats?.map(({ text }) => text) ?? info.leftOut);
+    const warnings = warningsOf(info.warnings);
+    const isWorded = ({ detail }: Warning) => detail !== undefined && texts.has(detail);
+    const wordedAsSent = new Set(warnings.filter(isWorded).map(({ code }) => code));
+
+    return warnings
+        .filter(
+            (warning) =>
+                !codes.has(warning.code) || (wordedAsSent.has(warning.code) && !isWorded(warning)),
+        )
+        .toSorted((a, b) => Number(isOverlap(b.code)) - Number(isOverlap(a.code)));
 };
 
 /** The id a source opens under and is known by across cards and a Library
@@ -246,7 +281,7 @@ export const panelViewOf = (info: CardInfo, options: PanelOptions): PanelView =>
     const description = cardDescription(info);
 
     if (!description) {
-        return legacyPanel(info);
+        return legacyPanel(info, options.slotLine);
     }
 
     const view = describedPanel(description, {
@@ -257,23 +292,47 @@ export const panelViewOf = (info: CardInfo, options: PanelOptions): PanelView =>
 
     return {
         ...view,
-        keepInMind: [...view.keepInMind, ...heldLabels(info.held, info.dataThrough)],
+        keepInMind: [
+            ...view.keepInMind,
+            ...heldLabels(info.held, info.dataThrough),
+            ...warningSentences(cardWarnings(info)),
+        ],
     };
 };
 
 /** What asking for a snapshot link to cite came to: the snapshot share's
  *  id and the moment its data dates from when known, or why there is none.
  *  `limited` is a network that has made today's shares, which a second try
- *  today meets again; `failed` is anything else. */
-export type CiteLink = { id: string; servedAt?: string } | { refusal: 'failed' | 'limited' };
+ *  today meets again; `refused` is a card dfo-apis refuses, or one with
+ *  withdrawn data behind it, which a second try meets again; `failed` is
+ *  anything else. */
+export type CiteLink =
+    { id: string; servedAt?: string } | { refusal: 'failed' | 'limited' | 'refused' };
+
+/** What each refusal of a snapshot link says. */
+export const CITE_REFUSAL_TEXT = {
+    failed: 'Could not make a link. Try again.',
+    limited: "This network has made today's links. Try again tomorrow.",
+    refused: 'This card cannot be shared as it stands, so it has no link to cite.',
+} as const;
 
 /** The citation's snapshot link from the share made for it. */
 export const citeLinkOf = (mint: ShareMint): CiteLink => {
     if ('id' in mint) {
-        return mint.servedAt ? { id: mint.id, servedAt: mint.servedAt } : { id: mint.id };
+        const id = mint.shareCode ?? mint.id;
+
+        return mint.servedAt ? { id, servedAt: mint.servedAt } : { id };
     }
 
-    return { refusal: mint.refusal.code === 'share_limit' ? 'limited' : 'failed' };
+    switch (mint.refusal.code) {
+        case 'share_limit':
+            return { refusal: 'limited' };
+        case CARDS_REFUSED_CODE:
+        case DATA_WITHDRAWN_CODE:
+            return { refusal: 'refused' };
+        default:
+            return { refusal: 'failed' };
+    }
 };
 
 /** What a snapshot link made to cite a card is kept under for the session:

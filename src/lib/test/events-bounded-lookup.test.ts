@@ -50,6 +50,12 @@ test('a share view records who viewed it, and only a confirmed non-owner view ke
             { viewer: 'unknown' },
         ],
         [
+            'a share whose owner is not known here',
+            () => Promise.resolve(SESSION),
+            () => Promise.resolve(null),
+            { viewer: 'unknown' },
+        ],
+        [
             'an owner read that rejects',
             () => Promise.resolve(SESSION),
             () => Promise.reject(new Error('db')),

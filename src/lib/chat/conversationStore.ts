@@ -7,11 +7,14 @@ import {
 } from './conversationSearch';
 import {
     claimSessionOwner,
+    deleteSavedConversation,
     readSavedConversation,
     saveConversation,
+    type Stored,
     sessionOwners,
 } from './conversationSave';
 import type { SavedConversation } from './history';
+import type { ConversationSave } from './saveChanges';
 
 import { db } from '@/lib/db';
 import { conversation } from '../../../db/schema';
@@ -70,13 +73,10 @@ export const claimConversationOwner = (
     userId: string,
 ): Promise<(string | null)[]> => claimSessionOwner(db, agentSessionId, userId);
 
-/** Insert or replace; see saveConversation for who a harness conversation
+/** Insert, or write what the page changed; see saveConversation for that and who a harness conversation
  *  belongs to. */
-export const upsertConversation = (userId: string, saved: SavedConversation): Promise<void> =>
+export const upsertConversation = (userId: string, saved: ConversationSave): Promise<Stored> =>
     saveConversation(db, userId, saved);
 
-export const deleteConversation = async (userId: string, id: string): Promise<void> => {
-    await db
-        .delete(conversation)
-        .where(and(eq(conversation.userId, userId), eq(conversation.id, id)));
-};
+export const deleteConversation = (userId: string, id: string): Promise<void> =>
+    deleteSavedConversation(db, userId, id);

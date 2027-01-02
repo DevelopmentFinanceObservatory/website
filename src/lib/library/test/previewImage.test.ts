@@ -1,7 +1,8 @@
 /**
  * Draws the link-preview image (`library/[slug]/opengraph-image.tsx`) and reads
- * its pixels. The route is bundled with esbuild, and only its database lookup
- * and its fonts' loader, which reads by paths beside the source, are replaced.
+ * its pixels. The route is bundled with esbuild, and only its database lookup,
+ * its check for withdrawn data and its fonts' loader, which reads by paths
+ * beside the source, are replaced.
  */
 
 import assert from 'node:assert/strict';
@@ -30,6 +31,8 @@ const STUBBED: Record<string, string> = {
     '@/lib/library/enabled': 'export const libraryEnabled = () => true;',
     '@/lib/library/store':
         'export const artifactBySlug = async () => ({ status: "published", artifact: globalThis.previewStubs.artifact });',
+    '@/lib/library/withdrawnData':
+        'export const artifactData = async () => ({ withdrawn: false });',
     '@/lib/cardFonts': 'export const cardFonts = async () => globalThis.previewStubs.fonts;',
 };
 

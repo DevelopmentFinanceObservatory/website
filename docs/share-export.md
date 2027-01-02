@@ -19,7 +19,7 @@ A guest's share goes with a null `write_token_sha256`, and nobody can change or 
 
 ## Outcomes
 
-A share that is neither imported nor unchanged prints `share <id>: <code> <detail>`, and the run carries on with the next share. The last line counts each code, as `7 shares: imported 6, share_id_taken 1`. The Job exits 0 when every share is imported or unchanged, and 1 otherwise. A run again is safe, so fix what the lines name and run it again.
+A share that is neither imported nor unchanged prints `share <id>: <code> <detail>`, and the run carries on with the next share. The detail is the Job's own text. A refusal by dfo-apis prints its code alone, since its words can quote the share. The last line counts each code, as `7 shares: imported 6, share_id_taken 1`. The Job exits 0 when every share is imported or unchanged, and 1 otherwise. A run again is safe, so fix what the lines name and run it again.
 
 | Code                             | Meaning                                                                               |
 | -------------------------------- | ------------------------------------------------------------------------------------- |
@@ -104,3 +104,9 @@ DFO_APIS_DIR=/path/to/dfo-apis node scripts/share-migration-round-trip.ts
 ```
 
 The dev server runs on port 3000 because the stack's share links name `http://127.0.0.1:3000`. `WEBSITE_URL` and `SEARCH_API_BASE` point the script at another website and dfo-apis. Each check prints one line, and the script exits 1 when any fails. Its shares, cards and rows stay in place under fresh ids, so it can run again on the same stack.
+
+## Reconcile owners during the v2 transition
+
+The original export covers the old `share` table. For shares created after the switch to API storage, the website keeps the current owner in `share_token`. Before enabling edits of mapped pages, write those owners to a new object of a private bucket, as an execution of the Library share check Job: `--args=dist/collect-identity-references.cjs,--share-owners,--out,gs://<bucket>/website-identity-references/<name>.json`. The Job's account may create objects under that prefix of the Datasets working bucket. Locally, `node db/collect-identity-references.ts --share-owners --out OUTPUT.json` writes a file. The command writes share ids and owner subjects, and never selects write tokens.
+
+Give the same address to the API's maintenance Job: `--args=admin,map-components,--drain,--owner-export,gs://<bucket>/website-identity-references/<name>.json`. Check a signed-in test owner's page and confirm a second account cannot edit it. Repeat for new shares during coexistence and once more after stopping legacy writes. The mapper leaves pages already managed by v2 alone. Keep the export out of logs and source control and dispose of it after reconciliation.

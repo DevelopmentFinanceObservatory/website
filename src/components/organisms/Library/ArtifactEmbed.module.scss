@@ -25,14 +25,6 @@
     letter-spacing: -0.01em;
 }
 
-.dot {
-    flex-shrink: 0;
-    width: rem(6);
-    height: rem(6);
-    background-color: var(--color-mint-dark);
-    border-radius: 50%;
-}
-
 .actions {
     @include flex(row, flex-end, center);
 

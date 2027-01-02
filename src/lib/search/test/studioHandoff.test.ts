@@ -1,8 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- reads the raw wire fixtures */
 /**
  * `studioHandoff.ts`: the question and seeds a Studio action hands over,
- * and Studio's URL for them. The last test follows the design's case: an
- * `explain` question, its place and year edited, then a Studio click.
+ * and Studio's URL for them.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -10,48 +9,32 @@ import test from 'node:test';
 import { MAX_PROPS_BYTES } from '../../events/limits.ts';
 import { EVENT_SAMPLE, searchEventName, searchEventProps } from '../searchEvents.ts';
 import { flattenSpec, unflattenSpec } from '../searchClient.ts';
-import { planSentenceText } from '../sentencePlan.ts';
 import {
-    handoffEdited,
     handoffFromExample,
     handoffQuestion,
     handoffSeeds,
+    handoffSeedsV2,
+    handoffTargetV2,
     handoffVia,
     searchFromExample,
     studioHref,
 } from '../studioHandoff.ts';
 import {
+    type DefiniteHydratedPart,
     type HydratedPart,
     knownPart,
     type Operation,
     type Part,
     type PartSpec,
-    type SentenceToken,
     type Spec,
 } from '../types.ts';
-import { readable, resolution } from './fixtures/resolution.ts';
-import { fixtures, type FixtureName } from './fixtures/index.ts';
-
-/** The fixture's normalized parts as a settled run holds them. */
-function hydratedParts(name: FixtureName): HydratedPart[] {
-    const parts: Part[] = resolution(fixtures[name]).parts;
-
-    return parts.map((part, index) => {
-        const known = knownPart(part);
-
-        return {
-            index,
-            variableText: part.variable_text ?? null,
-            part,
-            hydratedSpec: known?.status === 'definite' ? known.spec : null,
-            observationsPending: false,
-            phase: 'done',
-            editError: null,
-        };
-    });
-}
-
-const wireSpecOf = (name: FixtureName, index = 0) => (fixtures[name] as any).parts[index].spec;
+import { searchSharePart } from '../searchShareRequest.ts';
+import type { AnswerStep, Part as PartV2 } from '../v2/types.ts';
+import { sharedVersionParts } from '../v2/versionOpen.ts';
+import { isWithdrawn, previewPart, servedParts } from '../withdrawn.ts';
+import { datasetRef } from '../../test/contractBodies.ts';
+import { readable } from './fixtures/resolution.ts';
+import { hydratedParts, wireSpecOf } from './fixtures/studio-handoff.ts';
 
 test('handoffQuestion is the query until a part is edited', () => {
     assert.equal(
@@ -155,6 +138,90 @@ test('unflattenSpec keeps the trace flattenSpec also reads as `resolution`', () 
     assert.deepEqual(unflattenSpec(readable(flattenSpec(wire))), wire);
 });
 
+const KENYA_ID = `spec_${'a'.repeat(32)}`;
+const GHANA_ID = `spec_${'b'.repeat(32)}`;
+
+const definiteV2 = (id: string, steps?: AnswerStep[]): PartV2 => ({
+    index: 0,
+    status: 'definite',
+    dataset: { id, href: `/v2/datasets/${id}` },
+    sentence: 'Aid to Kenya',
+    ...(steps && { steps }),
+});
+
+test("handoffSeedsV2 hands over each definite part's dataset and the steps Studio reads", () => {
+    const parts: PartV2[] = [
+        definiteV2(KENYA_ID, [
+            { verb: 'rank', phrase: 'top 5 donors', over: 'origin' },
+            { verb: 'growth', phrase: 'change since 2015', over: null },
+            // A verb, an axis, a phrase or a period Studio's wire does not take stays out.
+            { verb: 'tally', phrase: 'tally them' },
+            { verb: 'rank', phrase: 'top regions', over: 'region' },
+            { verb: 'rank' } as AnswerStep,
+            { verb: 'rank', phrase: 'top 3', period: 2030 },
+        ]),
+        { index: 1, status: 'unsupported', refusal: { code: 'x', action: 'stop' } } as PartV2,
+        definiteV2(GHANA_ID),
+        definiteV2(KENYA_ID, [
+            { verb: 'rank', phrase: 'top 5 donors', over: 'origin' },
+            { verb: 'explain', phrase: 'why did it fall' },
+        ]),
+    ];
+
+    assert.deepEqual(handoffSeedsV2(parts), [
+        {
+            dataset: { id: KENYA_ID, href: `/v2/datasets/${KENYA_ID}` },
+            steps: [
+                { verb: 'rank', phrase: 'top 5 donors', over: 'origin' },
+                { verb: 'growth', phrase: 'change since 2015', over: null },
+                { verb: 'explain', phrase: 'why did it fall' },
+            ],
+        },
+        { dataset: { id: GHANA_ID, href: `/v2/datasets/${GHANA_ID}` }, steps: [] },
+    ]);
+});
+
+// The seed of services/harness/tests/wire_fixtures/studio/request-24-turn-seeded-forecast.json
+// in dfo-ai, the form the harness's `Seed` (harness/wire/seed.py) validates.
+const HARNESS_FORECAST_SEED = {
+    dataset: {
+        id: 'spec_3c1a9e27d84b4f0e9a6b52d17c08e4f3',
+        href: '/v2/datasets/spec_3c1a9e27d84b4f0e9a6b52d17c08e4f3',
+    },
+    steps: [{ verb: 'forecast', phrase: 'through 2030', over: 'year', period: 2030 }],
+};
+
+test("handoffSeedsV2 writes a forecast's year as its step's period, the harness's seed form", () => {
+    const [seed, ...rest] = handoffSeedsV2([
+        definiteV2('spec_3c1a9e27d84b4f0e9a6b52d17c08e4f3', [
+            { verb: 'forecast', phrase: 'through 2030', over: 'year', period: 2030 },
+        ]),
+    ]);
+
+    assert.deepEqual(rest, []);
+    assert.deepEqual(seed, HARNESS_FORECAST_SEED);
+    assert.equal(JSON.stringify(seed), JSON.stringify(HARNESS_FORECAST_SEED));
+});
+
+test('handoffTargetV2 carries the seed token when the parts have seeds', () => {
+    const target = (seedToken: string | null) =>
+        new URL(
+            handoffTargetV2({
+                query: 'aid to Kenya',
+                edited: false,
+                sentence: null,
+                trigger: 'button',
+                fromExample: false,
+                traceId: null,
+                seedToken,
+            }).href,
+            'https://site.test',
+        ).searchParams.get('seed');
+
+    assert.equal(target('tok-1'), 'tok-1');
+    assert.equal(target(null), null);
+});
+
 test('studioHref carries the question, and the token when there is one', () => {
     assert.equal(studioHref('Aid to Kenya?', null), '/studio?q=Aid+to+Kenya%3F');
     assert.equal(studioHref('Aid to Kenya?', 'abc-123'), '/studio?q=Aid+to+Kenya%3F&seed=abc-123');
@@ -207,87 +274,6 @@ test('handoffVia names a routed handoff by its route, and a click by its example
             assert.equal(handoffVia(input), expected),
         );
     }
-});
-
-test('a Studio click after a place and year edit hands over the edited question and seed', () => {
-    const query = 'Why did the population of Ethiopia fall in 2023?';
-    const before = hydratedParts('definite-explain-operation');
-
-    // Before the edit: the query, and the seed on Ethiopia in 2023.
-    assert.equal(
-        handoffQuestion({
-            query,
-            edited: false,
-            sentence: planSentenceText(
-                resolution(fixtures['definite-explain-operation']).sentence_plan,
-            ),
-        }),
-        query,
-    );
-    assert.deepEqual((handoffSeeds(before)[0].spec.definition.identity as any).entities, {
-        observationAbout: ['country/ETH'],
-    });
-
-    // The edit's answer replaces every part; the user has an edit on record.
-    const edited = resolution(fixtures['definite-explain-edited']);
-    const after = hydratedParts('definite-explain-edited');
-    const question = handoffQuestion({
-        query,
-        edited: true,
-        sentence: planSentenceText(edited.sentence_plan),
-    });
-    const [seed, ...rest] = handoffSeeds(after);
-    const { identity } = seed.spec.definition as any;
-
-    assert.equal(question, 'Total population in Kenya in 2022, according to 4 sources.');
-    assert.deepEqual(rest, []);
-    assert.deepEqual(identity.entities, { observationAbout: ['country/KEN'] });
-    assert.deepEqual(identity.requested_window, {
-        kind: 'range',
-        start_year: 2022,
-        end_year: 2022,
-    });
-    assert.equal(seed.spec.spec_id, 'spec_explain_kenya_2022');
-    assert.deepEqual(seed.spec, wireSpecOf('definite-explain-edited'));
-    assert.deepEqual(seed.operations, [{ verb: 'explain', phrase: 'why did it fall', over: null }]);
-
-    // The click's event describes the same answer.
-    const props = searchEventProps({
-        query,
-        edited: true,
-        kind: 'resolution',
-        reason: null,
-        parts: after,
-    });
-
-    assert.equal(props.edited, true);
-    assert.deepEqual(props.operations, ['explain']);
-    assert.deepEqual(props.specIds, ['spec_explain_kenya_2022']);
-    assert.equal(props.resolved.length, 1);
-});
-
-test('a Studio click on an opened share saved after an edit hands over the sentence and its seed', () => {
-    // The sharer asked about Ethiopia in 2023, edited to Kenya in 2022 and
-    // shared. The link replays the Kenya 2022 identity under the sharer's
-    // original query, and the opener has made no edit of their own.
-    const query = 'Why did the population of Ethiopia fall in 2023?';
-    // The plan's byline stays off the question.
-    const opened = resolution(fixtures['definite-explain-edited']);
-    const plan: SentenceToken[] = [
-        ...(opened.sentence_plan ?? []),
-        { kind: 'slot', text: ' Persons.', axis: 'unit', segment: 'byline', entity_refs: [] },
-    ];
-    const edited = handoffEdited({ editCount: 0, fromShare: true });
-    const question = handoffQuestion({ query, edited, sentence: planSentenceText(plan) });
-    const [seed] = handoffSeeds(hydratedParts('definite-explain-edited'));
-
-    assert.equal(edited, true);
-    assert.equal(question, 'Total population in Kenya in 2022, according to 4 sources.');
-    assert.deepEqual((seed.spec.definition.identity as any).entities, {
-        observationAbout: ['country/KEN'],
-    });
-    assert.equal(handoffEdited({ editCount: 0, fromShare: false }), false);
-    assert.equal(handoffEdited({ editCount: 1, fromShare: false }), true);
 });
 
 test('handoffSeeds keeps two forecasts of one phrase that differ in target year', () => {
@@ -493,3 +479,117 @@ test('a search asks an example when it was picked as one or reruns one that was'
     );
     assert.equal(handoffFromExample({ fromExample: true, edited: true }), false);
 });
+
+/** A definite part of one Spec id, as a settled run holds it. */
+const partOf = (specId: string, warnings: Part['warnings'] = []): HydratedPart => {
+    const [part] = hydratedParts('definite-single');
+    const known = knownPart(part!.part);
+
+    assert.ok(known?.status === 'definite');
+
+    const spec = { ...known.spec, spec_id: specId };
+
+    return { ...part!, part: { ...known, spec, warnings }, hydratedSpec: spec };
+};
+
+const WITHDRAWN = {
+    code: 'observations_withdrawn',
+    severity: 'warn',
+    message: 'withdrawn',
+};
+const aboutGone = { ...WITHDRAWN, spec_id: 'spec_gone' };
+// A warning about another dataset, such as an equivalent reading, leaves it served.
+const kept = partOf('spec_kept', [aboutGone]);
+const byWarning = partOf('spec_gone', [WITHDRAWN]);
+const byReason = partOf('spec_gone');
+byReason.hydratedSpec = {
+    ...byReason.hydratedSpec!,
+    observations: {
+        series: [],
+        total_obs: 0,
+        truncated: false,
+        omitted: { reason: WITHDRAWN.code, message: WITHDRAWN.message },
+    },
+};
+
+test("a snapshot's captured rows show after the latest data was withdrawn, and only there", () => {
+    const captured = { series: [], total_obs: 7, truncated: false };
+
+    for (const gone of [byReason, byWarning]) {
+        const saved = { ...gone, captured } as DefiniteHydratedPart;
+        const preview = previewPart(saved);
+
+        assert.equal(preview.spec.observations, captured);
+        // The latest version's coverage would miscount the captured rows.
+        assert.equal(preview.spec.coverage, undefined);
+        assert.equal(isWithdrawn(preview), false);
+        assert.equal(isWithdrawn(previewPart(gone as DefiniteHydratedPart)), true);
+        // Until they land they are pending, which is not a withdrawal either.
+        assert.equal(previewPart({ ...saved, captured: null }).spec.observations, null);
+
+        // The share takes the latest version of each part, so this one stays out.
+        assert.deepEqual(
+            servedParts([saved, kept]).map((part) => searchSharePart(part).specId),
+            ['spec_kept'],
+        );
+    }
+});
+
+const v2Part = (id: string, index: number, warnings?: PartV2['warnings']): PartV2 => ({
+    index,
+    status: 'definite',
+    dataset: datasetRef(id),
+    sentence: 's',
+    ...(warnings && { warnings }),
+});
+const v2Parts = [
+    v2Part('spec_gone', 0, [{ code: WITHDRAWN.code, severity: 'warn' }]),
+    // A warning about another dataset leaves the part as it is.
+    v2Part('spec_kept', 1, [
+        { code: WITHDRAWN.code, severity: 'warn', dataset: datasetRef('spec_gone') },
+    ]),
+];
+
+const controls: [string, () => string[]][] = [
+    ...[byReason, byWarning].flatMap((gone, at): [string, () => string[]][] => {
+        const how = at === 0 ? 'reason' : 'warning';
+
+        return [
+            [
+                `the v1 panel and share, by ${how}`,
+                () => servedParts([gone, kept]).map((part) => searchSharePart(part).specId),
+            ],
+            [
+                `the v1 Studio seeds, by ${how}`,
+                () => handoffSeeds([gone, kept]).map(({ spec }) => spec.spec_id),
+            ],
+        ];
+    }),
+    [
+        'the v2 share',
+        () =>
+            sharedVersionParts(
+                v2Parts.map((part, index) => ({ index, part })),
+                {},
+            ).map(({ dataset }) => dataset),
+    ],
+    ['the v2 Studio seeds', () => handoffSeedsV2(v2Parts).map(({ dataset }) => dataset.id)],
+];
+
+test('a candidates part is not withdrawn, and each of its readings is by its own dataset', () => {
+    const warnings = [aboutGone];
+    const spec = (spec_id: string) => ({ spec_id });
+
+    assert.equal(isWithdrawn({ status: 'candidates', warnings }), false);
+    assert.equal(isWithdrawn({ status: 'candidates', warnings: [WITHDRAWN] }), false);
+    assert.deepEqual(
+        ['spec_gone', 'spec_kept'].map((id) => isWithdrawn({ warnings, spec: spec(id) })),
+        [true, false],
+    );
+});
+
+for (const [control, carried] of controls) {
+    test(`a withdrawn part is left out of ${control}, and the part beside it is kept`, () => {
+        assert.deepEqual(carried(), ['spec_kept']);
+    });
+}

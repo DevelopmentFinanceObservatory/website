@@ -133,6 +133,12 @@ export const STUDIO_HEADERS: HeaderPass = {
     response: ['x-dfo-turn-index'],
 };
 
+/** The CORS headers of an answer the `/v2` gateway makes itself to a read, which any origin may read. */
+export const V2_READ_CORS: Readonly<Record<string, string>> = {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Expose-Headers': 'Retry-After, X-DFO-Trace-Id',
+};
+
 // Copy the named headers present on `source` onto `into`.
 export const pick = (source: Headers, names: readonly string[], into: Headers): void => {
     for (const name of names) {

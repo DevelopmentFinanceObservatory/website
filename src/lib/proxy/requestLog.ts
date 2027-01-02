@@ -76,9 +76,10 @@ type RequestMetadata = {
 const STATIC_ASSET = /^\/_next\/|\.(?:png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf)$/i;
 
 // The machine-facing paths: the site's own /api endpoints and the platform
-// proxy's routes (src/lib/proxy/forward), /api/v1/*, /mcp, /openapi.json and
-// /codes/*. Each entry matches itself and everything below it.
-const API_PATHS = ['/api', '/mcp', '/openapi.json', '/codes'];
+// proxy's routes (src/lib/proxy/forward), /api/v1/*, /v2/*, the citation links
+// under /v, /mcp, /openapi.json and /codes/*. Each entry matches itself and
+// everything below it.
+const API_PATHS = ['/api', '/v2', '/v', '/mcp', '/openapi.json', '/codes'];
 
 const isApiPath = (path: string): boolean =>
     API_PATHS.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
@@ -97,6 +98,11 @@ const purposeOf = (headers: Headers): string[] =>
     (headers.get('sec-purpose') ?? headers.get('purpose'))
         ?.split(';')
         .map((token) => token.trim().toLowerCase()) ?? [];
+
+/** Whether the browser fetches ahead of a visit, a prerender included. Next.js's
+ *  own router prefetch carries no such header. */
+export const isBrowserPrefetch = (headers: Headers): boolean =>
+    purposeOf(headers).includes('prefetch');
 
 /**
  * What a request is, and whether it is a prerender. `headers` are the
@@ -371,17 +377,15 @@ export const logRequest = (request: IncomingMessage, response: ResponseMetadata)
 };
 
 /**
- * One JSON line on stdout for a search resolve (POST /api/v1/search/resolve,
- * or its /api/search/resolve alias) or a chart share creation (POST
- * /api/share) made by a signed-in user, written by the route handler after
- * its response. It ties the request line's `caller` to an account, since the
- * close hook that writes the request line cannot see the session.
+ * One JSON line on stdout for a signed-in caller's search resolve or share
+ * creation, written by the route handler after its response. It ties the
+ * request line's `caller` to an account, since the close hook that writes
+ * the request line cannot see the session.
  *
  * `caller` is the request line's `ip:<digest>` (requestCaller), null when it
  * cannot be resolved. `user_hash` is exportDigest of the user id under
  * EXPORT_ID_HMAC_KEY (accountFor in account.ts), the event and account
- * exports' `user_hash`. `path` is the handler's path, `/api/v1/search/resolve`
- * or `/api/share`, whichever alias the request arrived at. A guest, an unset
+ * exports' `user_hash`. `path` names the route handler. A guest, an unset
  * key or a session read that fails writes no line. The line holds no raw
  * user id, email, address, cookie or token.
  */
@@ -393,7 +397,12 @@ export type AccountLogEntry = {
     path: AccountPath;
 };
 
-export type AccountPath = '/api/v1/search/resolve' | '/api/share';
+export type AccountPath =
+    | '/v2/search/resolve'
+    | '/api/search-restore'
+    | '/api/v1/search/resolve'
+    | '/api/legacy-search/search/resolve'
+    | '/api/share';
 
 // Built once, so an unset EXPORT_ID_HMAC_KEY logs its warning once per process.
 const defaultAccountOf = accountFor(process.env, () =>

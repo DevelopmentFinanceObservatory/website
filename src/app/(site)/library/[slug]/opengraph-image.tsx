@@ -11,6 +11,7 @@ import {
     previewText,
 } from '@/lib/library/preview';
 import { artifactBySlug } from '@/lib/library/store';
+import { artifactData } from '@/lib/library/withdrawnData';
 import { REVALIDATE_SECONDS } from '@/lib/share/readBudgets';
 import { shorten } from '@/lib/shorten';
 import { CARD_SIZE, CARD_TYPE, SITE_NAME } from '@/lib/site';
@@ -43,16 +44,19 @@ const lookUp = async (slug: string) => {
 /**
  * A published artifact's link-preview card: its type, title and sources over
  * the DFO mark, on the site's ground, centred inside the 630px square Slack
- * crops a thumbnail to. A withdrawn or unknown slug, a failed lookup, and
+ * crops a thumbnail to. A withdrawn or unknown slug, withdrawn data, a failed lookup, and
  * every slug while LIBRARY_ENABLED is off get the site's card, so the image
- * says nothing the page would not. The check reads the switch alone: the
+ * says nothing the page would not. A check with no answer keeps the artifact's card. The check reads the switch alone: the
  * image is fetched by link unfurlers, never by the admin who may preview the
  * Library, and a shared cache must not keep an admin's copy.
  */
 const LibraryOpenGraphImage = async ({ params }: { params: Promise<{ slug: string }> }) => {
     const found = libraryEnabled() ? await lookUp((await params).slug) : null;
 
-    if (found?.status !== 'published') {
+    if (
+        found?.status !== 'published' ||
+        (await artifactData(found.artifact, true, 0, true)).withdrawn
+    ) {
         const fallback = await SiteOpenGraphImage();
 
         fallback.headers.set('Cache-Control', CACHE_CONTROL);

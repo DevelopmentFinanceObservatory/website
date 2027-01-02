@@ -6,9 +6,10 @@ It never creates or reconfigures a service. `deploy.yml` deploys dev
 on every push to `dev` that changes a file outside `prototypes/` and
 `deploy-prototypes.yml`, once `ci.yml` passes on that commit. `deploy-prod.yml`
 deploys production on every push to `main` (or a manual dispatch from
-`main`). Both call `build-migrate-deploy.yml`, so dev and production run
-the same build, migration and deploy steps against their own GitHub
-Environment. The sibling `infra` repo owns the Cloud Run
+`main`). `deploy-v2.yml` deploys the v2 environment on every push to `v2`
+(see "v2 environment"). All three call `build-migrate-deploy.yml`, so dev,
+production and v2 run the same build, migration and deploy steps against
+their own GitHub Environment. The sibling `infra` repo owns the Cloud Run
 service and migration Job definitions (service account, scaling, secrets,
 env vars) that these workflows target.
 
@@ -47,6 +48,8 @@ type-checks every file `tsconfig.json` includes.
 - `build-migrate-deploy.yml` reads and writes the layer cache in the
   GitHub Actions cache under the `dfo-website` scope, with `mode=max` so
   the dependency install layer is reused when only source files change.
+  The builder deletes `.next/cache` in the layer that writes it, which
+  keeps that cache small.
 
 ## Schema migrations
 
@@ -191,6 +194,10 @@ It exits 0 when every share is imported or unchanged. On exit 1, read the `share
 
 A Cloud Run Job named by `LIBRARY_SHARE_CHECK_JOB_WEBSITE` (`dfo-dev-website-staging-library-share-check` in dev, `dfo-prod-website-library-share-check` in production) reads every published Library artifact's share from dfo-apis once a day. It runs the website image with the command `node dist/check-library-shares.cjs` (`db/check-library-shares.ts`, bundled by `pnpm build:check-library-shares`). infra defines the Job in both environments, with its Scheduler trigger and the alert on its failure line, so `build-migrate-deploy.yml` points it at each new image after the service update and fails when the variable is empty. It runs as the runtime service account with the `WEBSITE_DB_*` settings and `SEARCH_API_BASE`. `docs/development.md` ("Library share check") lists what it reads and logs.
 
+## Conversation erasure
+
+A Cloud Run Job named by `CONVERSATION_ERASE_JOB_WEBSITE` runs `node dist/erase-conversations.cjs` once a day, which erases deleted Studio conversations from the harness (`docs/development.md`, "Conversation erasure"). infra defines the Job in dev and production with its Scheduler trigger and alert, and gives it `--apply` only where erasing is approved. It needs a harness that serves `POST /api/studio/erase`, so deploy dfo-ai first.
+
 ## Shares left for cleanup
 
 Each signed-in owner's share in dfo-apis has its write token in `share_token`. When the website cannot take such a share down, it writes the share id, the owner, the token and dfo-apis' refusal code to `share_cleanup` and logs `share_cleanup_recorded` with the share id at error level. Two paths write a row: an account deletion whose take-down dfo-apis refuses with a `write_token_*` code (`takeDownUserShares` in `src/lib/chat/apisShares.ts`), and a new share whose token could not be stored and whose take-down failed too (`createOwnedShare`). The share stays public until an operator takes it down. The rows outlive the user. `share_cleanup_recorded` is the alert hook, so alert on that text and keep it unchanged in the code. A row the website could not write is logged as `share_cleanup_not_recorded`, with the share id, and needs the same take-down.
@@ -213,11 +220,69 @@ Then delete the row:
 delete from share_cleanup where share_id = '<share_id>';
 ```
 
+## v2 environment
+
+`deploy-v2.yml` runs on every push to `v2`. It makes sure `ci.yml` has passed on the pushed tree, then calls `build-migrate-deploy.yml` with `environment: v2`, which targets the `v2-fin-observatory` GCP project. It has no manual trigger. One deploy runs at a time, and a newer push replaces a deploy still waiting.
+
+`scripts/passed-tree.mjs` asks the GitHub API whether `ci.yml` already passed on the tree. `ci.yml` is skipped when the push is the merge of one pull request from this repository into `v2`, the pull request's head was level with `v2` and holds the same tree, no other pull request shares that head, and the newest `ci.yml` run on the head succeeded and is under seven days old. Any other answer, and any error, runs `ci.yml`. To skip the repeated run, bring the pull request level with `v2` and let its checks pass before merging. The client provenance check reads the commit history and the `sdk` and `apis` repositories, so it runs on every push.
+
+Before the deploy, the `tip` job compares the commit with the tip of `v2`. An older commit is not deployed, and the run ends green with a notice. If the tip cannot be read, the job fails and nothing deploys. When the newer commit then fails CI, `v2` keeps serving the commit before both until a later push passes. GitHub's "Re-run failed jobs" keeps the earlier answer of `tip`, so the deploy skips on it; use "Re-run all jobs" to retry a deploy.
+
+The deploy job runs only when the repository variable `DEPLOY_V2` equals `true` and the ref is `refs/heads/v2`. A repository admin sets `DEPLOY_V2` once the `v2` GitHub Environment exists with its vars and secrets. Until then a push to `v2` skips the deploy with a green run. `v2` is the environment's only deployment branch.
+
+The `v2` environment holds the same names as the table under "GitHub vars and secrets", except `SHARE_MIGRATE_JOB_WEBSITE`, `LIBRARY_SHARE_CHECK_JOB_WEBSITE`, `CONVERSATION_ERASE_JOB_WEBSITE` and `EXPORT_JOB_WEBSITE`, which v2 leaves unset: v2 has none of those Jobs. For `environment: v2` the workflow skips the steps of the first three and leaves their names out of its configuration check. An empty name in dev or production still fails the check.
+
+| Name                  | Kind   | Who provides it                  |
+| --------------------- | ------ | -------------------------------- |
+| `WIF_PROVIDER`        | secret | infra (WIF pool/provider)        |
+| `WIF_SA`              | secret | infra (deployer service account) |
+| `REGION`              | var    | infra                            |
+| `PROJECT_ID`          | var    | infra                            |
+| `AR_REPO`             | var    | infra (Artifact Registry repo)   |
+| `SERVICE_WEBSITE`     | var    | infra                            |
+| `MIGRATE_JOB_WEBSITE` | var    | infra (migration Cloud Run Job)  |
+
+To go back, send the v2 Cloud Run service's traffic to its previous revision:
+
+```bash
+gcloud run services update-traffic "$SERVICE_WEBSITE" --region "$REGION" --project "$PROJECT_ID" --to-revisions <previous-revision>=100
+```
+
+Traffic stays on that revision: later deploys create new revisions that serve nothing. To serve the newest one again, run the same command with `--to-latest` in place of `--to-revisions`. The database keeps its newest migrations either way.
+
+### Account deletion and older images
+
+In every environment, the first image that runs with `V2_COMPONENT_ACCOUNTS_ENABLED` on must be one that has migration `0036_component_accounts_served`. Its server adds the one row of `component_accounts_served` when it starts with the setting on. While that row exists, the `user_components_deleted` trigger refuses to delete a `user` row until `components_deleted_at` says that the API deleted the account's components. An older image does not add the row, so if one ran with the setting on first, an account deleted after the setting is turned off leaves its component pages public. In that case, add the row once the migration has run, before you turn the setting off or roll back:
+
+```sql
+insert into component_accounts_served default values on conflict do nothing;
+```
+
+After a rollback to an image that does not write `components_deleted_at`, account deletion does not finish until a newer image serves again. The older image removes the account's share links, sessions and linked sign-in providers before the database refuses. The person sees only "Something went wrong." and is signed out, and has to sign in and delete the account again once the newer image serves:
+
+- An email code opens the same account, whether or not its address was verified.
+- A provider opens the same account when it reports the account's address as verified and the account's own address is verified. Otherwise the sign-in is refused with `account_not_linked`, as for GitHub with an unverified address and Microsoft without a verified claim. The person needs an email code.
+- A provider whose address has changed since, such as a new address at GitHub, opens a new, empty account. The old one is reached by an email code to its old address.
+
+Someone who cannot read mail at the account's address and has no provider that qualifies needs an operator. The account can make no new v1 share link for 15 minutes after the refusal.
+
+With the setting on, the older image also asks the API to delete the account's components before the database refuses. The account's component pages are then withdrawn, and the account can never make another component, which includes a chart as well as a shared page.
+
+With the setting off, the older image asks for nothing. The account's component pages are public again when component pages are served, and stay public until the deletion is finished. Once the newer image serves, this query finds the accounts whose deletion was refused under either setting:
+
+```sql
+select id, deleting_at from "user"
+where deleting_at is not null and components_deleted_at is null
+order by deleting_at;
+```
+
+It also returns an account whose deletion is running at that moment.
+
 ## GitHub vars and secrets
 
 `build-migrate-deploy.yml` reads these from a GitHub Environment matching the
 deploy
-target (`dev`, `production`). Configure the same variable and secret
+target (`dev`, `production`, `v2`). Configure the same variable and secret
 _names_ in each environment with per-environment values. The workflow YAML
 doesn't change between environments, only the environment it targets does.
 These are the same names `ai` uses, except the service and migration Job
@@ -235,6 +300,7 @@ vars, so the `infra` foundation outputs slot into both repos the same way.
 | `EXPORT_JOB_WEBSITE`              | var    | `dfo-prod-website-export` (production only)                                                 | infra (event export Cloud Run Job)              |
 | `SHARE_MIGRATE_JOB_WEBSITE`       | var    | `dfo-dev-website-staging-share-migrate` (dev)                                               | infra (share migration Cloud Run Job)           |
 | `LIBRARY_SHARE_CHECK_JOB_WEBSITE` | var    | `dfo-dev-website-staging-library-share-check` (dev)                                         | infra (Library share check Cloud Run Job)       |
+| `CONVERSATION_ERASE_JOB_WEBSITE`  | var    | `dfo-dev-website-staging-conversation-erase` (dev)                                          | infra (conversation erasure Cloud Run Job)      |
 
 The service names above are the ones infra defines; whatever appears in
 its `website` stack outputs goes in this var verbatim.

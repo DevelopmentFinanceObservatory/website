@@ -88,6 +88,12 @@
         outline-offset: rem(4);
         border-radius: rem(2);
     }
+
+    // A switch this format does not offer: shown, dimmed, and inert.
+    &[aria-disabled="true"] {
+        opacity: 0.5;
+        cursor: default;
+    }
 }
 
 .box {

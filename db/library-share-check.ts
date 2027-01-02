@@ -10,6 +10,9 @@ import {
     type ShareRecord,
     type SharesBackend,
 } from '../src/lib/chat/apisShares.ts';
+import { ComponentError, readComponent } from '../src/lib/components/client.ts';
+import { COMPONENT_ID } from '../src/lib/components/paths.ts';
+import { VERSION_WITHDRAWN } from '../src/lib/search/withdrawn.ts';
 import {
     type FailedLoad,
     failedLoad,
@@ -108,10 +111,14 @@ type ReadAt = Pick<Failure, 'read' | 'slot' | 'widget'>;
 
 const NO_ANSWER = new Set(['backend_unreachable', 'backend_timeout']);
 
+// `frame_unavailable`, by the name the site gives it when the data was withdrawn too.
+const DRAWS_NOTHING = new Set(['frame_unavailable', VERSION_WITHDRAWN]);
+
 // The failure a failed load (`failedLoad`, `readSlotTarget`) stands for, at
 // the read `at`. A read is made again when it met no answer, a 429, a
-// refusal dfo-apis marks `retryable`, or a 5xx with no problem document of
-// dfo-apis' own, such as a gateway's.
+// refusal dfo-apis marks `retryable`, a card other than the one its record
+// pins, or a 5xx with no problem document of dfo-apis' own, such as a
+// gateway's.
 const loadFailure = (load: FailedLoad, at: ReadAt): Failure => {
     const status = load.status ?? null;
     const noAnswer = status === null && NO_ANSWER.has(load.code);
@@ -132,7 +139,7 @@ const loadFailure = (load: FailedLoad, at: ReadAt): Failure => {
         return failure('transient');
     }
 
-    if (status === 404 && load.code === 'frame_unavailable') {
+    if (status === 404 && DRAWS_NOTHING.has(load.code)) {
         return failure('frame_unavailable');
     }
 
@@ -315,6 +322,90 @@ const runReads = async (
     return { failures, cut: false, done: reads.length };
 };
 
+const checkComponentPage = async (
+    backend: SharesBackend,
+    artifact: LiveArtifact,
+): Promise<ArtifactCheck> => {
+    const failures: Failure[] = [];
+    const at = { read: 'share' as const, slot: null, widget: null };
+
+    try {
+        const found = await readComponent(backend, artifact.shareId, { expand: true });
+
+        if (!found?.component.published || found.component.kind !== 'page') {
+            failures.push(loadFailure({ state: 'refused', status: 404, code: 'not_found' }, at));
+        } else {
+            const { items, live, problems } = found.component;
+
+            // `live` counts withdrawn and unpublished items. An empty page
+            // reads false whatever its mode.
+            if (live !== (artifact.mode === 'live') && items.length > 0) {
+                failures.push(
+                    loadFailure({ state: 'refused', status: 200, code: 'mode_mismatch' }, at),
+                );
+            }
+
+            for (const [index, item] of items.entries()) {
+                const slot = index + 1;
+                const read = {
+                    read: 'card' as const,
+                    slot,
+                    widget: null,
+                    status: 200,
+                    retryable: false,
+                };
+
+                if (typeof item === 'string') {
+                    const { code, retryable } = problems[index] ?? {
+                        code: 'backend_invalid',
+                        retryable: false,
+                    };
+
+                    failures.push({
+                        ...read,
+                        class: retryable ? 'transient' : 'empty_slot',
+                        code,
+                        retryable,
+                    });
+                } else if (item.kind !== 'note' && item.kind !== 'source') {
+                    const rows = rowsFailure({ rows: item.rows }, { slot, live: true });
+
+                    if (rows) failures.push(rows);
+                }
+            }
+
+            if (items.length === 0) {
+                failures.push({
+                    ...at,
+                    class: 'empty_slot',
+                    status: 200,
+                    code: 'empty_page',
+                    retryable: false,
+                });
+            }
+        }
+    } catch (error) {
+        if (!(error instanceof ComponentError)) throw error;
+
+        if (backend.signal?.aborted) return { artifact, share: null, failures, cut: true };
+
+        failures.push(
+            loadFailure(
+                {
+                    state: 'unavailable',
+                    code: error.code,
+                    status: error.status,
+                    retryable:
+                        error.status === undefined || error.status >= 500 || error.status === 429,
+                },
+                at,
+            ),
+        );
+    }
+
+    return { artifact, share: null, failures, cut: false };
+};
+
 /**
  * Read `artifact`'s share and every read its page makes, in turn. Given
  * `previous`, a check of the same artifact, only its retryable reads are
@@ -328,6 +419,10 @@ export const checkArtifact = async (
     artifact: LiveArtifact,
     previous?: ArtifactCheck,
 ): Promise<ArtifactCheck> => {
+    if (COMPONENT_ID.test(artifact.shareId)) {
+        return checkComponentPage(backend, artifact);
+    }
+
     if (previous?.share) {
         const { share } = previous;
         const again = previous.failures.filter((failure) => failure.retryable);
@@ -448,6 +543,7 @@ export const meteredBackend = (
     const fetch: typeof globalThis.fetch = async (input, init) => {
         stats.requests += 1;
 
+        // eslint-disable-next-line dfo/apis-call -- a fetch of its own, which its readers call through apisCall
         const res = await backend.fetch(input, init);
 
         if (!res.body || NULL_BODY.has(res.status)) {

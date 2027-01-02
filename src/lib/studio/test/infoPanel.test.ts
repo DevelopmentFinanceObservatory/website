@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
     cardDescription,
     cardPeriodRow,
+    cardWarnings,
     citeLinkOnce,
     heldLabels,
     legacyPanel,
@@ -11,6 +12,7 @@ import {
     type CiteLink,
 } from '../infoPanel.ts';
 import type { CardInfo } from '../../chat/widgets.ts';
+import { faceCaveatsOf } from '../liveCards.ts';
 import type { HeldPeriod } from '../wire.ts';
 
 import revision from './fixtures/descriptions/description-card-revision.json' with { type: 'json' };
@@ -39,6 +41,52 @@ test('cardDescription reads one stored description object once', () => {
     assert.ok(first);
     assert.equal(cardDescription({ description: info.description }), first);
     assert.notEqual(cardDescription({ description: structuredClone(revision.input) }), first);
+});
+
+test('a described card lists the warnings of its version, less those its caveats state', () => {
+    const caveat = { kind: 'places_or_donors_overlap', text: 'Africa includes Kenya.' };
+    const warnings = [
+        { code: 'some_new_code', severity: 'info', detail: 'Read this with care.' },
+        { code: 'places_or_donors_overlap', severity: 'warn', detail: 'The same again.' },
+    ];
+    const listed = (caveats: object[]) => {
+        const description = { ...structuredClone(revision.input), caveats };
+        const info = { description, warnings } as unknown as CardInfo;
+        const view = panelViewOf(info, { retrievedOn: '' });
+
+        assert.ok(view.kind === 'described');
+
+        const face = faceCaveatsOf(info);
+
+        // In the face's order, so an overlap is not the note a long list folds.
+        assert.deepEqual(
+            view.keepInMind.filter((text) => face.includes(text)),
+            face,
+        );
+
+        return face;
+    };
+    const both = listed([caveat]);
+
+    assert.deepEqual(both, [caveat.text, 'Read this with care.']);
+    assert.equal(listed([]).length, 2);
+    assert.notEqual(listed([])[0], caveat.text);
+
+    // A caveat worded as one of two warnings that share its code repeats that one alone.
+    const others = [
+        { code: 'members_left_out', severity: 'warn', detail: 'Kenya is left out of the share.' },
+        { code: 'members_left_out', severity: 'warn', detail: 'Chad is left out of the growth.' },
+    ];
+    const about = (text: string) => ({
+        description: {
+            ...structuredClone(revision.input),
+            caveats: [{ kind: 'members_left_out', text }],
+        },
+        warnings: others,
+    });
+
+    assert.deepEqual(cardWarnings(about(others[0]!.detail)), [others[1]]);
+    assert.deepEqual(cardWarnings(about('Some members are left out.')), []);
 });
 
 const held = (patch: Partial<HeldPeriod>): HeldPeriod => ({
@@ -97,6 +145,16 @@ const periodRowsOf = (view: ReturnType<typeof panelViewOf>) =>
     (view.kind === 'described' ? view.rows : view.blocks.flatMap((block) => block.rows)).filter(
         (row) => row.label === 'Years' || row.label === 'Period',
     );
+
+test('the legacy panel words a stored unit', () => {
+    const view = panelViewOf(cardInfo({ unit: 'Year' }), { retrievedOn: '2026-10-12' });
+
+    assert.ok(view.kind !== 'described');
+    assert.equal(
+        view.blocks.flatMap(({ rows }) => rows).find(({ label }) => label === 'Unit')?.value,
+        'Years',
+    );
+});
 
 test('the legacy period row reads the period fields alone', () => {
     const rowsOf = (patch: Partial<CardInfo>) => periodRowsOf(legacyPanel(cardInfo(patch)));

@@ -6,7 +6,7 @@ import {
     evergreenFailureText,
     isArtifactChangedRefusal,
     isSlugTakenRefusal,
-    isWithdrawnRefusal,
+    isArtifactWithdrawnRefusal,
     publishRefusalText,
     readEvergreenAnswer,
     readEvergreenWarnings,
@@ -43,19 +43,30 @@ test('publishRefusalText words each share refusal apart from the route detail', 
         false,
     );
 
+    const limits = publishRefusalText(
+        refusal('share_page_limits', {
+            limits: [{ cause: 'view', id: 'w2', title: 'Debt service' }],
+        }),
+        DETAIL,
+        CARDS,
+        false,
+    );
+
+    assert.match(limits, /Debt service/);
     assert.match(cap, /12/);
     assert.match(cap, /15/);
     assert.match(blocked, /Debt service/);
     assert.doesNotMatch(blocked, /Health ODA/);
     assert.notEqual(cap, blocked);
-    assert.equal(isWithdrawnRefusal(refusal('artifact_withdrawn')), true);
-    assert.equal(isWithdrawnRefusal(refusal('share_limit')), false);
+    assert.equal(isArtifactWithdrawnRefusal(refusal('artifact_withdrawn')), true);
+    assert.equal(isArtifactWithdrawnRefusal(refusal('share_limit')), false);
     assert.equal(isSlugTakenRefusal(refusal('slug_taken')), true);
     assert.equal(isSlugTakenRefusal(refusal('artifact_withdrawn')), false);
 
     for (const code of [
         'share_limit',
         'share_refused',
+        'share_data_withdrawn',
         'payload_too_large',
         'artifact_withdrawn',
         'slug_taken',

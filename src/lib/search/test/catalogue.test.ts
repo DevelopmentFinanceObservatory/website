@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
     aidLine,
+    calloutScopeLine,
     catalogueChips,
     catalogueTiles,
     declinedExamples,
@@ -151,6 +152,17 @@ test('scopeLine without counts still says what DFO holds', () => {
     );
 });
 
+test("a catalogue callout counts the place's catalogue at a place, else the whole", () => {
+    assert.equal(
+        calloutScopeLine('country/KEN', whole, {
+            ...kenya,
+            counts: { ...kenya.counts, publishers: 9, variables: 1204 },
+        }),
+        'DFO holds aid, debt and development data there, with 1,204 variables from 9 publishers.',
+    );
+    assert.equal(calloutScopeLine(null, whole, null), scopeLine(whole.counts));
+});
+
 test('declinedExamples prefers the first three filled with the confirmed country', () => {
     assert.deepEqual(
         declinedExamples(whole, kenya).map((one) => one.text),
@@ -216,3 +228,51 @@ for (const [count, shown] of [
         assert.equal(roundedCount(count), shown);
     });
 }
+
+test('place catalogue reads use the selected search version, including refusals', async (t) => {
+    const { fetchPlaceCatalogue } = await import('../placeCatalogue.ts');
+    const requests: string[] = [];
+    let status = 200;
+
+    t.mock.method(globalThis, 'fetch', async (url: string) => {
+        requests.push(url);
+
+        return status === 200
+            ? Response.json(placeCatalogueKenyaBody, {
+                  headers: { 'Cache-Control': 'public, max-age=0, must-revalidate, s-maxage=60' },
+              })
+            : Response.json(
+                  {
+                      type: 'https://developmentfinance.org/problems/service_unavailable',
+                      status,
+                      code: 'service_unavailable',
+                      action: 'retry',
+                  },
+                  {
+                      status,
+                      headers: {
+                          'Cache-Control': 'no-store',
+                          'Content-Type': 'application/problem+json',
+                          'Retry-After': '1',
+                      },
+                  },
+              );
+    });
+
+    assert.deepEqual(
+        await fetchPlaceCatalogue('country/KEN', 1),
+        parsePlaceCatalogue(placeCatalogueKenyaBody),
+    );
+    assert.deepEqual(
+        await fetchPlaceCatalogue('country/KEN', 2),
+        parsePlaceCatalogue(placeCatalogueKenyaBody),
+    );
+
+    status = 503;
+    assert.equal(await fetchPlaceCatalogue('country/KEN', 2), null);
+    assert.deepEqual(requests, [
+        '/api/legacy-search/search/catalogue?place=country%2FKEN',
+        '/api/search-catalogue?place=country%2FKEN',
+        '/api/search-catalogue?place=country%2FKEN',
+    ]);
+});

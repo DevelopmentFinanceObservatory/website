@@ -47,6 +47,9 @@ import {
     type Validated,
     validationAllowsWrite,
 } from '../src/lib/studio/cardRefMatch.ts';
+import { apisFetch } from '../src/lib/apisAuth.ts';
+import { readLegacyDrawing } from '../src/lib/components/legacyDrawing.ts';
+import { COMPONENT_ID, componentPagesEnabled } from '../src/lib/components/paths.ts';
 import { searchApiBase } from '../src/lib/searchApi.ts';
 
 const TABLES: CardTable[] = ['share', 'conversation'];
@@ -64,7 +67,7 @@ const componentReader = (base: string): ReadComponent => {
     const reads = new Map<string, Promise<ComponentRead | null>>();
 
     const fetchRead = async (url: URL): Promise<ComponentRead | null> => {
-        const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+        const res = await apisFetch(url, { signal: AbortSignal.timeout(30_000) });
 
         if (res.status === 404) {
             return null;
@@ -97,7 +100,21 @@ const componentReader = (base: string): ReadComponent => {
             return cached;
         }
 
-        const read = fetchRead(url).catch((error: unknown) => {
+        const read = (async () => {
+            if (componentPagesEnabled()) {
+                const projected = await readLegacyDrawing(
+                    { base, fetch: apisFetch },
+                    componentId,
+                    revision,
+                );
+                const exact = asComponentRead(projected);
+
+                if (exact) return exact;
+                if (COMPONENT_ID.test(componentId)) return null;
+            }
+
+            return fetchRead(url);
+        })().catch((error: unknown) => {
             console.warn(error instanceof Error ? error.message : String(error));
 
             throw error;

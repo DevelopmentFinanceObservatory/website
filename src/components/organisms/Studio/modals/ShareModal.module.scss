@@ -58,9 +58,21 @@
     }
 }
 
-// A button on its own row, at its own width.
+// The question before a removal, with its answers. The margin leaves the
+// dialog's own space under it when it is scrolled into view.
+.question {
+    @include flex(column, flex-start, stretch);
+
+    gap: rem(16);
+    scroll-margin-block: rem(20);
+}
+
+// Buttons on a row of their own, each at its own width.
 .actions {
     @include flex(row, flex-start, center);
+
+    flex-wrap: wrap;
+    gap: rem(8);
 }
 
 .error {
@@ -187,6 +199,11 @@
     font-family: var(--font-outfit);
     color: var(--color-charcoal);
     cursor: pointer;
+
+    &:has(:disabled) {
+        cursor: default;
+        opacity: 0.5;
+    }
 }
 
 .dataList {
@@ -202,6 +219,17 @@
     flex-wrap: wrap;
     gap: rem(10);
     padding: rem(6) rem(6) rem(6) rem(10);
+    border: 1px solid var(--color-sage-light);
+    border-radius: rem(8);
+}
+
+// One earlier link: what it shows, then its buttons or the question before its
+// removal.
+.linkRow {
+    @include flex(column, flex-start, stretch);
+
+    gap: rem(8);
+    padding: rem(8) rem(10);
     border: 1px solid var(--color-sage-light);
     border-radius: rem(8);
 }

@@ -24,13 +24,13 @@ import {
 import cardStyles from './Card.module.scss';
 import styles from './ChartCard.module.scss';
 import CardActions from './CardActions';
-import CardChrome from './CardChrome';
+import CardChrome, { Cautions, StaleLine } from './CardChrome';
 import CardHead from './CardHead';
 import type { CardExtras, FitReport } from './types';
 import { cardEdges, type Fit, useFittedRows, useFontsReady } from './useFittedRows';
 
 import Icon from '@/components/atoms/Icon/Icon';
-import type { ChartWidget } from '@/lib/chat/widgets';
+import { type CardInfo, chartUnit, type ChartWidget } from '@/lib/chat/widgets';
 import { chartAlt } from '@/lib/studio/chartAlt';
 import {
     CARD_BORDERS,
@@ -45,6 +45,7 @@ import {
     SPARK_SHAPE,
 } from '@/lib/studio/chartFit';
 import { tooltipUnit, tooltipValue } from '@/lib/studio/chartValue';
+import { faceTextOf } from '@/lib/studio/liveCards';
 import { legendLabels } from '@/lib/studio/seriesLabels';
 import type { ThemeDerived } from '@/lib/studio/theme';
 
@@ -106,22 +107,27 @@ const FORM_FADE: KeyframeAnimationOptions = {
 
 // A sparkline's head, which is CardHead's row with the foot's More Info mark
 // after the title, since a sparkline has no foot. Like the foot, it shows
-// the mark only for a card that has info to open.
-const SparkHead = ({ hasInfo, ...extras }: CardExtras & { hasInfo: boolean }) => (
+// the mark only for a card that has info to open, and it states under the title
+// the card's cautions and when its data may not be the latest.
+const SparkHead = ({ info, ...extras }: CardExtras & { info?: CardInfo }) => (
     <header className={cardStyles.cardHead} data-drag-handle="">
-        <div className={styles.sparkTitle}>
-            <p className={cardStyles.cardTitle}>{extras.title}</p>
-            {hasInfo && extras.onInfo && (
-                <button
-                    type="button"
-                    className={styles.sparkInfo}
-                    aria-label="More Info about this card"
-                    title="More Info"
-                    onClick={extras.onInfo}
-                >
-                    <Icon name="info" className={styles.sparkInfoIcon} />
-                </button>
-            )}
+        <div className={styles.sparkLines}>
+            <div className={styles.sparkTitle}>
+                <p className={cardStyles.cardTitle}>{extras.title}</p>
+                {info && extras.onInfo && (
+                    <button
+                        type="button"
+                        className={styles.sparkInfo}
+                        aria-label="More Info about this card"
+                        title="More Info"
+                        onClick={extras.onInfo}
+                    >
+                        <Icon name="info" className={styles.sparkInfoIcon} />
+                    </button>
+                )}
+            </div>
+            <Cautions cautions={faceTextOf(info).cautions} />
+            {extras.staleLine && <StaleLine>{extras.staleLine}</StaleLine>}
         </div>
         <CardActions {...extras} />
     </header>
@@ -299,9 +305,10 @@ const ChartCard = ({
             ask,
             title: extras.title,
             note: extras.note,
+            staleLine: extras.staleLine,
             fontsReady,
         }),
-        [widget, widthCells, shape, ask, extras.title, extras.note, fontsReady],
+        [widget, widthCells, shape, ask, extras.title, extras.note, extras.staleLine, fontsReady],
     );
     const onLayout = useFittedRows({ cardRef, widthCells, token, measure, onFit });
 
@@ -346,11 +353,13 @@ const ChartCard = ({
         () =>
             buildChartOptions(scale, rows || widget.categories.length > 14, theme, {
                 horizontal: widget.horizontal,
-                unit: widget.unit,
+                unit: chartUnit(widget) ?? undefined,
                 rows,
                 fontsReady,
                 legend: showLegend,
                 spark,
+                ordinal: line && widget.ordinal,
+                valueAxis: line || widget.chartType === 'bar' ? widget.valueAxis : undefined,
                 onLayout,
                 onFocus: setFocusedSeries,
                 landsOn: line ? 'line' : widget.horizontal ? 'ranking' : undefined,
@@ -423,7 +432,7 @@ const ChartCard = ({
         const point = chart.tooltip?.dataPoints?.[0];
 
         if (say) {
-            const unit = tooltipUnit(chart);
+            const unit = tooltipUnit(chart, point?.parsed);
 
             say.textContent =
                 sparkPoint == null || !point
@@ -449,7 +458,7 @@ const ChartCard = ({
 
     return (
         <article ref={cardRef} className={classNames(cardStyles.card, spark && styles.spark)}>
-            {spark ? <SparkHead {...extras} hasInfo={!!widget.info} /> : <CardHead {...extras} />}
+            {spark ? <SparkHead {...extras} info={widget.info} /> : <CardHead {...extras} />}
 
             {showLegend && (
                 <ul className={styles.legend}>
@@ -529,6 +538,7 @@ const ChartCard = ({
                     info={widget.info}
                     onInfo={extras.onInfo}
                     note={extras.note}
+                    staleLine={extras.staleLine}
                 />
             )}
         </article>

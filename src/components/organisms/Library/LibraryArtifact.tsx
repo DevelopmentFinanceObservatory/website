@@ -15,6 +15,8 @@ import Icon from '@/components/atoms/Icon/Icon';
 import CodeBox from '@/components/molecules/CodeBox/CodeBox';
 import PageFade from '@/components/molecules/PageFade/PageFade';
 import PageHero from '@/components/molecules/PageHero/PageHero';
+import { ComponentShare } from '@/components/organisms/ComponentShare/ComponentShare';
+import type { Component } from '@/lib/components/client';
 import {
     artifactPath,
     KIND_LABELS,
@@ -26,7 +28,7 @@ import {
     textUpdated,
 } from '@/lib/library/artifact';
 import type { LibraryChartData as ChartData } from '@/lib/library/chartData';
-import { cardCitations } from '@/lib/library/citation';
+import { cardCitations, type DrawnCards } from '@/lib/library/citation';
 import { parseProse } from '@/lib/library/prose';
 import { dataThroughText } from '@/lib/studio/dataThrough';
 import { embedPinsOf } from '@/lib/studio/embedHost';
@@ -117,13 +119,15 @@ const MethodStep = ({ step, index }: { step: LibraryStep; index: number }) => {
  *
  * `embedText` is the text after the embed frame the page read from its card
  * loads (`libraryPageData`), which the Embed panel completes from its route
- * when it is not `complete`. `origin` is the site's own, for the Share link.
+ * when it is not `complete`. `componentPage` is the component an artifact shows
+ * in place of an embed, or null when it could not be read. `origin` is the
+ * site's own, for the Share link.
  * The citations (`cardCitations`) follow the card info panel's Short and
  * Reference list forms and add the page's address, `citeAs`, for a live
  * artifact as well as a snapshot. Each is retrieved on `accessed`, the day the
  * page was rendered, and on a page of several sits under the titles of the
- * cards it cites, matched through `dataIds`, the share's data card ids in page
- * order. `replacements` gives an admin
+ * cards it cites. The titles are those of `drawn`, the cards the page drew.
+ * `replacements` gives an admin
  * the Edit button under the two actions, with the artifacts on show its
  * Delete can name as the replacement.
  */
@@ -133,25 +137,31 @@ const LibraryArtifact = ({
     embedText,
     origin,
     citeAs,
-    dataIds,
+    drawn,
+    ended = false,
     accessed,
     replacements,
+    componentPage,
 }: {
     artifact: Artifact;
     chartData: readonly ChartData[];
     embedText: EmbedFallback;
     origin: string;
     citeAs: string;
-    dataIds: readonly string[];
+    drawn: DrawnCards;
+    ended?: boolean;
     accessed: Date;
     replacements?: readonly ReplacementChoice[];
+    componentPage?: Component | null;
 }) => {
     const dataThrough =
         artifact.mode === 'snapshot'
             ? dataThroughText(artifact.cardDates.map((dates) => dates.dataThrough))
             : null;
     const studioHref =
-        artifact.kind === 'data' ? `/data?share=${artifact.shareId}` : `/s/${artifact.shareId}`;
+        artifact.kind === 'data'
+            ? `/data?share=${artifact.shareId}`
+            : `/s/${componentPage?.shareCode ?? artifact.shareId}`;
     // A page of one card shows its data download in the bar under it, and a
     // page of several shows each card's in its data section.
     const single = artifact.kind !== 'canvas' && artifact.kind !== 'data' && chartData.length === 1;
@@ -160,7 +170,7 @@ const LibraryArtifact = ({
         single && first?.download && first.csvHref
             ? { data: first.download, href: first.csvHref, name: downloadName(first) }
             : null;
-    const citations = cardCitations(artifact, citeAs, accessed, { dataIds, charts: chartData });
+    const citations = cardCitations(artifact, citeAs, accessed, drawn);
     const sections = [
         { id: 'artifact', label: 'Artifact' },
         ...(artifact.content
@@ -197,6 +207,10 @@ const LibraryArtifact = ({
                                 Open the data
                             </Button>
                         </div>
+                    ) : componentPage === null ? (
+                        <p>This component is unavailable.</p>
+                    ) : componentPage ? (
+                        <ComponentShare component={componentPage} />
                     ) : (
                         <ArtifactEmbed
                             className={classNames(
@@ -243,11 +257,13 @@ const LibraryArtifact = ({
                         <div className={styles.fact}>
                             <dt className={styles.statusRow}>
                                 Status
-                                <StatusBadge mode={artifact.mode} />
+                                {!ended && <StatusBadge mode={artifact.mode} />}
                             </dt>
                             <dd>
                                 {artifact.mode === 'live'
-                                    ? 'Live: follows the source'
+                                    ? ended
+                                        ? 'No longer updates'
+                                        : 'Live: follows the source'
                                     : `Pinned: shows the data as published on ${libraryDate(artifact.publishedAt)}`}
                             </dd>
                         </div>

@@ -24,6 +24,14 @@
     user-select: none;
 }
 
+// Laid out whole in a page, which scrolls (`page`).
+.board.boardPage {
+    min-height: 0;
+    cursor: auto;
+    touch-action: auto;
+    user-select: auto;
+}
+
 // Oversized by one cell top-left (inline offsets) so the pattern's own line
 // grid lands on the same screen positions as the static pattern beneath.
 .gridLayer {

@@ -20,11 +20,17 @@
  * answer is the page link alone, with a card share's CSV link, and
  * `complete` is false, and the dialog asks again.
  *
+ * A v2 component's text comes from the component its page shows
+ * (`componentEmbedText` in src/lib/components/embedText.ts).
+ *
  * Server-only, without a `server-only` import so `node --test` can load it.
  */
 
 import { readShare, SHARE_ID, SharesError, type ShareRecord } from '../chat/apisShares.ts';
 import { sharesReadFailure } from '../chat/shareRefusal.ts';
+import { type Component, ComponentError } from '../components/client.ts';
+import { componentEmbedText } from '../components/embedText.ts';
+import { COMPONENT_ID } from '../components/paths.ts';
 import { missingProblem } from '../proxy/problem.ts';
 import { type CardStatement, sourceLineOf } from '../share/cardFacts.ts';
 import { type CardCredit, pinnedCsvHref } from '../share/cardDisclosure.ts';
@@ -43,6 +49,7 @@ import {
     type EmbedPlan,
     embedPlanOf,
     heldValuesOf,
+    planEnded,
 } from '../share/embedPlan.ts';
 import { type EmbedTextCard, embedTextOf } from '../share/embedText.ts';
 import { CARD_READ_DEADLINE_MS } from '../share/readBudgets.ts';
@@ -59,10 +66,12 @@ import { readRecordView, type SlotDeps } from './slotCards.ts';
 const FALLBACK_DEADLINE_MS = 8_000;
 const FILL_DEADLINE_MS = CARD_READ_DEADLINE_MS;
 
-/** The route's reads: the share's, its slots', and how the share is cited
+/** The route's reads: the share's, its slots', a component as its page shows
+ *  it (`component`, `getComponentShare`), and how the share is cited
  *  (`cited`, `citedShareOf` in src/lib/library/citableAddress.ts). */
 export type EmbedFallbackDeps = SlotDeps & {
-    cited: (shareId: string) => Promise<CitedShare>;
+    component: (id: string) => Promise<Component | null>;
+    cited: (shareId: string, address?: string) => Promise<CitedShare>;
     waitUntil?: (pending: Promise<unknown>) => void;
 };
 
@@ -138,9 +147,11 @@ const embedLoads = async (
     };
     const loads = await loadCards<(typeof reads)[number], ValuesLoad>(
         reads,
-        async ({ id, target, held }, signal) => {
+        async ({ id, target, held }, signal, confirm) => {
             try {
-                return await cachedCardValues({ ...deps.shares, signal }, shareId, target, held);
+                return await cachedCardValues({ ...deps.shares, signal }, shareId, target, held, {
+                    confirm,
+                });
             } catch (error) {
                 if (isReadFailure(error)) {
                     throw error;
@@ -220,7 +231,8 @@ const textCardOf = (
 };
 
 // The text after the embed frame of share `share`, cited as `cited` says
-// (`embedTextOf`), from the cards its embed draws, `cards`. A card with no
+// (`embedTextOf`), from the cards its embed draws, `cards`, and whether
+// nothing updates them any more (`ended`). A card with no
 // slot or no rows has no CSV link, and a card share's card whose read failed
 // or ran late keeps its slot's CSV link. A card refused for good is credited
 // by the citation a published artifact stored for it (`storedCreditsOf`),
@@ -232,6 +244,7 @@ const embedFallbackFor = (
     share: EmbedPlan['share'],
     cards: readonly EmbedCard[],
     { citeAs, cardCites }: CitedShare,
+    ended: boolean,
 ): EmbedFallback => {
     const pagePath = new URL(citeAs).pathname;
     const csvOf = (target: SlotTarget | null) =>
@@ -275,6 +288,7 @@ const embedFallbackFor = (
                 card.state !== 'unavailable' &&
                 (card.state !== 'refused' || storedOf(card.id).length > 0),
         ),
+        ended,
     });
 };
 
@@ -300,7 +314,23 @@ export const embedTextFor = (
                 : embedCardOf(plan.share.id, card.id, card.target, loads.get(card.id)),
         ),
         cited,
+        planEnded(plan, loads),
     );
+
+// A read `sharesReadFailure` words, or null for any other error.
+const readFailure = (error: unknown): SharesError | null =>
+    error instanceof SharesError
+        ? error
+        : error instanceof ComponentError
+          ? new SharesError(error.code, { status: error.status, retryable: error.retryable })
+          : null;
+
+// A host page's copy is what search engines read, so they leave this answer
+// unindexed.
+const answer = (text: EmbedFallback): Response =>
+    Response.json(text, {
+        headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
+    });
 
 const noSuchShare = (): Response => missingProblem('There is no such share.');
 
@@ -319,10 +349,22 @@ export const embedFallbackResponse = async (
     let record: ShareRecord | null;
 
     try {
+        if (COMPONENT_ID.test(id)) {
+            const component = await deps.component(id);
+
+            if (!component) return noSuchShare();
+
+            const { citeAs } = await deps.cited(id, component.shareCode ?? id);
+
+            return answer(componentEmbedText(component, citeAs));
+        }
+
         record = SHARE_ID.test(id) ? await readShare(deps.shares, id) : null;
     } catch (error) {
-        if (error instanceof SharesError) {
-            return sharesReadFailure(error);
+        const failure = readFailure(error);
+
+        if (failure) {
+            return sharesReadFailure(failure);
         }
 
         throw error;
@@ -340,9 +382,5 @@ export const embedFallbackResponse = async (
         deps.cited(record.id),
     ]);
 
-    // A host page's copy is what search engines read, so they leave this
-    // answer unindexed.
-    return Response.json(embedTextFor(plan, loads, cited), {
-        headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
-    });
+    return answer(embedTextFor(plan, loads, cited));
 };

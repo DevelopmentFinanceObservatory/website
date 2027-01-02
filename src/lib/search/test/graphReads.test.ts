@@ -7,14 +7,17 @@ import {
     MAX_NODE_BATCH,
     RETRY_DELAY_MS,
     type GraphRequest,
-    type GraphResponse,
 } from '../graphReads.ts';
+import { apisReplies } from '../../test/contractBodies.ts';
 
-const response = (status: number, body: unknown = null): GraphResponse => ({
-    ok: status >= 200 && status < 300,
-    status,
-    json: async () => body,
-});
+// A real Response, so the reply check reads its status, type and body.
+const response = (status: number, body: unknown = null): Response =>
+    Response.json(body, {
+        status,
+        headers: {
+            'content-type': status >= 400 ? 'application/problem+json' : 'application/json',
+        },
+    });
 
 // A fetch that answers each URL from its own list of outcomes in turn (an
 // Error stands for a failed request) and records every call.
@@ -147,7 +150,7 @@ test('node reads asked for in the same tick share one request', async () => {
     // not_held is cached as null, like a 404.
     assert.deepEqual(nodes, [held('a'), null, held('c'), held('a')]);
     assert.equal(await readNode('b'), null);
-    assert.deepEqual(calls, [{ url: '/api/graph/nodes', dcids: ['a', 'b', 'c'] }]);
+    assert.deepEqual(calls, [{ url: '/api/legacy-search/graph/nodes', dcids: ['a', 'b', 'c'] }]);
 });
 
 test('an entry that is neither a node nor not_held reads as null and leaves the cache', async () => {
@@ -209,4 +212,35 @@ test('a failed batch leaves the cache for every node in it, so the next open ask
             ['a', 'b'],
         ],
     );
+});
+
+test('v2 batches slash-delimited ids in one GET and returns each description in order', async () => {
+    const calls: string[] = [];
+    const { readNode } = graphReader({
+        v2: true,
+        fetchImpl: apisReplies(async (url: string, init?: GraphRequest) => {
+            calls.push(url);
+
+            assert.equal(init, undefined);
+            return response(200, {
+                mode: 'batch',
+                items: [
+                    {
+                        id: 'country/KEN',
+                        kind: 'place',
+                        label: 'Kenya',
+                        origin: 'base',
+                        description: 'Kenya.',
+                    },
+                    { id: 'dc/missing', status: 'not_held' },
+                ],
+            });
+        }),
+    });
+
+    assert.deepEqual(await Promise.all([readNode('country/KEN'), readNode('dc/missing')]), [
+        { description: 'Kenya.' },
+        null,
+    ]);
+    assert.deepEqual(calls, ['/v2/graph/node?id=country%2FKEN&id=dc%2Fmissing']);
 });

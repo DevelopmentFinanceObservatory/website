@@ -194,7 +194,8 @@ const ChatPanel = ({
 
     // A Chat + Canvas share point sits after message `index`?
     const sharedAfter = (index: number) =>
-        !readOnly && shareMarks.some((mark) => shareMarkAfter(chat.messages, mark) === index);
+        !readOnly &&
+        shareMarks.some((mark) => !mark.kind && shareMarkAfter(chat.messages, mark) === index);
 
     return (
         <div

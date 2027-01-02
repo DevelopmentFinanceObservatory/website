@@ -72,7 +72,7 @@ export const importOverHttp =
             return { code: 'unchanged' };
         }
 
-        let problem: { code?: unknown; detail?: unknown } = {};
+        let problem: { code?: unknown } = {};
 
         try {
             problem = JSON.parse(text) ?? {};
@@ -80,9 +80,11 @@ export const importOverHttp =
             // An answer that is not a problem document, such as a proxy's page.
         }
 
+        // The answer's own words can quote the share, so its code stands for them.
+        const { code } = problem;
+
         return {
-            code: typeof problem.code === 'string' ? problem.code : `http_${response.status}`,
-            detail: typeof problem.detail === 'string' ? problem.detail : text.slice(0, 200),
+            code: typeof code === 'string' && /^\w+$/.test(code) ? code : `http_${response.status}`,
         };
     };
 

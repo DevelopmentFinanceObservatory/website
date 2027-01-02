@@ -6,10 +6,13 @@
  * /docs/api/conventions, "Problem details"): `application/problem+json` with the registry `code`, a
  * `trace_id` repeated in the `x-dfo-trace-id` header, and `retryable`. A
  * client such as the SDK branches on `code`, so a bare status or a body
- * without one reads as a refusal with no cause. Kept apart from the route so
- * `node --test` can load it.
+ * without one reads as a refusal with no cause. The `/v2` gateway answers
+ * each in the v2 contract's shape instead (v2ProblemOf): `action` in place
+ * of `retryable`, and no member the v2 Problem schema lacks. Kept apart from
+ * the route so `node --test` can load it.
  */
 import { linkedDocsHref } from '../docs/nav.ts';
+import { refusalRetryable } from '../search/refusalRetryable.ts';
 
 export const TITLES = {
     400: 'Bad Request',
@@ -20,8 +23,10 @@ export const TITLES = {
     409: 'Conflict',
     410: 'Gone',
     413: 'Content Too Large',
+    415: 'Unsupported Media Type',
     422: 'Unprocessable Content',
     429: 'Too Many Requests',
+    500: 'Internal Server Error',
     502: 'Bad Gateway',
     503: 'Service Unavailable',
 } as const;
@@ -39,6 +44,7 @@ export const REGISTRY_CODES = [
     'request_invalid',
     'not_found',
     'rate_limited',
+    'route_removed',
     'transient_unavailable',
 ] as const;
 
@@ -46,6 +52,8 @@ const registryCodes: ReadonlySet<string> = new Set(REGISTRY_CODES);
 
 type ProblemInit = {
     status: ProblemStatus;
+    /** The status's own title when absent. */
+    title?: string;
     code: string;
     detail: string;
     retryable: boolean;
@@ -59,6 +67,7 @@ type ProblemInit = {
 /** A problem document for `code`, with a fresh trace id. */
 export const problem = ({
     status,
+    title = TITLES[status],
     code,
     detail,
     retryable,
@@ -71,7 +80,7 @@ export const problem = ({
         {
             ...extra,
             type: registryCodes.has(code) ? `/codes/${code}` : 'about:blank',
-            title: TITLES[status],
+            title,
             status,
             detail,
             code,
@@ -149,9 +158,41 @@ export const invalidKeyProblem = (headers?: Record<string, string>): Response =>
 
 /** A 400 `request_invalid` problem document: two different keys on one call. */
 export const conflictingKeysProblem = (): Response =>
-    requestInvalidProblem(
-        'The Authorization bearer and X-API-Key carry different API keys. Send one key.',
-    );
+    problem({
+        status: 400,
+        code: 'request_invalid',
+        detail: 'The Authorization bearer and X-API-Key carry different API keys. Send one key.',
+        retryable: false,
+        extra: { parameter: 'X-API-Key' },
+    });
+
+/** A 400 `request_invalid` problem document: `header` was sent more than once. */
+export const repeatedCredentialProblem = (header: string): Response =>
+    problem({
+        status: 400,
+        code: 'request_invalid',
+        detail: `Send one ${header} header.`,
+        retryable: false,
+        extra: { parameter: header },
+    });
+
+/** A 401 `unauthorized` problem document: the bearer token is not an API key. */
+export const foreignTokenProblem = (): Response =>
+    problem({
+        status: 401,
+        code: 'unauthorized',
+        detail: 'The Authorization bearer is not an API key. Send a key that starts with dfo_k_, or leave it off to call without one.',
+        retryable: false,
+    });
+
+/** A 503 `service_unavailable` problem document: the API key could not be checked. */
+export const uncheckedKeyProblem = (): Response =>
+    problem({
+        status: 503,
+        code: 'service_unavailable',
+        detail: 'The API key could not be checked. Try again shortly.',
+        retryable: true,
+    });
 
 // A 429 `rate_limited` problem document whose detail ends with `more`.
 const limitedProblem = (
@@ -284,3 +325,146 @@ export const unreachableProblem = (
         headers,
         extra: upstreamStatus === undefined ? undefined : { upstream_status: upstreamStatus },
     });
+
+/**
+ * `upstreamStatus` with a problem document of the proxy's own, for a refusal
+ * whose body did not arrive whole in time. Its status says whether it is worth
+ * a retry (refusalRetryable). A 4xx with no title in TITLES keeps its status;
+ * any other status with none goes out as unreachableProblem's 502.
+ */
+export const unreadRefusalProblem = (
+    detail: string,
+    headers: Record<string, string>,
+    upstreamStatus: number,
+): Response =>
+    upstreamStatus in TITLES || (upstreamStatus >= 400 && upstreamStatus < 500)
+        ? problem({
+              status: upstreamStatus as ProblemStatus,
+              title: TITLES[upstreamStatus as ProblemStatus] ?? 'Request Refused',
+              code: 'transient_unavailable',
+              detail,
+              retryable: refusalRetryable(null, upstreamStatus),
+              headers,
+              extra: { upstream_status: upstreamStatus },
+          })
+        : unreachableProblem(detail, headers, upstreamStatus);
+
+/** What a `/v2` problem asks of the client (the contract's `Action`). */
+export type V2Action = 'retry' | 'fix' | 'stop';
+
+/**
+ * The `/v2` code and action of each code the proxy refuses with, as the v2
+ * contract's problem registry lists them. Three proxy codes take the v2 name
+ * of the same refusal: `transient_unavailable` is `upstream_error`,
+ * `service_unavailable` is `upstream_unavailable` and `unauthorized` is
+ * `unauthenticated`.
+ */
+const V2_CODES: Record<string, { code: string; action: V2Action }> = {
+    allowance_exhausted: { code: 'allowance_exhausted', action: 'retry' },
+    invalid_api_key: { code: 'invalid_api_key', action: 'fix' },
+    not_found: { code: 'not_found', action: 'stop' },
+    rate_limited: { code: 'rate_limited', action: 'retry' },
+    request_invalid: { code: 'request_invalid', action: 'fix' },
+    unsupported_media_type: { code: 'unsupported_media_type', action: 'fix' },
+    transient_unavailable: { code: 'upstream_error', action: 'retry' },
+    service_unavailable: { code: 'upstream_unavailable', action: 'retry' },
+    unauthorized: { code: 'unauthenticated', action: 'fix' },
+};
+
+/**
+ * The Bearer challenge of a `/v2` 401, as the contract's `WWW-Authenticate`
+ * header gives it: `invalid_token` for a credential that fails a check or
+ * is missing where one is needed, and `insufficient_scope` with the scope
+ * the call needs (`components` on a component write) for a guest or a
+ * caller without a token.
+ */
+export const v2Challenge = (
+    challenge:
+        | { error: 'invalid_token' }
+        | { error: 'insufficient_scope'; scope: 'builds' | 'components' },
+): string =>
+    challenge.error === 'invalid_token'
+        ? 'Bearer realm="dfo", error="invalid_token"'
+        : `Bearer realm="dfo", error="insufficient_scope", scope="${challenge.scope}"`;
+
+/** Where a `/v2` problem's `type` points, as dfo-apis writes it. */
+export const V2_TYPE_BASE = 'https://developmentfinance.org/codes/';
+
+// The wait a `retry` problem with no Retry-After names, as dfo-apis's.
+const V2_DEFAULT_RETRY_AFTER = 1;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * `answer`, a problem document the proxy made, in the shape dfo-apis gives
+ * its own `/v2` problems: `type` under V2_TYPE_BASE and a `title` from the
+ * code, the v2 code with its `action` in place of `retryable`, and, on a
+ * `retry` problem, `retry_after` from Retry-After (1 without one).
+ * `detail`, `pointer`, `parameter` and `trace_id` stay; `upstream_status` and any other
+ * member the v2 Problem schema lacks go. Status stays as it is, and so do
+ * the headers, except `Cache-Control: no-store` and, on a `retry` problem, a
+ * `Retry-After` the answer lacks, and on a 401 the `invalid_token` challenge
+ * (v2Challenge) when the answer names none, so every 401 carries
+ * `WWW-Authenticate`. A code the v2 registry has no entry for keeps its code,
+ * and its action is `retry` where a retry can outlive it (refusalRetryable),
+ * else `stop`. An answer that is not a problem document goes out unchanged.
+ */
+export const v2ProblemOf = async (answer: Response): Promise<Response> => {
+    if (!/^application\/problem\+json\b/i.test(answer.headers.get('content-type') ?? '')) {
+        return answer;
+    }
+
+    const body: unknown = await answer.json().catch(() => null);
+
+    if (!isRecord(body) || typeof body.code !== 'string') {
+        return answer;
+    }
+
+    const { code, action } = V2_CODES[body.code] ?? {
+        code: body.code,
+        action: refusalRetryable(body, answer.status) ? 'retry' : 'stop',
+    };
+    const retryAfter = Number.parseInt(answer.headers.get('retry-after') ?? '', 10);
+    const v2 = {
+        type: `${V2_TYPE_BASE}${code}`,
+        title: code.replaceAll('_', ' ').replace(/^./, (first) => first.toUpperCase()),
+        status: answer.status,
+        ...(typeof body.detail === 'string' && { detail: body.detail }),
+        code,
+        action,
+        ...(action === 'retry' && {
+            retry_after: retryAfter >= 0 ? retryAfter : V2_DEFAULT_RETRY_AFTER,
+        }),
+        ...(typeof body.pointer === 'string' && { pointer: body.pointer }),
+        ...(typeof body.parameter === 'string' && { parameter: body.parameter }),
+        ...(typeof body.trace_id === 'string' && { trace_id: body.trace_id }),
+    };
+
+    // The contract's problems are always no-store, and a retry problem names
+    // its wait in Retry-After as well as in `retry_after`.
+    const headers = new Headers(answer.headers);
+
+    headers.set('Cache-Control', 'no-store');
+
+    if (action === 'retry' && !headers.has('Retry-After')) {
+        headers.set('Retry-After', String(v2.retry_after));
+    }
+
+    if (answer.status === 401 && !headers.has('WWW-Authenticate')) {
+        headers.set('WWW-Authenticate', v2Challenge({ error: 'invalid_token' }));
+    }
+
+    return new Response(JSON.stringify(v2), {
+        status: answer.status,
+        statusText: answer.statusText,
+        headers,
+    });
+};
+
+/** notFoundProblem in the `/v2` problem shape. */
+export const v2NotFoundProblem = (path: string): Promise<Response> =>
+    v2ProblemOf(notFoundProblem(path));
+
+/** dotSegmentProblem in the `/v2` problem shape. */
+export const v2DotSegmentProblem = (): Promise<Response> => v2ProblemOf(dotSegmentProblem());

@@ -7,6 +7,7 @@ import {
     type SetStateAction,
     useCallback,
     useEffect,
+    useEffectEvent,
     useLayoutEffect,
     useMemo,
     useRef,
@@ -23,17 +24,20 @@ import type { PromptField } from '../prompt/PromptForm';
 import type { ChatTab } from '../workspace/ChatPanel';
 import type { GatherAction } from '../workspace/WidgetChips';
 import { useCanvasDocument } from './useCanvasDocument';
-import { useChat } from './useChat';
+import { type ChatMessage, useChat } from './useChat';
 import { useConversationSave } from './useConversationSave';
 import { useLandingHistory } from './useLandingHistory';
+import { useSavedRead } from './useSavedRead';
 import { useLiveCards } from './useLiveCards';
 import { type TidyButton, useTidyButton } from './useTidyButton';
+import { type Opening, openingOf, useWithdrawnCards } from './useWithdrawnCards';
 
 import { GRID_CELL } from '@/components/atoms/GridPattern/GridPattern';
 import { useGridCell } from '@/hooks/useGridCell';
 import { type GridFill, useGridFills } from '@/hooks/useGridFills';
 import { useIsPhone } from '@/hooks/useMediaQuery';
 import { useReveal } from '@/hooks/useReveal';
+import { actionKeys } from '@/lib/actionKeys';
 import type { SlotPin } from '@/lib/chat/apisShares';
 import { isHarnessCard, withUnheldShownCards } from '@/lib/chat/canvas';
 import { openedSave } from '@/lib/chat/fork';
@@ -56,7 +60,12 @@ import {
     routedArrival,
     STUDIO_DRAFT_PARAM,
 } from '@/lib/studio/examples';
-import { stashGuestSession, takeGuestSession } from '@/lib/studio/guestStash';
+import {
+    putGuestSessionAside,
+    returnGuestSession,
+    stashGuestSession,
+    takeGuestSession,
+} from '@/lib/studio/guestStash';
 import {
     type CiteLink,
     citeLinkKey,
@@ -64,19 +73,25 @@ import {
     citeLinkOnce,
     logRefusedDescriptions,
 } from '@/lib/studio/infoPanel';
+import { guestCheckBlocks, guestCheckClear, readGuestCheck } from '@/lib/studio/guestCheck';
+import { useGuestCheck } from '@/lib/studio/useGuestCheck';
 import {
     addGuestPrompts,
+    GUEST_PROMPTS,
     guestOutOfPrompts,
     guestPromptsUsed,
     promptEvent,
     type PromptIntent,
 } from '@/lib/studio/promptAllowance';
 import { takeSeeds } from '@/lib/studio/seedStore';
+import { latestTurn } from '@/lib/studio/cardPageChange';
+import { mintOnce } from '@/lib/studio/shareDialog';
 import { type HeldTurn, takeHeldTurn } from '@/lib/studio/studioClient';
 import { deriveTheme, type ThemeDerived } from '@/lib/studio/theme';
 import { isPrompt, isRefundedPrompt } from '@/lib/studio/transcript';
 import type { StudioVariant } from '@/lib/studio/variant';
 import { widgetTitle } from '@/lib/studio/widgetTitle';
+import { NOTHING_WITHHELD, withholdWithdrawn, type Withheld } from '@/lib/studio/withdrawnCards';
 import type { PlaceOption, PromptSource, Seed, UnitChoice } from '@/lib/studio/wire';
 import { uuid } from '@/lib/uuid';
 
@@ -86,6 +101,10 @@ const FILL_SHADES = ['#ffffff', '#eceada', '#dedcc6', '#cfceb6'];
 // Landing → workspace choreography: the landing staggers out first, then the
 // workspace mounts (pattern morphs, chat slides in, bar actions cascade).
 const STAGE_OUT_MS = 560;
+
+// How long the first prompt of a new session waits to learn what its recap may
+// quote.
+const RECAP_WAIT_MS = 5_000;
 // The chat line a turn opens with (useChat's send), shown on a handed-over
 // question until its turn starts.
 const ARRIVAL_STATUS = 'Resolving the question';
@@ -122,9 +141,12 @@ export type StudioProps = {
     // /studio/<id>: the conversation to open on arrival (a refresh, a link
     // from history, a fresh fork).
     openId?: string;
-    // Signed out: GUEST_PROMPTS prompts, then the wall; nothing is saved
+    // Signed out: `guestPrompts` prompts, then the wall; nothing is saved
     // (that needs an account), and shares are unowned snapshots.
     guest?: boolean;
+    // The deployment's free prompts a day (guestPromptAllowance, read by the
+    // page). A share takes no prompt and passes none.
+    guestPrompts?: number;
     // The landing's example prompts for this visit (pickExamples, drawn by
     // the page). A share has no landing and passes none.
     examples?: readonly string[];
@@ -147,11 +169,15 @@ const addGuestUsed = (delta: number) => {
 const subscribeNothing = () => () => {};
 const onClient = () => true;
 const onServer = () => false;
+// The count is of a UTC day, so a tab left open reads it again when the reader
+// comes back to it.
 const subscribeGuest = (listener: () => void) => {
     guestListeners.add(listener);
+    window.addEventListener('focus', listener);
 
     return () => {
         guestListeners.delete(listener);
+        window.removeEventListener('focus', listener);
     };
 };
 
@@ -178,8 +204,13 @@ export type StudioModel = {
     /** A canvas-only or one-card share: no chat, the sheet takes the width. */
     solo: boolean;
     guest: boolean;
-    /** A guest past the free prompts, queued ones counted. */
+    /** A guest past the free prompts, queued ones counted, or whose bot check
+     *  did not pass. */
     walled: boolean;
+    /** The guest's last free prompts wait for the bot check and are not spent. */
+    promptsWaiting: boolean;
+    /** The free prompts a day the wall names. */
+    guestPrompts: number;
     /** Below the phone breakpoint (false on the server and in hydration). */
     phone: boolean;
 
@@ -209,8 +240,16 @@ export type StudioModel = {
         ) => void;
         /** A follow-up typed into the landing's field while it leaves. */
         sendDraft: (text: string, source?: PromptSource) => void;
-        /** New Chat: save, record the session's end, back to the landing. */
-        startNew: () => void;
+        /** New Chat: `clear`, asking first (modals.clear) when that would
+         *  lose a guest's cards or answers, an answer on its way, or a plan
+         *  or question that waits. `onLeave` runs once
+         *  the canvas is about to go, and not when the guest cancels. */
+        startNew: (onLeave?: () => void) => void;
+        /** Save, record the session's end, back to the landing. */
+        clear: () => void;
+        /** Lets the canvas reopen for a guest who leaves to sign in and comes
+         *  back without doing so. False when the browser could not store it. */
+        putAside: () => boolean;
     };
 
     /** The section and the grid backdrop. */
@@ -262,6 +301,8 @@ export type StudioModel = {
     /** The cards on the canvas and what a card's controls do. */
     canvas: {
         widgets: Widget[];
+        /** The cards whose data was withdrawn, each with its sentence. */
+        unavailable: Record<string, string>;
         live: ReturnType<typeof useLiveCards>['live'];
         /** How far a live share's data runs (liveDataThrough), for its note. */
         liveDataThrough: ReturnType<typeof liveDataThrough> | undefined;
@@ -336,6 +377,7 @@ export const useStudio = ({
     shared,
     openId,
     guest = false,
+    guestPrompts = GUEST_PROMPTS,
     examples = [],
     variant = 'classic',
 }: StudioProps): StudioModel => {
@@ -405,6 +447,8 @@ export const useStudio = ({
     // second public share.
     const [citeLinks, setCiteLinks] = useState<Record<string, CitedSnapshot | CiteAsk>>({});
     const citeLinksInFlight = useRef(new Map<string, Promise<CiteLink>>());
+    // Their idempotency keys, which asking again after a failure repeats.
+    const [citeKeys] = useState(actionKeys);
     // The card whose Download Data dialog is open (its download button opens it).
     const [downloadCardId, setDownloadCardId] = useState<string | null>(null);
     // The canvas hands up its fly-to-card function (Activity → "View on
@@ -419,6 +463,9 @@ export const useStudio = ({
     const leaveTimer = useRef(0);
 
     const doc = useCanvasDocument(sharedSaved);
+    // What the reader begins, a question or New Chat, drops the read under way.
+    const savedRead = useSavedRead();
+    const { read: readSaved, drop: dropRead } = savedRead;
     // The guest canvas restored after sign-in whose first save has not landed.
     // The harness state read answers 404 until it does, so the page reads no
     // state meanwhile.
@@ -426,11 +473,19 @@ export const useStudio = ({
     // The ids of the cards the canvas shows, as last painted, for a chat
     // that leaves its session before any manifest arrived.
     const shownIdsRef = useRef<string[]>([]);
+    const settledRef = useRef<(within?: number) => Promise<Withheld>>(async () => NOTHING_WITHHELD);
+    const recapOf = useCallback(
+        async (messages: ChatMessage[]) =>
+            withholdWithdrawn({ widgets: [], messages }, await settledRef.current(RECAP_WAIT_MS))
+                .messages,
+        [],
+    );
     // A card the harness redrew under a new id keeps the old card's settings.
     const conversation = useChat(sharedSaved, {
         onCardReplaced: doc.renameWidget,
         onTitle: doc.takeWrittenTitle,
         shownCards: () => shownIdsRef.current,
+        recapOf,
         readsState: account && unsavedGuestId === null,
         // A new question a turn handed back joins the queue past the gate
         // below, so the queue sends it through the gate.
@@ -442,6 +497,24 @@ export const useStudio = ({
         // on their way, so it asks the harness to hold removals.
         holdRemovals: variant === 'prompt',
     });
+    // Everything drawn reads `withheld`; saves keep the conversation as it is.
+    const [opening, setOpening] = useState<Opening | null>(null);
+    const [askedFrom, setAskedFrom] = useState(Infinity);
+    const {
+        withheld,
+        shown: withoutWithdrawn,
+        unavailable,
+        settled,
+        mark,
+    } = useWithdrawnCards(conversation, opening, askedFrom);
+    const withhold = useCallback(
+        (saved: SavedConversation) => withholdWithdrawn(saved, withheld),
+        [withheld],
+    );
+
+    useLayoutEffect(() => {
+        settledRef.current = settled;
+    }, [settled]);
     // Guest prompts spent so far (0 on the server and for the hydration pass).
     const guestUsed = useSyncExternalStore(subscribeGuest, readGuestUsed, () => 0);
     const clientRendered = useSyncExternalStore(subscribeNothing, onClient, onServer);
@@ -458,21 +531,62 @@ export const useStudio = ({
         conversation.messages.filter(isRefundedPrompt).length + conversation.droppedRefunds;
     const sentRef = useRef(sentCount);
     const refundedRef = useRef(refundedCount);
+    // Set as a guest's own canvas comes back, whose prompts were counted when
+    // they were sent.
+    const reopeningRef = useRef(false);
+
+    const guestCheck = useGuestCheck();
+    const checked = guestCheckClear(guestCheck);
+    // Prompts asked that wait for the bot check. An answer to a plan or a
+    // question waits for it too and is no prompt.
+    const [held, setHeld] = useState(0);
 
     useEffect(() => {
+        // A question that waits for the bot check is not sent yet.
+        if (!checked && !reopeningRef.current) {
+            sentRef.current = Math.min(sentRef.current, sentCount);
+
+            const unsent = sentCount - sentRef.current;
+
+            // A stopped question that leaves the transcript (droppedRefunds)
+            // gives back a prompt that `unsent` no longer has, so refunds
+            // past `unsent` are settled.
+            refundedRef.current = Math.max(
+                Math.min(refundedRef.current, refundedCount),
+                refundedCount - unsent,
+            );
+            setHeld(unsent - (refundedCount - refundedRef.current));
+
+            return;
+        }
+
         const spent = Math.max(0, sentCount - sentRef.current);
         const refunded = Math.max(0, refundedCount - refundedRef.current);
 
         sentRef.current = sentCount;
         refundedRef.current = refundedCount;
+        setHeld(0);
+
+        if (reopeningRef.current) {
+            reopeningRef.current = false;
+
+            return;
+        }
 
         if (guest && spent !== refunded) {
             addGuestUsed(spent - refunded);
         }
-    }, [guest, sentCount, refundedCount]);
+    }, [guest, checked, sentCount, refundedCount]);
 
-    // Queued prompts hold their place in the limit until sent or removed.
-    const walled = guestOutOfPrompts({ guest, used: guestUsed + conversation.queued.length });
+    // Queued prompts hold their place in the limit until sent or removed, as
+    // does the one that waits for the bot check.
+    const outOfPrompts = guestOutOfPrompts({
+        guest,
+        used: guestUsed + conversation.queued.length + held,
+        allowance: guestPrompts,
+    });
+    const walled = guestCheckBlocks(guestCheck) || outOfPrompts;
+    const promptsWaiting = outOfPrompts && !checked && guestUsed < guestPrompts;
     // Every prompt (landing, follow-up, card menu, a clicked chip) goes
     // through here: past the limit a guest's is dropped, the rest are counted
     // as usage (turn, intent and a typed prompt's length, never the text). A
@@ -492,7 +606,8 @@ export const useStudio = ({
         // render's closure, before the stored count has synced in.
         const event = promptEvent({
             guest,
-            used: readGuestUsed(),
+            allowance: guestPrompts,
+            used: readGuestUsed() + held,
             queued,
             sent: sentCount,
             intent,
@@ -500,11 +615,13 @@ export const useStudio = ({
             source,
         });
 
-        if (!event) {
+        if (!event || guestCheckBlocks(readGuestCheck())) {
             return false;
         }
 
         track('studio.prompt', { ...event, variant });
+        dropRead();
+        setAskedFrom((turn) => Math.min(turn, latestTurn(conversation.messages) + 1));
         run();
 
         return true;
@@ -535,7 +652,23 @@ export const useStudio = ({
         prompt(change.row === 'years' ? 'apply_years' : 'apply_places', undefined, () =>
             conversation.applyChange(change),
         );
-    const chat = { ...conversation, send, applyChoice, applyUnit, applyChange };
+    // The answer to a plan or a question that waited joins the turn that asked.
+    const answered =
+        <Args extends unknown[]>(answer: (...args: Args) => void) =>
+        (...args: Args) => {
+            setAskedFrom((turn) => Math.min(turn, latestTurn(conversation.messages)));
+            answer(...args);
+        };
+    const chat = {
+        ...conversation,
+        send,
+        applyChoice,
+        applyUnit,
+        applyChange,
+        answerClarify: answered(conversation.answerClarify),
+        skipClarify: answered(conversation.skipClarify),
+        respondPlan: answered(conversation.respondPlan),
+    };
 
     // Usage: each card the harness puts on the canvas, once (a reopened or
     // shared conversation's cards were counted when they were made).
@@ -587,11 +720,11 @@ export const useStudio = ({
     const wallTracked = useRef(false);
 
     useEffect(() => {
-        if (walled && !wallTracked.current) {
+        if (outOfPrompts && !wallTracked.current) {
             wallTracked.current = true;
             track('guest.wall_hit', { prompts: guestUsed, variant });
         }
-    }, [walled, guestUsed, variant]);
+    }, [outOfPrompts, guestUsed, variant]);
 
     useEffect(() => {
         logRefusedDescriptions(sharedSaved?.widgets ?? []);
@@ -612,8 +745,13 @@ export const useStudio = ({
         initialOrder: sharedSaved?.order,
         initialPads: sharedSaved?.pads,
         initialMine: sharedSaved?.mine,
+        withdrawn: { settled, withhold, mark },
     });
-    const { buildSnapshot } = save;
+    const { buildSnapshot, goOn } = save;
+
+    useEffect(() => {
+        if (askedFrom < Infinity) goOn();
+    }, [askedFrom, goOn]);
 
     // A guest leaving the page, most often for the sign-in the wall points
     // at, takes the canvas with them: the snapshot waits in this tab, and
@@ -719,19 +857,30 @@ export const useStudio = ({
     // A guest canvas restored after sign-in (`fromGuest`) has no owner until
     // its first save claims it, and before then the harness state read
     // answers 404, so the restore reads the harness once that save lands.
-    const openSaved = (stored: SavedConversation, fromGuest = false) => {
+    // `held` is the document the server holds, when the page opens another.
+    const openSaved = (
+        stored: SavedConversation,
+        fromGuest = false,
+        held: SavedConversation | undefined = fromGuest ? undefined : stored,
+    ) => {
         // A fork's inherited turns and cards are marked as such (openedSave).
         const saved = openedSave(stored);
 
         setRouted(null);
 
-        window.history.replaceState(null, '', `/studio/${saved.id}`);
+        // A guest's canvas has no URL of its own (begin).
+        if (account) {
+            window.history.replaceState(null, '', `/studio/${saved.id}`);
+        }
+
         saved.widgets.forEach((widget) => trackedCards.current.add(widget.id));
         logRefusedDescriptions(saved.widgets);
-        save.track(saved.id, saved.layout, saved.order, saved.pads, saved.mine);
+        save.track(saved.id, saved.layout, saved.order, saved.pads, saved.mine, held);
         doc.load(saved);
         setQuery(saved.title);
         chat.hydrate(saved);
+        setOpening(openingOf(saved));
+        setAskedFrom(Infinity);
 
         // The harness's copy of the conversation fills in what the snapshot
         // missed: a pending card, a turn that ended or paused after the page
@@ -764,11 +913,31 @@ export const useStudio = ({
             chat.reattach();
         }
 
-        enterWorkspace();
+        if (mode !== 'workspace') enterWorkspace();
     };
 
+    // Another tab wrote a newer session part, so this page opens that one.
+    // A turn of this page ends first: reattach then reads it back from the
+    // harness when both tabs are on one harness conversation.
+    const { behind } = save;
+    const busy =
+        chat.thinking || !!chat.plan?.live || chat.clarify !== null || chat.queued.length > 0;
+    const openNewer = useEffectEvent((stored: SavedConversation) =>
+        openSaved(save.over(stored), false, stored),
+    );
+
+    useEffect(() => {
+        if (!behind || busy) return;
+
+        // After a read that fails, the next save finds it again.
+        void readSaved(behind.id, openNewer);
+
+        return dropRead;
+    }, [behind, busy, readSaved, dropRead]);
+
     // Signed in, with a guest canvas waiting in this tab, Studio reopens it
-    // instead of the empty landing. Saving is on by then, so hydrating it
+    // instead of the empty landing. A guest gets back only the canvas they put
+    // aside to sign in for (putAside), once. Saving is on by then, so hydrating it
     // also writes it to history. Deferred by a tick on purpose. `openSaved`
     // starts the landing's stage-out on a timer that the mount effect's
     // cleanup clears, and in development React mounts, cleans up and mounts
@@ -777,7 +946,7 @@ export const useStudio = ({
     const restored = useRef(false);
 
     useEffect(() => {
-        if (!account || openId || shared || handover) {
+        if (readOnly || openId || shared || handover) {
             return;
         }
 
@@ -792,6 +961,18 @@ export const useStudio = ({
 
             restored.current = true;
 
+            if (guest) {
+                const aside = returnGuestSession(() => window.sessionStorage);
+
+                if (aside) {
+                    reopeningRef.current = true;
+                    openSaved(aside.saved);
+                    chat.reopenPause(aside.pause);
+                }
+
+                return;
+            }
+
             const saved = takeGuestSession(() => window.sessionStorage);
 
             if (saved) {
@@ -803,20 +984,26 @@ export const useStudio = ({
         // `openSaved` is rebuilt every render; the ref is what makes this
         // run once.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [account, openId, shared, handover]);
+    }, [guest, readOnly, openId, shared, handover]);
 
     const landingHistory = useLandingHistory({
         onLanding: mode === 'start' && account,
         openId,
         disabled: !account,
         onOpen: openSaved,
+        savedRead,
     });
 
-    // Back to the landing: flush the pending save so the canvas being left
-    // is not lost.
-    const startNew = () => {
+    // Back to the landing: flush an account's pending save so the canvas
+    // being left is not lost. A guest's is not saved.
+    const onLeaveRef = useRef<(() => void) | undefined>(undefined);
+    const clear = () => {
+        onLeaveRef.current?.();
+        onLeaveRef.current = undefined;
         endSession();
-        save.flush();
+        dropRead();
+        if (account) save.flush();
+
         save.track(null, {});
         window.history.replaceState(null, '', '/studio');
         window.clearTimeout(leaveTimer.current);
@@ -824,24 +1011,47 @@ export const useStudio = ({
         setArrival(null);
         setQuery('');
         setFollowDraft('');
+        setEditTarget(null);
         setChatCollapsed(false);
         setChatTab('chat');
         doc.reset();
         modals.closeAll();
         chat.reset();
+        setOpening(null);
         setMode('start');
+    };
+    const startNew = (onLeave?: () => void) => {
+        onLeaveRef.current = onLeave;
+
+        const working = chat.thinking || chat.plan?.live || chat.clarify !== null;
+        const answered = chat.messages.some((message) => message.role === 'bot' && message.text);
+
+        if (guest && (visibleWidgets.length > 0 || working || answered)) {
+            modals.clear.show();
+        } else {
+            clear();
+        }
+    };
+    const putAside = (): boolean => {
+        const saved = save.buildSnapshot();
+
+        // A running turn has no pause to answer.
+        return (
+            saved !== null &&
+            putGuestSessionAside(
+                () => window.sessionStorage,
+                saved,
+                chat.thinking ? null : chat.heldPause(),
+            )
+        );
     };
 
     // A live share's canvas: its data cards drawn on current data as each
     // refresh answers, and their states. A snapshot's cards its page could
     // not draw are filled the same way. The owner's own widgets pass
     // through untouched.
-    const {
-        canvas: harnessCanvas,
-        pendingCards,
-        widgets: turnWidgets,
-        owedRemovals,
-    } = conversation;
+    const { canvas: harnessCanvas, pendingCards, owedRemovals } = conversation;
+    const { widgets: turnWidgets } = withoutWithdrawn;
     const { visibleWidgets: canvasWidgetsOf } = doc;
     const editedWidgets = useMemo(
         () =>
@@ -1035,7 +1245,7 @@ export const useStudio = ({
 
     // The Data tab: every visible card with a revision to export.
     const shareData: ShareDatum[] = visibleWidgets.flatMap((widget) =>
-        widget.kind !== 'text' && widget.ref
+        widget.kind !== 'text' && widget.ref && !unavailable[widget.id]
             ? [{ id: widget.id, title: cardTitleOf(widget.id), ref: widget.ref, kind: widget.kind }]
             : [],
     );
@@ -1095,7 +1305,7 @@ export const useStudio = ({
                   thinking: true,
                   status: ARRIVAL_STATUS,
               }
-            : chat;
+            : { ...chat, ...withoutWithdrawn };
     const firstPrompt = chat.messages.find((message) => message.role === 'user')?.text ?? query;
     const title = liveTitle(doc.conversationTitle, firstPrompt, shownChat);
     const inWorkspace = mode === 'workspace';
@@ -1114,7 +1324,11 @@ export const useStudio = ({
 
                   setCiteLinks((now) => ({ ...now, [key]: 'minting' }));
                   void citeLinkOnce(citeLinksInFlight.current, key, async () =>
-                      citeLinkOf(await save.createShare('card', infoWidget.id, 'snapshot')),
+                      citeLinkOf(
+                          await mintOnce(citeKeys, key, (idempotencyKey) =>
+                              save.createShare('card', infoWidget.id, 'snapshot', idempotencyKey),
+                          ),
+                      ),
                   )
                       .then((link): CitedSnapshot | CiteAsk => ('id' in link ? link : link.refusal))
                       .then((settled) => setCiteLinks((now) => ({ ...now, [key]: settled })));
@@ -1130,6 +1344,8 @@ export const useStudio = ({
         solo,
         guest,
         walled,
+        promptsWaiting,
+        guestPrompts,
         phone,
         chat: shownChat,
         doc,
@@ -1143,6 +1359,8 @@ export const useStudio = ({
             begin,
             sendDraft,
             startNew,
+            clear,
+            putAside,
         },
         stage: {
             sectionRef,
@@ -1174,6 +1392,7 @@ export const useStudio = ({
         },
         canvas: {
             widgets: visibleWidgets,
+            unavailable,
             live: liveCanvas,
             liveDataThrough: liveCanvas ? liveDataThrough(visibleWidgets, liveCanvas) : undefined,
             flyToCardRef,

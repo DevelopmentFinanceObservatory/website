@@ -1,11 +1,22 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
+import { notFound } from 'next/navigation';
 
-import DataSearch from '@/components/organisms/DataSearch/DataSearch';
+import DataSearchV2 from '@/components/organisms/DataSearch/DataSearchV2';
 import { getSession } from '@/lib/auth/session';
 import { dataPageMetadata } from '@/lib/crawl';
+import { graphV2Enabled } from '@/lib/graph/v2Paths';
 import { loadSearchCatalogue } from '@/lib/search/catalogueLoader';
+import { legacySearch } from '@/lib/search/legacySearchComposition';
+import { getSearchShare } from '@/lib/search/storedSearchShare';
+import { linkFormatOf, searchPageFor } from '@/lib/search/searchPage';
+import { searchV2Enabled } from '@/lib/search/searchV2Setting';
+import { studioSeedEnabled } from '@/lib/search/studioSeedSetting';
 import { studioRoutingEnabled } from '@/lib/search/studioRoutingSetting';
+import { versionsEnabled } from '@/lib/search/versionsSetting';
 import { visitorIsGuest } from '@/lib/search/studioRoute';
+import { studioGuestChallenge } from '@/lib/studio/guestAccess';
+import { guestPromptAllowance } from '@/lib/studio/promptAllowance';
 
 // Rendered per request, so `next build` does not depend on the API
 // answering. The catalogue read revalidates every five minutes, so the API
@@ -18,27 +29,58 @@ type DataPageProps = { searchParams: Promise<Record<string, string | string[] | 
 export const generateMetadata = async ({ searchParams }: DataPageProps): Promise<Metadata> =>
     dataPageMetadata(await searchParams);
 
-// The catalogue comes from the server, so the idle chips, the stat tiles and
-// the starting point render with no search call. DataSearch has no Suspense
-// boundary: the route is dynamic, so useSearchParams reads the URL during
-// the server render and the first HTML holds the whole view. The session
-// read tells DataSearch whether a move to Studio spends a guest prompt, and
-// a read that fails renders the page for a guest.
-const DataPage = async () => {
+const shareFormatOf = async (id: string | undefined): Promise<1 | 2 | null> => {
+    if (!id) {
+        return null;
+    }
+
+    const share = await getSearchShare(id).catch(() => null);
+
+    return share ? (share.identityVersion ?? 1) : null;
+};
+
+const DataPage = async ({ searchParams }: DataPageProps) => {
+    const params = await searchParams;
+    const shareId = typeof params['share'] === 'string' ? params['share'] : undefined;
+    const url = new URLSearchParams();
+
+    for (const [name, value] of Object.entries(params)) {
+        for (const entry of typeof value === 'string' ? [value] : (value ?? [])) {
+            url.append(name, entry);
+        }
+    }
+
+    const searchV2 = searchV2Enabled();
+    const page = searchPageFor({
+        searchV2,
+        versions: versionsEnabled(),
+        shareFormat: await shareFormatOf(shareId),
+        linkFormat: linkFormatOf(url),
+    });
+
     const [catalogue, guest] = await Promise.all([
         loadSearchCatalogue(),
         visitorIsGuest(getSession),
     ]);
-
-    return (
-        <main>
-            <DataSearch
-                catalogue={catalogue}
-                guest={guest}
-                studioRouting={studioRoutingEnabled()}
-            />
-        </main>
+    const Search = page === 'v2' ? DataSearchV2 : await legacySearch.loadEditor();
+    if (!Search) notFound();
+    const GraphNotes = graphV2Enabled() ? await legacySearch.loadGraphNotes() : null;
+    const guestVerificationRequired =
+        page !== 'v2' && guest && Boolean(studioGuestChallenge(await headers()));
+    const search = (
+        <Search
+            catalogue={catalogue}
+            guest={guest}
+            guestPrompts={guestPromptAllowance()}
+            studioRouting={studioRoutingEnabled()}
+            studioSeed={studioSeedEnabled()}
+            versions={versionsEnabled()}
+            {...(page === 'v2' && !searchV2 && { startNewOnServer: true })}
+            {...(guestVerificationRequired && { guestVerificationRequired: true })}
+        />
     );
+
+    return <main>{GraphNotes ? <GraphNotes v2>{search}</GraphNotes> : search}</main>;
 };
 
 export default DataPage;

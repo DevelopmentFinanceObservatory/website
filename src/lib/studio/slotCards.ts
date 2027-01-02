@@ -15,6 +15,7 @@ import {
 import { type CanvasCard, type CanvasState, shownCardsOf } from '../chat/canvas.ts';
 import type { SavedConversation } from '../chat/history.ts';
 import type { StudioShareKind } from '../chat/shareMode.ts';
+import { isRetryable } from '../chat/shareRefusal.ts';
 import { canvasStateOf, type PayloadWidget, widgetsOf } from '../chat/storedCanvas.ts';
 import { type CardRef, type FrameRef, sameFrame, type Widget } from '../chat/widgets.ts';
 import { asRecord } from '../asRecord.ts';
@@ -23,6 +24,7 @@ import { problem, type ProblemStatus, requestInvalidProblem } from '../proxy/pro
 import { hasRows, holdsData } from '../share/cardFacts.ts';
 import {
     cachedCardLoad,
+    CARD_MISMATCH_CODE,
     type CardLoad,
     holdsPin,
     isReadFailure,
@@ -32,7 +34,7 @@ import {
     slotTargetOf,
 } from '../share/cardLoad.ts';
 import { EXPORT_DEADLINE_MS, READ_CONCURRENCY, STREAM_CEILING_MS } from '../share/readBudgets.ts';
-import { freshnessOf, type PinPolicy, type ServedCard, servedCardOf } from '../share/servedCard.ts';
+import { type PinPolicy, type ServedCard, servedCardOf } from '../share/servedCard.ts';
 import { withEmbedPins } from './embedHost.ts';
 import { gateOf } from './gate.ts';
 import {
@@ -267,11 +269,11 @@ const savedOf = <Card extends CanvasCard>(
 const servedSince = async (
     shares: SharesBackend,
     record: ShareRecord,
-): Promise<Map<number, string>> => {
+): Promise<Partial<Record<number, string>>> => {
     const pending = record.slots.flatMap(({ slot, card }) =>
         card?.frame ? [{ slot, frame: card.frame }] : [],
     );
-    const since = new Map<number, string>();
+    const since: Partial<Record<number, string>> = {};
     const seen = new Set<string>();
     let before: string | null = null;
 
@@ -295,7 +297,7 @@ const servedSince = async (
             );
 
             if (found !== -1) {
-                since.set(at, firstServedAt);
+                since[at] = firstServedAt;
                 pending.splice(found, 1);
             }
         }
@@ -345,12 +347,12 @@ const drawnWidget = (load: CardLoad): Widget | null =>
  * answer against. With `read: false` a snapshot's cards stay held too and
  * no history is read, for a caller that reads the slots itself.
  * A snapshot's frames never change, so a second view within the cache's
- * period makes no slot read.
+ * period draws from the cache, once dfo-apis confirms each card by its ETag.
  *
  * A live share's cards stay held for the browser, unless `readLive` is set:
  * then each slotted card is drawn here on the frame its slot serves, through
  * the loader's cache (`cachedCardLoad`, keyed `live`), so a second view
- * within the cache's period makes no read. A drawn card is named in `drawn`.
+ * within the cache's period draws from the cache on the same terms. A drawn card is named in `drawn`.
  * A card whose slot's card draws nothing is named in `unreadable`, which
  * the canvas shows as the browser would after its own read. The browser
  * reads the other data cards, each from the slot's current card, or on its
@@ -458,11 +460,12 @@ export const readRecordView = async (
         return [page.held];
     });
 
-    // Read beside the cards, within the same deadline.
+    // During rollback, read the history beside the cards within the same deadline.
     const firstServed =
         live || !reading
-            ? Promise.resolve(new Map<number, string>())
-            : servedSince({ ...deps.shares, signal: AbortSignal.timeout(deadlineMs) }, record);
+            ? {}
+            : (record.servedSince ??
+              servedSince({ ...deps.shares, signal: AbortSignal.timeout(deadlineMs) }, record));
     // A live card the page missed is filled in the browser, so its lateness
     // is a warning.
     const logged = (slot: number, load: CardLoad) => {
@@ -482,7 +485,7 @@ export const readRecordView = async (
     };
     const loads = await loadCards(
         reads,
-        async ({ id, held, slot }, signal): Promise<CardLoad> => {
+        async ({ id, held, slot }, signal, confirm): Promise<CardLoad> => {
             const backend = { ...deps.shares, signal };
             const pin = Object.hasOwn(honoured, id) ? honoured[id] : undefined;
             const target = slotTargetOf(record, slot);
@@ -500,7 +503,7 @@ export const readRecordView = async (
                     record.id,
                     { slot, card: pin.card, frame: pin.frame },
                     held,
-                    { named: true },
+                    { named: true, confirm },
                 );
 
                 if (!pinRefused(load)) {
@@ -525,7 +528,7 @@ export const readRecordView = async (
             // embed it frames draw one live frame only when one instance
             // serves both. The pins the page puts in the embed's URL carry
             // that agreement across instances.
-            return cachedCardLoad(backend, record.id, target, held);
+            return cachedCardLoad(backend, record.id, target, held, { confirm });
         },
         live
             ? {
@@ -603,7 +606,7 @@ export const readRecordView = async (
     const servedBySlot = await firstServed;
     const servedAt = Object.fromEntries(
         Object.entries(slots).flatMap(([id, slot]) => {
-            const at = servedBySlot.get(slot);
+            const at = servedBySlot[slot];
 
             return at ? [[id, at]] : [];
         }),
@@ -637,7 +640,7 @@ export const readRecordView = async (
 const pinRefused = (
     load: CardLoad,
 ): load is Extract<CardLoad, { state: 'refused' | 'unavailable' }> =>
-    load.state === 'refused' || (load.state === 'unavailable' && load.code === 'backend_invalid');
+    load.state === 'refused' || (load.state === 'unavailable' && load.code === CARD_MISMATCH_CODE);
 
 /** The view an embed (/embed/<id>) draws: its live cards read here through
  *  the cache, as the share page reads them, each card `pins` names on its
@@ -806,7 +809,7 @@ export const slotRefreshResponse = async (
         const status = sameFrame(stored, drawnFrame(card)) ? 'current' : 'redrawn';
 
         return Response.json(
-            { status, card, frame: served.frame, freshness: freshnessOf(served.body['freshness']) },
+            { status, card, frame: served.frame, freshness: served.freshness },
             { headers },
         );
     };
@@ -920,7 +923,7 @@ export const readFailureResponse = ({
                 : answer === 502
                   ? "The card's data file could not be read."
                   : 'The card has no data file to serve.',
-        retryable: retryable === true,
+        retryable: isRetryable({ retryable, status }),
         headers: {
             ...NO_STORE,
             ...(answer === 429 && retryAfterS !== undefined
@@ -947,8 +950,8 @@ export type SlotCheck = (
 
 /** A refusal as a data file route answers it: under its own status when it
  *  is one of `PASSED_REFUSALS`, and 404 `not_found` otherwise,
- *  `backend_invalid` with no status included, since the card has no data to
- *  serve and asking again will not change that. */
+ *  a card outside dfo-apis' shape (`backend_invalid`) included, since it has
+ *  no data to serve and asking again will not change that. */
 export const refusalFailure = ({ code, status }: { code: string; status?: number }): Failure =>
     PASSED_REFUSALS.some((passed) => passed === status)
         ? { code, status, retryable: false }
@@ -958,7 +961,7 @@ export const refusalFailure = ({ code, status }: { code: string; status?: number
  *  draws rows, 404 `not_found` for one that draws none (a note, or no
  *  values on the pin's frame), and the failure otherwise, a refusal as
  *  `refusalFailure` maps it. A reply of another card or frame is
- *  `unavailable` with `backend_invalid` (`servesTarget`). */
+ *  `unavailable` with `card_mismatch` (`servesTarget`). */
 export const pinLoadFailure = (load: CardLoad): Failure | null => {
     switch (load.state) {
         case 'refused':
@@ -1069,7 +1072,7 @@ const timeBounded = (
  * longer holds). Every request first runs `checkSlot`, which the route
  * gives, and a refusal answers as `readFailureResponse` maps it, with no file
  * read: 404 `not_found` for a slot the share does not show, such as a card
- * share's later slots, and 502 `backend_invalid` for a pin the slot serves
+ * share's later slots, and 502 `card_mismatch` for a pin the slot serves
  * as another card or frame.
  * Some of the four without the others, or a revision that
  * is not a whole number from 1, is 400 `request_invalid` (`pinInvalidResponse`). The route's

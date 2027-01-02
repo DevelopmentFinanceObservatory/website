@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
 
 import Footer from '@/components/organisms/Footer/Footer';
 import Header from '@/components/organisms/Header/Header';
 
+import { searchV2Enabled } from '@/lib/search/searchV2Setting';
 import { parsePreparingQuery } from '@/lib/search/shareDownload';
 
 import PreparingDownload from './PreparingDownload';
@@ -34,6 +36,10 @@ const PreparingPage = async ({ params, searchParams }: PreparingPageProps) => {
         },
         has: (name) => typeof query[name] === 'string',
     });
+
+    // An old build ID carries no part index. Return to the share so the reader
+    // can choose the right file without polling the retired operation.
+    if (preparing && searchV2Enabled()) redirect(`/s/${encodeURIComponent(id)}`);
 
     return (
         <>

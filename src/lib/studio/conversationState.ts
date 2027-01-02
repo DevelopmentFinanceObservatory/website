@@ -6,6 +6,7 @@ import { STOPPED_NOTE } from './chatLine.ts';
 import {
     abortableSleep,
     busyRetryAfter,
+    convertingRetryAfter,
     isStateRefusal,
     isTurnMoved,
     readComponent,
@@ -302,6 +303,9 @@ export const sendNewQuestion = async ({
     onMoved: () => void;
     sleep?: typeof abortableSleep;
 }): Promise<void> => {
+    // A converting conversation is asked about once more, not until it is done.
+    let converted = false;
+
     for (;;) {
         // Set by the refusal handler during `send`.
         let wait: number | null = null;
@@ -317,6 +321,11 @@ export const sendNewQuestion = async ({
                 }
 
                 wait = busyRetryAfter(refusal);
+
+                if (wait === null && !converted) {
+                    wait = convertingRetryAfter(refusal);
+                    converted = wait !== null;
+                }
 
                 return wait !== null || (handlers.onRefusal?.(refusal) ?? false);
             },
@@ -847,6 +856,7 @@ export const widgetFromRead = (
                       changed: [],
                       fact_summary: facts,
                       payload: read.payload,
+                      warnings: read.warnings,
                   },
                   description,
               )
@@ -861,6 +871,7 @@ export const widgetFromRead = (
                   payload: read.payload,
                   fact_summary: facts,
                   provenance: provenanceOfRead(read),
+                  warnings: read.warnings,
                   unit_change: stored?.unit_change ?? null,
                   card_changes: stored?.card_changes ?? null,
                   ...(stored && {

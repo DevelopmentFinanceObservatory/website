@@ -6,21 +6,28 @@
  */
 
 import { keyRef } from '../../searchClient.ts';
-import type { RefinePart } from '../../refineMenu.ts';
-import { knownPart, type SentenceToken, type SlotOptions } from '../../types.ts';
+import {
+    type HydratedPart,
+    knownPart,
+    type PartSpec,
+    type SentenceToken,
+    type SlotOptions,
+} from '../../types.ts';
 import { mergeSlotOptionsEntry, type SlotOptionsEntry } from '../../view.ts';
 import { resolution } from './resolution.ts';
+
+type ServedPart = Pick<HydratedPart, 'index' | 'variableText'> & { spec: PartSpec };
 
 export type ServedAnswer = {
     plan: SentenceToken[];
     partCount: number;
-    parts: RefinePart[];
+    parts: ServedPart[];
     optionsBySpec: Record<string, Record<string, SlotOptionsEntry>>;
 };
 
 export function servedAnswer(body: unknown, events: unknown = []): ServedAnswer {
     const response = resolution(body);
-    const parts: RefinePart[] = response.parts.flatMap((part, index) => {
+    const parts: ServedPart[] = response.parts.flatMap((part, index) => {
         const known = knownPart(part);
 
         return known?.status === 'definite'

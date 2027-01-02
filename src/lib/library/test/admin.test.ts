@@ -7,6 +7,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { applyMigrations } from '../../../../db/apply-migrations.ts';
 import { user } from '../../../../db/schema.ts';
 import { createTestDatabase } from '../../../../db/test/harness.ts';
+import { COMPONENT_BASE, componentJson, datasetRef } from '../../test/contractBodies.ts';
 
 // Types only: the modules load after ../../test/serverModules.ts below.
 import type { LibraryAdminDeps, LibraryStore } from '../admin.ts';
@@ -432,6 +433,120 @@ test('library admin handlers', async (t) => {
                 ),
                 true,
             );
+        },
+    );
+
+    await t.test(
+        'a try that meets its own publish stored leaves the shared page up',
+        async (st) => {
+            const { generateKeyPairSync } = await import('node:crypto');
+            const settings = {
+                V2_COMPONENTS_ENABLED: 'true',
+                V2_COMPONENT_SHARE_WRITES_ENABLED: 'true',
+                DFO_TOKEN_ISSUER: SITE,
+                DFO_TOKEN_SIGNING_KEY: JSON.stringify({
+                    ...generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({
+                        format: 'jwk',
+                    }),
+                    kid: 'library-test',
+                }),
+            };
+
+            Object.assign(process.env, settings);
+            st.after(() => Object.keys(settings).forEach((name) => delete process.env[name]));
+
+            const card = {
+                ...COMPONENT_BASE,
+                id: 'comp_0000000000000000000000000C',
+                kind: 'line',
+                title: 'Chart native',
+                source: {
+                    dataset: datasetRef(`spec_${'a'.repeat(32)}`),
+                    version: `cv_${'a'.repeat(32)}`,
+                },
+            };
+            const page = {
+                ...COMPONENT_BASE,
+                kind: 'page',
+                title: 'Aid',
+                live: false,
+                items: [card.id],
+            };
+            const pages = new Map<string, string>();
+            const withdrawn: string[] = [];
+            // dfo-apis' components: a page for each idempotency key.
+            const fetcher: typeof fetch = async (input, init) => {
+                const { pathname } = new URL(String(input));
+                const id = pathname.split('/').at(-1)!;
+
+                if (init?.method === 'DELETE') {
+                    withdrawn.push(id);
+
+                    return componentJson({ ...page, id, withdrawn: true });
+                }
+
+                if (id === card.id) return componentJson(card);
+
+                const key = new Headers(init?.headers).get('idempotency-key');
+
+                const made = key !== null && !pages.has(key);
+
+                if (made) {
+                    pages.set(key, `comp_${String(pages.size + 1).padStart(26, '0')}`);
+                }
+
+                return componentJson(
+                    { ...page, id: key ? pages.get(key) : id },
+                    {
+                        status: made ? 201 : 200,
+                        headers: {
+                            etag: '"0e"',
+                            // A create and its retry both name the page they made.
+                            ...(key && { location: `/v2/components/${pages.get(key)}` }),
+                        },
+                    },
+                );
+            };
+            const publish = (key: string, patch: Partial<LibraryStore> = {}) => {
+                const { deps } = depsFor(patch);
+
+                deps.shares = () => ({ base: SITE, fetch: fetcher, nameCaller: () => {} });
+
+                const native = {
+                    ...chart('native', 1, 'IDS'),
+                    ref: { component_id: card.id, revision: 1 },
+                };
+
+                return admin.publish(
+                    call(
+                        'POST',
+                        '/api/library/artifacts',
+                        publishBody({ key, title: 'Native', widgets: [native] }),
+                    ),
+                    deps,
+                );
+            };
+            const unread = { publishTarget: async () => ({ earlier: null, slugHeld: false }) };
+            const key = nextKey();
+            const first = await answerOf(await publish(key));
+
+            assert.equal(first.status, 201, JSON.stringify(first.body));
+
+            // The other try read no earlier artifact, made the same page and lost
+            // the insert.
+            assert.equal((await publish(key, unread)).status, 200);
+            assert.equal(pages.size, 1);
+            assert.deepEqual(withdrawn, []);
+
+            // A page no artifact holds is still taken down.
+            await assert.rejects(
+                publish(nextKey(), {
+                    insertArtifact: async () => {
+                        throw new Error('connection refused');
+                    },
+                }),
+            );
+            assert.deepEqual(withdrawn, [[...pages.values()][1]]);
         },
     );
 

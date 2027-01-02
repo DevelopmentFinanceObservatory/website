@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { keyRef } from '../searchClient.ts';
-import { tokenPart } from '../sentencePlan.ts';
 import { definite, noData, readable, resolution } from './fixtures/resolution.ts';
 import { fixtures } from './fixtures/index.ts';
 import { noDataResponse, wireSpec } from './fixtures/no-data.ts';
@@ -19,6 +18,7 @@ import {
     anchorDcid,
     buildPlaceOptionGroups,
     coverageSentence,
+    coverageSummary,
     currentEntityDcids,
     detailRows,
     downloadRowCount,
@@ -32,6 +32,7 @@ import {
     missingPlaceOptionScopes,
     noDataCallout,
     noDataText,
+    observationCount,
     observationsOmissionText,
     openEntityEntry,
     operationProgressText,
@@ -55,7 +56,9 @@ import {
     slotOptionLabel,
     slotOptionsEntry,
     splitCurrentPick,
+    withdrawnNotes,
 } from '../view.ts';
+import { UNCHECKED_TEXT, WITHDRAWN_TEXT } from '../withdrawn.ts';
 import type { EntityOptionsBySpec, PlaceOptionScopeResult, PlaceOptionsEntry } from '../view.ts';
 import type { SentenceToken, Slot, SlotOption, Spec } from '../types.ts';
 import type { EntityOption } from '../searchClient.ts';
@@ -618,6 +621,10 @@ test('detailRows describes the file: years, series, unit, licence linked to its 
         { label: 'File size', value: '48.2 MB' },
         { label: 'Gaps', value: '301 variables state no modality' },
     ]);
+
+    const years = partialSpec({ facets: { unit: { ref: 'Year', label: 'Year' } } });
+
+    assert.equal(detailRows(years).find(({ label }) => label === 'Unit')?.value, 'Years');
 });
 
 test('detailRows leaves out what the API did not send, and links no licence for an answer over several sources', () => {
@@ -1080,6 +1087,46 @@ test('resolveObservationsOmission falls through a signal-less first part to the 
     assert.equal(resolveObservationsOmission(parts).reason, 'observations_preview_too_large');
 });
 
+// --- withdrawnNotes -------------------------------------------------------
+
+test('withdrawnNotes names the withdrawn part of several, and a lone one not at all', () => {
+    const omitted = { reason: 'observations_withdrawn', message: 'withdrawn' };
+    const part = (
+        variableText: string,
+        observations: DeepPartial<Spec>['observations'],
+        code?: string,
+    ) => ({
+        variableText,
+        spec: partialSpec({ observations }),
+        warnings: code ? [{ code }] : [],
+    });
+    const byReason = part('Aid', { series: [], total_obs: 0, omitted });
+    const byWarning = part('Debt', null, 'observations_withdrawn');
+    const good = part('Trade', { series: [], total_obs: 3 });
+
+    assert.deepEqual(withdrawnNotes([byReason]), [WITHDRAWN_TEXT]);
+    assert.deepEqual(withdrawnNotes([byReason, good, byWarning]), [
+        `Aid: ${WITHDRAWN_TEXT}`,
+        `Debt: ${WITHDRAWN_TEXT}`,
+    ]);
+    assert.deepEqual(withdrawnNotes([good]), []);
+});
+
+test('data whose figures are left out over a withdrawal has no count and says why, and other data keeps its zero', () => {
+    const read = (reason: string) => {
+        const spec = partialSpec({
+            coverage: { has_data: true },
+            observations: { series: [], total_obs: 0, omitted: { reason, message: 'm' } },
+        });
+
+        return [observationCount(spec), coverageSummary(spec)];
+    };
+
+    assert.deepEqual(read('observations_withdrawn'), [null, WITHDRAWN_TEXT]);
+    assert.deepEqual(read('withdrawal_check_failed'), [null, UNCHECKED_TEXT]);
+    assert.deepEqual(read('observations_no_points'), [0, '0 observations']);
+});
+
 // --- observationsOmissionText ---------------------------------------------
 
 test('observationsOmissionText for observations_no_points states the recorded count instead of asserting the selection is empty', () => {
@@ -1126,6 +1173,7 @@ test('observationsOmissionText renders distinct, accurate text for every other k
         'observations_probe_failed',
         'observations_nothing_to_probe',
         'observations_clients_unavailable',
+        'withdrawal_check_failed',
     ] as const;
 
     // The substantive claim each reason's copy must make: a time-out reason
@@ -1142,6 +1190,7 @@ test('observationsOmissionText renders distinct, accurate text for every other k
         observations_probe_failed: /fetch failed/,
         observations_nothing_to_probe: /nothing for the preview to fetch/,
         observations_clients_unavailable: /unavailable/,
+        withdrawal_check_failed: /could not check whether/,
     };
 
     const texts = reasons.map((reason) => observationsOmissionText({ reason }, 0));
@@ -1783,28 +1832,6 @@ test('operationProgressText formats rows written against the estimate', () => {
     );
 });
 
-test("a single-part entity_ambiguous plan routes its wording token to that wording's candidates", () => {
-    const response = resolution(fixtures['world-bank-ambiguous']);
-    const plan = response.sentence_plan ?? [];
-    const slots = plan.filter((token) => token.kind === 'slot');
-
-    assert.equal(slots.length, 1);
-    const [wording] = slots;
-    const partIndex = tokenPart(wording, response.parts.length);
-
-    assert.equal(partIndex, 0);
-    assert.equal(wording.role, 'origin');
-    assert.deepEqual(
-        ambiguousWordingGroup(wording, noData(response.parts[0]).no_data)?.options.map(
-            (option) => option.label,
-        ),
-        [
-            'International Bank for Reconstruction and Development',
-            'International Development Association',
-        ],
-    );
-});
-
 test('ambiguousWordingGroup refuses the variable slot and an entity read-back', () => {
     const { no_data: refusal } = noData(resolution(fixtures['world-bank-ambiguous']).parts[0]);
     const token: SentenceToken = {
@@ -1825,7 +1852,7 @@ test('ambiguousWordingGroup finds each slot its own group when two wordings are 
     const [from, to] = congoToCongoWordings;
     const menu = (token: SentenceToken) =>
         ambiguousWordingGroup(token, congoToCongoNoData)?.options.map((option) =>
-            option.data_query.parts[0]?.entities?.map((entity) => entity.dcid ?? null),
+            option.data_query.parts?.[0]?.entities?.map((entity) => entity.dcid ?? null),
         );
 
     // The "from" slot pins the origin, the "to" slot the destination.

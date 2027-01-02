@@ -3,6 +3,8 @@
 import dynamic from 'next/dynamic';
 import type { ReactNode } from 'react';
 
+import GuestCheck from './GuestCheck';
+
 import { StudioProvider } from './hooks/studioContext';
 import { type StudioProps, useStudio } from './hooks/useStudio';
 import ClassicShell from './shells/ClassicShell';
@@ -27,10 +29,27 @@ const shellFor = (variant: StudioVariant, shared: boolean): ReactNode =>
  * The pieces live in ./hooks, ./shells, ./landing, ./workspace, ./canvas
  * and ./modals.
  */
-const Studio = (props: StudioProps) => {
+const StudioBody = (props: StudioProps) => {
     const model = useStudio(props);
 
     return <StudioProvider value={model}>{shellFor(model.variant, !!props.shared)}</StudioProvider>;
+};
+
+const Studio = ({
+    guestVerification,
+    ...props
+}: StudioProps & {
+    /** set for a guest whose visit still needs the bot check */
+    guestVerification?: { siteKey: string | null };
+}) => {
+    return (
+        <>
+            {props.guest && !props.shared && guestVerification && (
+                <GuestCheck siteKey={guestVerification.siteKey} />
+            )}
+            <StudioBody {...props} />
+        </>
+    );
 };
 
 export default Studio;

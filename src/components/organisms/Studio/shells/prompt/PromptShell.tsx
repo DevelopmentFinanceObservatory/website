@@ -380,12 +380,14 @@ const PromptStage = () => {
         phone,
         guest,
         walled,
+        guestPrompts,
+        promptsWaiting,
         doc,
         save,
         modals,
         landingHistory,
         examples,
-        mode: { current: mode, leaving, inWorkspace, begin, sendDraft, startNew },
+        mode: { current: mode, leaving, inWorkspace, begin, sendDraft, startNew, clear, putAside },
         stage: { sectionRef, theme },
         drafts: {
             query,
@@ -546,10 +548,8 @@ const PromptStage = () => {
         overlay && panelOpen,
     );
 
-    const newSession = (how: 'button' | 'back') => {
-        report('studio.new_session', { how });
-        startNew();
-    };
+    const newSession = (how: 'button' | 'back') =>
+        startNew(() => report('studio.new_session', { how }));
 
     const docked = mode !== 'start';
     // One callback for the life of the shell, so a re-render never detaches
@@ -645,10 +645,14 @@ const PromptStage = () => {
                     examples={examples}
                     inputRef={inputRef}
                     history={account ? landingHistory.history : null}
-                    openingId={landingHistory.openingId}
-                    onOpenHistory={landingHistory.openHistory}
+                    reading={landingHistory.reading}
+                    onOpenSaved={landingHistory.open}
                     leaving={leaving}
-                    wall={walled ? <GuestWall /> : null}
+                    wall={
+                        walled ? (
+                            <GuestWall prompts={guestPrompts} waiting={promptsWaiting} />
+                        ) : null
+                    }
                 />
             )}
 
@@ -724,8 +728,11 @@ const PromptStage = () => {
                     shareData={shareData}
                     cardTitleOf={canvas.titleOf}
                     createShare={save.createShare}
-                    buildSnapshot={save.buildSnapshot}
+                    shareSnapshot={save.shareSnapshot}
+                    publicSnapshot={save.publicSnapshot}
                     guest={guest}
+                    onClear={clear}
+                    onSignIn={putAside}
                 />
             )}
 

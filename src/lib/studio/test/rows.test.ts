@@ -616,6 +616,34 @@ describe('fit and heights', () => {
         });
     }
 
+    test('a card that stands at its content keeps no saved height, only its pad', () => {
+        const small = { shaped: false, flex: { min: 7, max: 7, ideal: 7 } };
+        const load = (pad: number, fromContent: string[]) =>
+            rowsFromOrder(
+                ['c'],
+                [[['c']]],
+                { c: { w: 26, h: 40 } },
+                {
+                    pads: pad ? { c: pad } : {},
+                    keyNumber: () => false,
+                    fromContent,
+                },
+            );
+        const shown = (state: RowsState) => shownHeight(state.size.c);
+
+        for (const [name, pad, fromContent, content, chart] of [
+            ['a height of its line', 0, [], 40, 15],
+            ['its content', 0, ['c'], 7, 15],
+            ['its content and its pad', 3, ['c'], 10, 18],
+        ] as const) {
+            const loaded = load(pad, [...fromContent]);
+
+            assert.equal(shown(fit(loaded, 'c', report(5, { ...small, settled: false }))), 40);
+            assert.equal(shown(fit(loaded, 'c', report(7, small))), content, name);
+            assert.equal(shown(fit(loaded, 'c', report(15))), chart, name);
+        }
+    });
+
     test('a content card height sets its pad within its band and follows its content', () => {
         const flex = { min: 9, max: 14, ideal: 9 };
         let state = fit(one(), 'c', report(9, { shaped: false, flex }));

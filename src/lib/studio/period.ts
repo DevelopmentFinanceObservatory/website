@@ -10,6 +10,9 @@ export const formatPeriod = (period: string): string => {
     return start && end && rest.length === 0 ? `${start}–${end}` : period;
 };
 
+/** A period's last point: a span (`2018/2022`) runs through its end. */
+export const lastPoint = (period: string): string => period.split('/').at(-1) ?? period;
+
 /** A window as a reader sees it: one period when it starts and ends on the
  *  same one ("2024"), else both ends with an en dash ("2020–2024"). */
 export const formatWindow = ({ start, end }: { start: string; end: string }): string =>

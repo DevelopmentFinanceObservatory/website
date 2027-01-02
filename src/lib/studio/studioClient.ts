@@ -9,6 +9,7 @@
  * failure path.
  */
 
+import { COMPONENT_ID } from '../components/paths.ts';
 import type {
     ApplyChange,
     ApplyChoice,
@@ -36,9 +37,12 @@ import type {
 } from './wire';
 
 import { asRecord } from '../asRecord.ts';
+import { refusalRetryable } from '../search/refusalRetryable.ts';
+import { warningsOf } from '../search/v2/warnings.ts';
 import { SIGN_IN_REQUIRED } from './studioAccess.ts';
 import { isTextTooLong, TEXT_TOO_LONG_MESSAGE } from './interruptText.ts';
 import { type LiveCard, periodFieldsOf } from './liveBackend.ts';
+import { describedPayload } from './payload.ts';
 import { uuid } from '../uuid.ts';
 
 /**
@@ -49,10 +53,9 @@ import { uuid } from '../uuid.ts';
 export const STOP_GRACE_MS = 10_000;
 
 /**
- * How long the page waits on a stop of a plan-card switch. The harness reads
- * a stopped switch's stream on for up to its `SWITCH_REOFFER_SECONDS` (10 s)
- * to re-offer the plan, so this grace is that window plus 5 s for the
- * re-offer to arrive. A shorter one would close the stream on a live pause.
+ * How long the page waits on a stop of a plan-card switch. The harness can
+ * take 5 s to read the Stop on another instance, then re-offers the plan on the
+ * same stream. A grace shorter than that would close the stream on a live pause.
  */
 export const SWITCH_STOP_GRACE_MS = 15_000;
 
@@ -464,6 +467,31 @@ export const busyRetryAfter = (refusal: StreamRefusal): number | null =>
         ? Math.max(1, refusal.error.retry_after_seconds ?? 1)
         : null;
 
+/** The longest wait a converting conversation's retry takes, in seconds. */
+export const CONVERTING_WAIT_CAP_SECONDS = 30;
+
+/**
+ * The seconds to wait before asking again when `refusal` says the
+ * conversation is being converted (503 `transient_unavailable`,
+ * `constraint_id: "conversation_converting"`), or null for any other
+ * refusal. The wait is at least a second and at most
+ * CONVERTING_WAIT_CAP_SECONDS. Callers retry once.
+ */
+export const convertingRetryAfter = (refusal: StreamRefusal): number | null =>
+    refusal.status === 503 &&
+    refusal.error?.error === 'transient_unavailable' &&
+    refusal.error.constraint_id === 'conversation_converting'
+        ? Math.min(CONVERTING_WAIT_CAP_SECONDS, Math.max(1, refusal.error.retry_after_seconds ?? 1))
+        : null;
+
+/** Whether `refusal` says the conversation cannot be converted and so cannot
+ *  be opened (503 `capability_unavailable`, `constraint_id:
+ *  "conversation_unconvertible"`). Asking again changes nothing. */
+export const isConversationUnconvertible = (refusal: StreamRefusal): boolean =>
+    refusal.status === 503 &&
+    refusal.error?.error === 'capability_unavailable' &&
+    refusal.error.constraint_id === 'conversation_unconvertible';
+
 /**
  * Where a stream's request stands, which decides what Stop does
  * (stopAction). `unsent`: the request has not started, or it sleeps in
@@ -632,6 +660,9 @@ export const whileBusy = async (
         sleep = abortableSleep,
     }: { sleep?: (ms: number, signal?: AbortSignal) => Promise<void> } = {},
 ): Promise<void> => {
+    // A converting conversation is asked about once more, not until it is done.
+    let converted = false;
+
     for (;;) {
         // Set by the refusal handler during `run`.
         let wait: number | null = null;
@@ -640,6 +671,11 @@ export const whileBusy = async (
             ...handlers,
             onRefusal: (refusal) => {
                 wait = busyRetryAfter(refusal);
+
+                if (wait === null && !converted) {
+                    wait = convertingRetryAfter(refusal);
+                    converted = wait !== null;
+                }
 
                 return wait !== null || (handlers.onRefusal?.(refusal) ?? false);
             },
@@ -671,7 +707,8 @@ const readRefusal = async (
 
 /** Whether a refusal says the harness holds no conversation under the id it
  *  names (404 `not_found` at `/conversation_id`): the harness session behind
- *  the page is gone. The proxy's own 404 carries no pointer. */
+ *  the page is gone. The proxy answers the same for one whose owner was taken
+ *  off, and its other 404s carry no pointer. */
 export const isSessionGone = ({
     status,
     error,
@@ -694,10 +731,11 @@ export const isSignInRequired = ({
 /** A state read the harness or the proxy refused for a reason the page acts
  *  on: the harness holds no such conversation (`session_gone`), or the
  *  conversation is an account's and the caller is a guest
- *  (`sign_in_required`). `http` is the refusal as a stream request would
+ *  (`sign_in_required`), or the conversation cannot be converted
+ *  (`unconvertible`). `http` is the refusal as a stream request would
  *  have heard it, for a stream that reads the state (carryOnTurn). */
 export type StateRefusal = {
-    refusal: 'session_gone' | 'sign_in_required';
+    refusal: 'session_gone' | 'sign_in_required' | 'unconvertible';
     http: StreamRefusal;
 };
 
@@ -754,6 +792,10 @@ export const readState = async (
 
         if (isSignInRequired(http)) {
             return { refusal: 'sign_in_required', http };
+        }
+
+        if (isConversationUnconvertible(http)) {
+            return { refusal: 'unconvertible', http };
         }
 
         const transient =
@@ -939,17 +981,20 @@ const isAbort = (error: unknown): boolean => error instanceof Error && error.nam
 
 /**
  * Read the places role `role` of card `componentId` can change to. The read
- * spends no prompt. A 5xx, a 429 or no answer may succeed later, unless the
- * refusal says `do_not_retry` (`capability_unavailable` from a deployment
- * that lists no places); the harness's 4xx refusals (`scope_choice_stale`
- * for a card off the canvas, `change_not_offered` for a role it does not
- * offer, `not_found` for the conversation) will not.
+ * spends no prompt. A status a retry can outlive (refusalRetryable) or no
+ * answer may succeed later, unless the refusal says `do_not_retry`
+ * (`capability_unavailable` from a deployment that lists no places); the
+ * harness's other 4xx refusals (`scope_choice_stale` for a card off the canvas,
+ * `change_not_offered` for a role it does not offer, `not_found` for the
+ * conversation) will not.
  */
 export const runPlaceOptions = async (
     conversationId: string,
     componentId: string,
     role: string,
     signal?: AbortSignal,
+    sleep: (ms: number, signal?: AbortSignal) => Promise<void> = abortableSleep,
+    converted = false,
 ): Promise<PlaceOptionsRead> => {
     const query = new URLSearchParams({
         conversation_id: conversationId,
@@ -996,13 +1041,21 @@ export const runPlaceOptions = async (
     }
 
     const { error, proxy } = await readRefusal(res);
+    const converting = convertingRetryAfter({ status: res.status, detail: null, error });
+
+    // A converting conversation is read once more after the wait it names.
+    if (converting !== null && !converted) {
+        await sleep(converting * 1000, signal);
+
+        return runPlaceOptions(conversationId, componentId, role, signal, sleep, true);
+    }
 
     return {
         kind: 'failed',
         status: res.status,
         code: error?.constraint_id ?? error?.error ?? proxy?.code ?? null,
         detail: error?.detail ?? null,
-        retry: error?.retry !== 'do_not_retry' && (res.status >= 500 || res.status === 429),
+        retry: error?.retry !== 'do_not_retry' && refusalRetryable(null, res.status),
     };
 };
 
@@ -1570,19 +1623,20 @@ export const heldTurnListener = (token: string): StreamHandlers | null => {
 };
 
 /** One component revision as the Presentation API's read route answers it:
- *  the resolved payload (`payload`), dfo-apis' fact summary, and the
- *  catalogue it minted under. */
+ *  the resolved payload (`payload`), dfo-apis' fact summary, the catalogue it
+ *  minted under, and a `comp_` component's `warnings`. */
 export type ComponentRead = LiveCard & { catalog_version: string };
 
 // One component revision's read body, through the site's proxy of the
-// Presentation API's read route. Null on any failure, logged with the ids.
+// Presentation API's read route: a `comp_` component's chart, with the
+// component's `warnings` and `description` in it. Null on any failure, logged with the ids.
 const readComponentBody = async (
     componentId: string,
     revision: number,
 ): Promise<Record<string, unknown> | null> => {
     try {
         const res = await fetch(
-            `/api/presentation/components/${encodeURIComponent(componentId)}?revision=${revision}`,
+            `/api/studio/components/${encodeURIComponent(componentId)}?revision=${revision}`,
         );
 
         if (!res.ok) {
@@ -1595,7 +1649,24 @@ const readComponentBody = async (
             return null;
         }
 
-        return asRecord(await res.json()) ?? null;
+        const body = asRecord(await res.json());
+
+        if (!COMPONENT_ID.test(componentId)) return body ?? null;
+
+        const drawn = asRecord(body?.payload);
+        const chart = asRecord(drawn?.chart);
+        const drawing = asRecord(chart?.resolved_payload);
+
+        return body?.id === componentId &&
+            body.revision === revision &&
+            drawing?.component_id === componentId &&
+            drawing.revision === revision
+            ? {
+                  ...chart,
+                  resolved_payload: describedPayload(drawing, body.description, drawn?.rows),
+                  warnings: warningsOf(body.warnings),
+              }
+            : null;
     } catch (error) {
         console.warn('component revision read failed', { componentId, revision, error });
 
@@ -1624,18 +1695,27 @@ export const readComponent = async (
               payload,
               fact_summary: facts as ComponentRead['fact_summary'],
               ...periodFieldsOf(body ?? {}),
+              ...(COMPONENT_ID.test(componentId) && { warnings: warningsOf(body?.['warnings']) }),
           }
         : null;
 };
 
 /**
- * The resolved payload of one component revision. A `component.revised`
- * frame may leave its payload out; the card then reads it by id. Null on any
- * failure, and the card keeps what it holds.
+ * The resolved payload of one component revision, with a `comp_` component's
+ * `warnings`. A `component.revised` frame may leave its payload out; the card
+ * then reads it by id. Null on any failure, and the card keeps what it holds.
  */
 export const fetchComponentRevision = async (
     componentId: string,
     revision: number,
-): Promise<Record<string, unknown> | null> => {
-    return asRecord((await readComponentBody(componentId, revision))?.['resolved_payload']) ?? null;
+): Promise<Pick<ComponentRead, 'payload' | 'warnings'> | null> => {
+    const body = await readComponentBody(componentId, revision);
+    const payload = asRecord(body?.['resolved_payload']);
+
+    return payload
+        ? {
+              payload,
+              ...(COMPONENT_ID.test(componentId) && { warnings: warningsOf(body?.['warnings']) }),
+          }
+        : null;
 };

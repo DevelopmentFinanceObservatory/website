@@ -155,6 +155,11 @@ export const openStudio = async (
             return route.continue({ url: `${harness.url}${pathname}${search}` });
         }
 
+        // A reopened conversation asks whether its cards' data was withdrawn.
+        if (/^\/v2\/datasets\/[^/]+\/versions\/[^/]+$/.test(pathname)) {
+            return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+        }
+
         if (pathname === '/api/events') {
             return route.fulfill({ status: 204, body: '' });
         }

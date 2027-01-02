@@ -155,7 +155,7 @@ export function entityChoiceLabels(groups: readonly EntityChoiceGroup[]): string
 /** The part an entity choice posts: its option's one-part request,
  *  unchanged. Null for an option carrying no part. */
 export const entityChoicePart = (option: NoDataOption): ParsedPart | null =>
-    option.data_query.parts[0] ?? null;
+    option.data_query.parts?.[0] ?? null;
 
 /** Whether a no_data part renders a "Choose a Match" picker rather than a
  *  generic Studio hand-off panel: an entity_ambiguous refusal with at least

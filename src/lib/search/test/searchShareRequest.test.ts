@@ -212,9 +212,6 @@ test('a definite part shares its own identity entry, which the request reads, an
         variableText: response.variable_text ?? null,
         part: { ...response, entry },
         hydratedSpec: response.spec,
-        observationsPending: false,
-        phase: 'done',
-        editError: null,
     });
     const withEntry = (value: unknown) => ({
         mode: 'live',

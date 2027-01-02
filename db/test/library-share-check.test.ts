@@ -23,6 +23,7 @@ import {
     type LiveArtifact,
 } from '../library-share-check.ts';
 import { createTestDatabase } from './harness.ts';
+import { apisReplies, COMPONENT_BASE, componentJson } from '../../src/lib/test/contractBodies.ts';
 
 const MIGRATIONS_FOLDER = path.resolve(import.meta.dirname, '../migrations');
 const APIS = 'https://apis.example';
@@ -119,7 +120,7 @@ const backendOf = (answers: Answers = {}) => {
     const backend: SharesBackend = {
         base: APIS,
         nameCaller: () => {},
-        fetch: async (input, init) => {
+        fetch: apisReplies(async (input, init) => {
             if (init?.signal?.aborted) {
                 throw init.signal.reason;
             }
@@ -143,7 +144,7 @@ const backendOf = (answers: Answers = {}) => {
             }
 
             return answer;
-        },
+        }),
     };
 
     return { backend, reads: () => [...reads] };
@@ -198,8 +199,8 @@ test('each read is classified by what dfo-apis answers', async (t) => {
                     ...cardRead,
                     class: 'refused',
                     status: null,
-                    code: 'backend_invalid',
-                    retryable: false,
+                    code: 'card_mismatch',
+                    retryable: true,
                 },
             ],
         },
@@ -216,8 +217,8 @@ test('each read is classified by what dfo-apis answers', async (t) => {
                     ...cardRead,
                     class: 'refused',
                     status: null,
-                    code: 'backend_invalid',
-                    retryable: false,
+                    code: 'card_mismatch',
+                    retryable: true,
                 },
             ],
         },
@@ -234,8 +235,8 @@ test('each read is classified by what dfo-apis answers', async (t) => {
                     ...cardRead,
                     class: 'refused',
                     status: null,
-                    code: 'backend_invalid',
-                    retryable: false,
+                    code: 'card_mismatch',
+                    retryable: true,
                 },
             ],
         },
@@ -389,13 +390,19 @@ test('each read is classified by what dfo-apis answers', async (t) => {
         },
         {
             name: 'slot rows whose frame is revoked',
-            answers: { data: () => problem(404, 'frame_unavailable', false) },
+            answers: {
+                data: () =>
+                    Response.json(
+                        { code: 'frame_unavailable', cause: { code: 'revoked' }, retryable: false },
+                        { status: 404 },
+                    ),
+            },
             failures: [
                 {
                     ...dataRead,
                     class: 'frame_unavailable',
                     status: 404,
-                    code: 'frame_unavailable',
+                    code: 'version_withdrawn',
                     retryable: false,
                 },
             ],
@@ -1009,4 +1016,120 @@ test('the runtime role lists every published artifact and no withdrawn one', asy
         { id: 'art_a', slug: 'first', shareId: 'Share001', mode: 'snapshot' },
         { id: 'art_b', slug: 'second', shareId: 'Share002', mode: 'live' },
     ]);
+});
+
+test('a native Library page validates the expanded component rows and reports an unavailable item', async () => {
+    const id = 'comp_00000000000000000000000001';
+    const item = 'comp_00000000000000000000000002';
+    let available = true;
+    let live = true;
+    let note = false;
+    let empty = false;
+    let problem = { code: 'version_withdrawn', action: 'stop' };
+    const backend: SharesBackend = {
+        base: APIS,
+        nameCaller: () => {},
+        fetch: apisReplies(async (target) => {
+            assert.equal(String(target), `${APIS}/v2/components/${id}?expand=items`);
+
+            return componentJson({
+                ...COMPONENT_BASE,
+                id,
+                kind: 'page',
+                live,
+                items: empty
+                    ? []
+                    : [
+                          available
+                              ? note
+                                  ? { ...COMPONENT_BASE, id: item, kind: 'note', text: 'Context' }
+                                  : {
+                                        ...COMPONENT_BASE,
+                                        id: item,
+                                        kind: 'table',
+                                        drawn_on: {
+                                            version: 'cv_00000000000000000000000000000061',
+                                            since: COMPONENT_BASE.created_at,
+                                        },
+                                        payload: {
+                                            rows: [
+                                                {
+                                                    stat_var: 'sv',
+                                                    stat_var_label: 'Aid',
+                                                    time_period: '2020',
+                                                    value: 1,
+                                                },
+                                            ],
+                                        },
+                                    }
+                              : item,
+                      ],
+                ...(!available && !empty && { problems: [{ pointer: '/items/0', ...problem }] }),
+            });
+        }),
+    };
+
+    const artifact = { ...ARTIFACT, shareId: id };
+
+    assert.deepEqual((await checkArtifact(backend, artifact)).failures, []);
+    // The page's own `live` is checked, so a page of notes is too.
+    for (note of [false, true]) {
+        for (live of [true, false]) {
+            assert.deepEqual(
+                (await checkArtifact(backend, artifact)).failures.map(({ read, code }) => [
+                    read,
+                    code,
+                ]),
+                live ? [] : [['share', 'mode_mismatch']],
+            );
+        }
+    }
+
+    // `live` counts an unavailable item, so its page's mode is checked too.
+    available = false;
+    for (live of [true, false]) {
+        assert.deepEqual((await checkArtifact(backend, artifact)).failures, [
+            ...(live
+                ? []
+                : [
+                      {
+                          read: 'share',
+                          slot: null,
+                          widget: null,
+                          status: 200,
+                          class: 'refused',
+                          code: 'mode_mismatch',
+                          retryable: false,
+                      },
+                  ]),
+            {
+                read: 'card',
+                slot: 1,
+                widget: null,
+                status: 200,
+                class: 'empty_slot',
+                code: 'version_withdrawn',
+                retryable: false,
+            },
+        ]);
+    }
+
+    // An item whose fault may pass is read again.
+    live = true;
+    problem = { code: 'service_unavailable', action: 'retry' };
+    assert.deepEqual(
+        (await checkArtifact(backend, artifact)).failures.map((failure) => [
+            failure.class,
+            failure.code,
+            failure.retryable,
+        ]),
+        [['transient', 'service_unavailable', true]],
+    );
+
+    // An empty page reads false whatever its mode.
+    empty = true;
+    assert.deepEqual(
+        (await checkArtifact(backend, artifact)).failures.map(({ code }) => code),
+        ['empty_page'],
+    );
 });

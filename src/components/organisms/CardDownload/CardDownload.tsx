@@ -8,6 +8,7 @@ import { type CardInfo, type CardRef, sourceDetail, type Widget } from '@/lib/ch
 import { cardRefOf, type SharedCardAddress } from '@/lib/studio/cardDownload';
 import { cardPeriodRow } from '@/lib/studio/infoPanel';
 import { LIVE_CLIENT_CODES, liveCardFailure } from '@/lib/studio/liveCards';
+import { shownUnit } from '@/lib/studio/statFace';
 
 type DetailRow = { label: string; value: string };
 
@@ -15,7 +16,7 @@ const detailRows = (info: CardInfo): DetailRow[] => {
     const rows: (DetailRow | null)[] = [
         cardPeriodRow(info),
         { label: 'Indicators', value: String(info.indicatorCount) },
-        info.unit ? { label: 'Unit', value: info.unit } : null,
+        info.unit ? { label: 'Unit', value: shownUnit(info.unit) ?? info.unit } : null,
         sourceDetail(info),
     ];
 

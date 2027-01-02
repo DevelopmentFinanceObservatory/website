@@ -263,6 +263,16 @@ export const cardStatementOf = (info: CardInfo | undefined): CardStatement => {
     };
 };
 
+/** The title the citation of `widget`'s data gives its dataset, or null for a
+ *  card whose description holds none. */
+export const citeTitleOf = (widget: Widget): string | null =>
+    (widget.kind !== 'text' && widget.info && cardDescription(widget.info)?.cite.title) || null;
+
+/** The day `widget`'s data was read from its sources, as its description's
+ *  citation states it, or null for a card that states none. */
+export const citeRetrievedOf = (widget: Widget): string | null =>
+    (widget.kind !== 'text' && widget.info && cardDescription(widget.info)?.cite.retrieved) || null;
+
 /** What `widget` states beside its rows (`CardText`), or null for a note or
  *  a card that holds no data. */
 export const cardTextOf = (widget: Widget): CardText | null =>
@@ -341,18 +351,6 @@ export const chartTableOf = ({
         seriesHeading,
         periodHeading: periodHeadingOf(rows),
     };
-};
-
-/**
- * A table cell's value, grouped as en-GB writes it with every stored digit
- * kept, since the default cap of three fraction digits would round a value
- * the CSV holds whole. A value too small for twenty fraction digits, which
- * would read as 0, keeps the exponent JavaScript writes it with (1e-21).
- */
-export const formatTableValue = (value: number): string => {
-    const grouped = value.toLocaleString('en-GB', { maximumFractionDigits: 20 });
-
-    return value !== 0 && /^-?0$/.test(grouped) ? String(value) : grouped;
 };
 
 export type TableColumn = 'series' | 'period' | 'unit';

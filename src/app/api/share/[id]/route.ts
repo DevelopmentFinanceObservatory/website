@@ -2,15 +2,16 @@ import { NextResponse } from 'next/server';
 
 import { getUser } from '@/lib/auth/session';
 import { SHARE_ID, SharesError } from '@/lib/chat/apisShares';
-import { sharesReadFailure } from '@/lib/chat/shareRefusal';
+import { isRetryable, sharesReadFailure } from '@/lib/chat/shareRefusal';
 import { writeOwnShare } from '@/lib/chat/shareStore';
+import { COMPONENT_ID } from '@/lib/components/paths';
 import {
     missingProblem,
     problem,
     requestInvalidProblem,
     unauthorizedProblem,
 } from '@/lib/proxy/problem';
-import { getSearchShare } from '@/lib/search/searchShare';
+import { getSearchShare } from '@/lib/search/storedSearchShare';
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -81,17 +82,35 @@ const ownerWrite = async (
             throw error;
         }
 
+        if (
+            action === 'snapshot' &&
+            COMPONENT_ID.test(id) &&
+            error.status === 400 &&
+            error.code === 'request_invalid'
+        ) {
+            return problem({
+                status: 400,
+                code: 'snapshot_unavailable',
+                detail: 'The link stays live because some cards could not be saved in the snapshot.',
+                retryable: false,
+            });
+        }
+
         console.error('share: dfo-apis refused an owner write', {
             action,
             code: error.code,
             status: error.status,
         });
 
+        const retryable = isRetryable(error);
+
         return problem({
             status: 502,
-            code: 'transient_unavailable',
-            detail: 'The share could not be changed right now. Try again in a minute.',
-            retryable: true,
+            code: retryable ? 'transient_unavailable' : 'share_refused',
+            detail: retryable
+                ? 'The share could not be changed right now. Try again in a minute.'
+                : 'The share could not be changed.',
+            retryable,
         });
     }
 };

@@ -40,7 +40,7 @@ export const PageShell = ({ kind, title, meta, children }: PageShellProps) => {
                 </button>
             </div>
             <h2 className={styles.title}>{title}</h2>
-            {typeof meta === 'string' ? <p className={styles.meta}>{meta}</p> : meta}
+            {typeof meta === 'string' ? meta && <p className={styles.meta}>{meta}</p> : meta}
             {children}
         </div>
     );

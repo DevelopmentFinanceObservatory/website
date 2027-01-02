@@ -18,6 +18,9 @@ type UseArrivalsArgs = {
     // placeholder marked the place, so neither the wave nor the view moves
     // for it.
     quiet?: (id: string) => boolean;
+    // A read-only sheet, whose cards all come as it opens: the view stays at
+    // its top.
+    still?: boolean;
     // Where the view goes for the card shown, in place of the minimal scroll
     // below: null leaves it. Reads the batch's ids to tell a new answer.
     placeView?: (
@@ -29,11 +32,11 @@ type UseArrivalsArgs = {
 
 /**
  * Every freshly placed card, except one that took its placeholder's place
- * (`quiet`), announces itself: the surrounding grid cells
- * flare in a sweep, and the view scrolls (smoothly, minimally) until the
- * card sits comfortably inside, or to where `placeView` puts it, unless
- * the user is busy dragging or panning right now. Runs post-commit, so the
- * sheet has already grown and the scroll bounds are real.
+ * (`quiet`), announces itself: the surrounding grid cells flare in a sweep,
+ * and the view scrolls (smoothly, minimally) until the card sits comfortably
+ * inside, or to where `placeView` puts it. The view stays where it is on a
+ * `still` sheet, and while the user is dragging or panning. Runs post-commit,
+ * so the sheet has already grown and the scroll bounds are real.
  */
 export const useArrivals = ({
     boardRef,
@@ -43,6 +46,7 @@ export const useArrivals = ({
     spawnWave,
     busy,
     quiet,
+    still = false,
     placeView,
 }: UseArrivalsArgs) => {
     const seenRef = useRef<Set<string>>(new Set());
@@ -66,7 +70,7 @@ export const useArrivals = ({
 
         const scroller = scrollerOf(boardRef);
 
-        if (!scroller || busy()) {
+        if (!scroller || still || busy()) {
             return;
         }
 

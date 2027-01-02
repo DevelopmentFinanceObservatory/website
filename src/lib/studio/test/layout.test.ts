@@ -207,7 +207,7 @@ for (const [title, source, rows] of LAID_OUT) {
     });
 }
 
-test('a key number is estimated taller by each line its source, caption and left-out line take', () => {
+test('a key number is estimated taller by each line its source, caption, caution and note take', () => {
     const plain = sourced('Aid', 'OECD DAC2A');
     const longName = sourced(
         'Aid',
@@ -226,12 +226,24 @@ test('a key number is estimated taller by each line its source, caption and left
     assert.equal(rowsAt(longName, 18), 9);
     assert.equal(rowsAt(caption, 14), 9);
     assert.equal(rowsAt(caption, 18), 8);
-    // The left-out line wraps under 18 cells and is cut to one line from there.
+    // A caution wraps at every width, and a note under 18 cells, from where it is cut to one line.
+    const noted: KeyNumberWidget = {
+        ...plain,
+        info: {
+            ...plain.info!,
+            warnings: [{ code: 'some_note', severity: 'info', detail: gap[0] }],
+        },
+    };
+
     assert.equal(rowsAt(sourced('Aid', 'OECD DAC2A', gap), 14), 10);
-    assert.equal(rowsAt(sourced('Aid', 'OECD DAC2A', gap), 18), 9);
-    // A long source takes its lines under a left-out line too.
+    assert.equal(rowsAt(sourced('Aid', 'OECD DAC2A', gap), 18), 10);
+    assert.equal(rowsAt(noted, 14), 10);
+    assert.equal(rowsAt(noted, 18), 9);
+    // Each caution takes its own lines.
+    assert.equal(rowsAt(sourced('Aid', 'OECD DAC2A', [gap[0]!, `${gap[0]!} shown`]), 18), 12);
+    // A long source takes its lines under a caution too.
     assert.equal(rowsAt(sourced('Aid', LONG_SOURCE, gap), 14), 12);
-    assert.equal(rowsAt(sourced('Aid', LONG_SOURCE, gap), 18), 11);
+    assert.equal(rowsAt(sourced('Aid', LONG_SOURCE, gap), 18), 12);
 });
 
 test('a key number starts at the wider width when its source makes it more than a row taller', () => {

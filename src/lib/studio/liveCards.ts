@@ -2,6 +2,7 @@ import { asRecord } from '../asRecord.ts';
 import type { SlotPin } from '../chat/apisShares.ts';
 import {
     freshnessOf,
+    isEnded,
     type PinPolicy,
     type ServedCard,
     servedCardOf,
@@ -18,11 +19,13 @@ import type {
     TextWidget,
     Widget,
 } from '../chat/widgets.ts';
+import { THIS_VERSION_WITHDRAWN, VERSION_WITHDRAWN, WITHDRAWN_TEXT } from '../search/withdrawn.ts';
+import { isOverlap, warningsOf, warningText } from '../search/v2/warnings.ts';
 import { shortDateText } from '../sources/updateDates.ts';
 import type { LiveCard } from './liveBackend.ts';
 import type { Description } from './description.ts';
 import { gateOf } from './gate.ts';
-import { cardDescription, heldLabels } from './infoPanel.ts';
+import { cardDescription, cardWarnings, heldLabels } from './infoPanel.ts';
 import { describedBy, payloadDescription, payloadProvenance } from './payload.ts';
 import { revisedValues, reviseWidget } from './widgets.ts';
 import type { FactSummary } from './wire.ts';
@@ -59,14 +62,13 @@ import type { FactSummary } from './wire.ts';
  *  refused pin draws the slot's current card (`follow`) or shows the card
  *  as moved on (`hold`). The route checks the slot's answer against the
  *  pin, and a snapshot's refused pin shows its error. `drawn` names the live
- *  cards the server drew, each from the card cache, which is
- *  stale-while-revalidate and keeps a stale entry while its revalidation
- *  fails, so a card's frame can be older than the slot's. The browser
- *  leaves these cards as they are and does not refresh them. `unreadable`
- *  names the live cards the server read whose slot's card draws nothing,
- *  which the canvas shows as failed (`card_unreadable`) with no read of its
- *  own. `lost` names the live cards whose pinned frame the slot no longer
- *  serves under `hold`, which the canvas shows as moved on
+ *  cards the server drew, each from the card cache. A cached card draws once
+ *  dfo-apis confirms it, or for an hour from its read when dfo-apis does not
+ *  answer (`cachedCardLoad`). The browser leaves these cards as they are and
+ *  does not refresh them. `unreadable` names the live cards the server read
+ *  whose slot's card draws nothing, which the canvas shows as failed
+ *  (`card_unreadable`) with no read of its own. `lost` names the live
+ *  cards whose pinned frame the slot no longer serves under `hold`, which the canvas shows as moved on
  *  (`frame_lost`), also with no read. The browser fills every other data
  *  card of a live share, each from the slot's current card. `slots`
  *  maps each card a slot draws to that slot (from 1), which its refresh and
@@ -218,6 +220,13 @@ export type LiveCanvas = {
     retry: (cardId: string) => void;
 };
 
+/** What a live canvas knows of how current its cards are. */
+type CardFreshness = Pick<LiveCanvas, 'states'> & {
+    served: Record<string, Pick<ServedCard, 'freshness'>>;
+};
+
+type Ended = Extract<SlotFreshness, object>;
+
 /** What one card a canvas fills in the browser is told about itself. Absent
  *  on a text card and on every card a snapshot's page drew. */
 export type CardLive = {
@@ -272,16 +281,120 @@ export const servedOfFill = (
 export const isLiveCanvas = (canvas: LiveCanvas | undefined): canvas is LiveCanvas =>
     canvas !== undefined && !canvas.snapshot && Object.keys(canvas.states).length > 0;
 
+/** How current the slot is that a live canvas draws `cardId` from, or null
+ *  when it draws none or the slot's read did not say. A card the page drew
+ *  has its freshness in `served`; one the browser filled, in its state. */
+export const cardFreshnessOf = (
+    { states, served }: CardFreshness,
+    cardId: string,
+): SlotFreshness | null => {
+    const state = states[cardId];
+
+    if (state?.status !== 'ready') {
+        return null;
+    }
+
+    return (state.outcome === 'page' ? served[cardId]?.freshness : state.freshness) ?? null;
+};
+
+/** What a live canvas's one note says for every card it has drawn, when none
+ *  is from a slot that is up to date: that they no longer update, with
+ *  the date when they share it, or that they may not be the latest. A card the note
+ *  does not cover says it on its own face (`faceStaleLine`). A failed card
+ *  draws nothing, but may still update, and one still loading may prove current. */
+const canvasStaleness = (live: CardFreshness): 'stale' | Ended | null => {
+    const shown = Object.keys(live.states)
+        .filter((id) => live.states[id].status !== 'error')
+        .map((id) => cardFreshnessOf(live, id));
+
+    if (!shown.length || !shown.every((each) => each === 'stale' || isEnded(each))) {
+        return null;
+    }
+
+    const ended = shown.filter(isEnded);
+    const failed = Object.values(live.states).some(({ status }) => status === 'error');
+
+    if (ended.length < shown.length || failed) {
+        return 'stale';
+    }
+
+    return new Set(ended.map((each) => endedText(each))).size === 1 ? ended[0] : { ended: null };
+};
+
+/** Whether no card a live canvas has drawn is from a slot that is up to date. */
+export const isStaleCanvas = (live: CardFreshness): boolean => canvasStaleness(live) !== null;
+
+/** Whether the canvas's one note says of `freshness` what the card itself would. */
+export const noteCovers = (live: CardFreshness, freshness: SlotFreshness): boolean => {
+    const staleness = canvasStaleness(live);
+
+    return isEnded(freshness)
+        ? isEnded(staleness) && endedText(staleness) === endedText(freshness)
+        : staleness !== null;
+};
+
+/** What the live note, a card's face and its More Info say of data from a `stale` slot,
+ *  which runs `through` the period given, when it is known. */
+export const staleText = (through?: string | null): string =>
+    through ? `Data through ${through} · may not be the latest` : 'Data may not be the latest';
+
+/** What the live note, a card's face and its More Info say of data that
+ *  nothing updates any more, which runs `through` the period given, when it
+ *  is known. The date is the UTC day of its last check for newer data. */
+export const endedText = ({ ended }: Ended, through?: string | null): string => {
+    const checked = ended ? new Date(ended) : null;
+
+    return [
+        through ? `Data through ${through} · no longer updates` : 'No longer updates',
+        ...(checked && !Number.isNaN(checked.getTime())
+            ? [`last checked ${shortDateText(checked)}`]
+            : []),
+    ].join(' · ');
+};
+
+// What a later version of a live card would do wrong, by the cause dfo-apis refused it for.
+const REFUSED_CAUSES: ReadonlyMap<string, string> = new Map([
+    ['series_counted_twice', 'count some amounts twice'],
+    ['stock_added_over_years', 'add up the same debt or balance year after year'],
+    ['share_part_outside', 'divide an amount by a total that does not include it'],
+    ['unlike_units', 'put amounts in different units into one figure'],
+    ['ratio_added_over_years', 'add up a percentage or another ratio year after year'],
+]);
+
+/** What a card says when a later version of its data was refused for `reason`, after the period its
+ *  data runs `through`. With `alsoShown` the figures shown have the same fault, which a warning of
+ *  theirs states. Null for no `reason` or one this site does not know, when `staleText` says what is
+ *  known. */
+export const refusedUpdateText = (
+    reason: string | null,
+    { through, alsoShown }: { through: string | null; alsoShown: boolean },
+): string | null => {
+    const fault = reason === null ? undefined : REFUSED_CAUSES.get(reason);
+
+    if (!fault) return null;
+
+    const period = through ? `Data through ${through}. ` : '';
+
+    return `${period}These figures are from before an update that was not used, because it would ${alsoShown ? 'also ' : ''}${fault}.`;
+};
+
 /**
- * The line a live canvas shows once. It says its data is current, how recent
+ * The line a live canvas shows once. It says its data is live, or that it
+ * may not be the latest or no longer updates when that is so of every drawn card, how recent
  * it is when `through` is given (`liveDataThrough`: the period every card
  * reaches, or the earliest and latest), and that its titles and notes are as
  * old as the share. The date is the UTC day of `createdAt`, so the server's
  * render and the browser's agree.
  */
-export const liveNote = (createdAt: string | undefined, through?: string | null): string => {
-    const written = createdAt ? new Date(createdAt) : null;
-    const data = through ? `Live data through ${through}` : 'Live data';
+export const liveNote = (
+    live: CardFreshness & Pick<LiveCanvas, 'createdAt'>,
+    through?: string | null,
+): string => {
+    const written = live.createdAt ? new Date(live.createdAt) : null;
+    const current = through ? `Live data through ${through}` : 'Live data';
+    const staleness = canvasStaleness(live);
+    const stale = isEnded(staleness) ? endedText(staleness, through) : staleText(through);
+    const data = staleness ? stale : current;
 
     return written && !Number.isNaN(written.getTime())
         ? `${data} · titles and notes written ${shortDateText(written)}`
@@ -320,6 +433,13 @@ const FAILURE_MOVED: LiveCardFailure = {
     retry: false,
 };
 
+const FAILURE_WITHDRAWN: LiveCardFailure = { message: WITHDRAWN_TEXT, retry: false };
+// A snapshot's card keeps its frame, so a corrected version never reaches it.
+const FAILURE_FROZEN_WITHDRAWN: LiveCardFailure = {
+    message: THIS_VERSION_WITHDRAWN,
+    retry: false,
+};
+
 // A pinned frame the slot no longer serves: the browser's own code, and
 // dfo-apis' refusals of a named read.
 const MOVED_CODES: ReadonlySet<string> = new Set([
@@ -350,11 +470,13 @@ const TRANSIENT_CODES: ReadonlySet<string> = new Set([
  * is one of the site's, the browser's, or dfo-ai's transient codes.
  * `moved`: the card was pinned to a frame the slot no longer serves, so a
  * reload of the page, which draws the slot's current card, shows it.
+ * `withdrawn`: the card's data was withdrawn, whatever the back end says of
+ * a retry.
  * `permanent`: every other refusal, one that names the card itself (its
  * component, frame, or recipe is gone or cannot be redrawn), which the same
  * request meets again.
  */
-export type LiveFailureKind = 'transient' | 'moved' | 'permanent';
+export type LiveFailureKind = 'transient' | 'moved' | 'withdrawn' | 'permanent';
 
 export const liveFailureKind = ({
     code,
@@ -363,6 +485,10 @@ export const liveFailureKind = ({
     code: string;
     retryable?: boolean;
 }): LiveFailureKind => {
+    if (code === VERSION_WITHDRAWN) {
+        return 'withdrawn';
+    }
+
     // A back end that says asking again might succeed is believed, whatever
     // its code, and dfo-apis' problem body carries it on every refusal.
     if (retryable || TRANSIENT_CODES.has(code)) {
@@ -375,12 +501,19 @@ export const liveFailureKind = ({
 const FAILURES: Record<LiveFailureKind, LiveCardFailure> = {
     transient: FAILURE_TRANSIENT,
     moved: FAILURE_MOVED,
+    withdrawn: FAILURE_WITHDRAWN,
     permanent: FAILURE_PERMANENT,
 };
 
-/** The message for a failed card. */
-export const liveCardFailure = (error: { code: string; retryable?: boolean }): LiveCardFailure =>
-    FAILURES[liveFailureKind(error)];
+/** The message for a failed card; `snapshot` is a card of a snapshot share. */
+export const liveCardFailure = (
+    error: { code: string; retryable?: boolean },
+    { snapshot = false }: { snapshot?: boolean } = {},
+): LiveCardFailure => {
+    const kind = liveFailureKind(error);
+
+    return snapshot && kind === 'withdrawn' ? FAILURE_FROZEN_WITHDRAWN : FAILURES[kind];
+};
 
 /** How many refresh requests one canvas has in flight at once. */
 export const LIVE_REFRESH_CONCURRENCY = 4;
@@ -660,8 +793,9 @@ const shapedFor = (held: Widget, card: LiveCard): Widget => {
 // The refresh route's card as the `component.revised` frame `reviseWidget`
 // applies, with its payload's description as read. The card is a component
 // revision without the stream's envelope fields, which `reviseWidget` does
-// not read.
-const revisionOf = (card: LiveCard) => {
+// not read. A card that names no `warnings` says nothing of them, so the held
+// card's stay, where a frame that names none has none.
+const revisionOf = (held: Widget, card: LiveCard) => {
     const read = payloadDescription(card.payload);
 
     return {
@@ -674,6 +808,7 @@ const revisionOf = (card: LiveCard) => {
             revision: card.revision,
             payload: card.payload,
             fact_summary: factsOf(card, describedBy(read)),
+            warnings: card.warnings ?? held.info?.warnings,
         },
     };
 };
@@ -687,7 +822,7 @@ const revisionOf = (card: LiveCard) => {
  */
 export const widgetFromLiveCard = (held: Widget, card: LiveCard): Widget | null => {
     try {
-        const { frame, read } = revisionOf(card);
+        const { frame, read } = revisionOf(held, card);
         const drawn = reviseWidget(shapedFor(held, card), frame, read);
 
         return drawn.kind !== 'text' && drawn.data ? drawn : null;
@@ -706,7 +841,7 @@ export const liveCardValuesOf = (
     card: LiveCard,
 ): { info: CardInfo | undefined; values: CardValues } | null => {
     try {
-        const { frame, read } = revisionOf(card);
+        const { frame, read } = revisionOf(held, card);
 
         return revisedValues(shapedFor(held, card), frame, read);
     } catch {
@@ -714,36 +849,76 @@ export const liveCardValuesOf = (
     }
 };
 
-/** The caveat kinds a described card shows on its face: a figure a reader
- *  may misread needs its caveat beside it. */
-const FACE_CAVEAT_KINDS: ReadonlySet<string> = new Set([
-    'coverage_gap',
-    'reporters_summed',
-    'reporters_combined',
-]);
+/** What a card says on its face, one sentence each and each once. */
+export type FaceText = {
+    /** What may make the figure wrong, incomplete or counted twice, shown in full. */
+    cautions: string[];
+    /** The rest, on one line that shows the first and counts the others. */
+    notes: string[];
+};
 
-/** The caveats a card states on its face, one sentence each, wherever the
- *  card is shown: the owner's Studio, a snapshot, an embed, or a live share.
- *  A described card reads the sentences of its coverage gaps and of figures
- *  that sum or combine several reporting organisations, and its other caveats stay in
- *  More Info. A legacy card reads the coverage gaps its provenance warned of.
- *  A served partial or projected period's label (`heldLabels`) comes first,
- *  ahead of any caveat folded into "+N more". */
-export const faceCaveatsOf = (
+/** What a card says on its face, wherever it is shown: the owner's Studio, a
+ *  snapshot, an embed, or a live share. A warning of its version and a caveat
+ *  of its description are cautions unless their severity is `info`. A caveat
+ *  that repeats a warning (`cardWarnings`) is said once, a caution where either
+ *  is, and one that neither gives a severity is a caution. So are a legacy
+ *  card's coverage gaps and the label of a served partial or projected period
+ *  (`heldLabels`). An overlap comes first. */
+export const faceTextOf = (
     info:
-        | (Pick<CardInfo, 'leftOut' | 'description'> &
+        | (Pick<CardInfo, 'leftOut' | 'leftOutCodes' | 'warnings' | 'description'> &
               Partial<Pick<CardInfo, 'held' | 'dataThrough'>>)
         | null
         | undefined,
-): string[] => {
+): FaceText => {
     const description = info && cardDescription(info);
-    const gaps = description
-        ? description.caveats
-              .filter(({ kind }) => FACE_CAVEAT_KINDS.has(kind))
-              .map(({ text }) => text)
-        : (info?.leftOut ?? []);
+    const warnings = warningsOf(info?.warnings);
+    const isNote = (severities: (string | undefined)[]): boolean => {
+        const stated = severities.filter((severity) => severity !== undefined);
 
-    return [...heldLabels(info?.held, info?.dataThrough ?? null), ...gaps];
+        return stated.length > 0 && stated.every((severity) => severity === 'info');
+    };
+    const said = [
+        ...(description
+            ? description.caveats.map(({ kind, text, severity }) => ({
+                  kind,
+                  text,
+                  note: isNote([
+                      severity,
+                      ...warnings
+                          .filter(({ code }) => code === kind)
+                          .map((warning) => warning.severity),
+                  ]),
+              }))
+            : (info?.leftOut ?? []).map((text) => ({ kind: 'coverage_gap', text, note: false }))),
+        ...(info ? cardWarnings(info) : []).map((warning) => ({
+            kind: warning.code,
+            text: warningText(warning),
+            note: isNote([warning.severity]),
+        })),
+    ];
+    const texts = (overlaps: boolean) =>
+        said
+            .filter(({ kind, note }) => !note && isOverlap(kind) === overlaps)
+            .map(({ text }) => text);
+    const cautions = new Set([
+        ...texts(true),
+        ...heldLabels(info?.held, info?.dataThrough ?? null),
+        ...texts(false),
+    ]);
+    const notes = new Set(said.filter(({ note }) => note).map(({ text }) => text));
+
+    return {
+        cautions: [...cautions],
+        notes: [...notes].filter((text) => !cautions.has(text)),
+    };
+};
+
+/** Every sentence of `faceTextOf`, the cautions first. */
+export const faceCaveatsOf = (info: Parameters<typeof faceTextOf>[0]): string[] => {
+    const { cautions, notes } = faceTextOf(info);
+
+    return [...cautions, ...notes];
 };
 
 /** A data card of a live canvas: every card but the user's text cards and

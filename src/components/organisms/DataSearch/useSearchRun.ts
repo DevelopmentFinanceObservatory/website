@@ -166,6 +166,7 @@ import {
     bindSnapshotParts,
     frozenRefSpecId,
     unreadableSpecIds,
+    type UnreadableReason,
     type SnapshotBinding,
 } from '@/lib/search/frozenObservations';
 import {
@@ -177,11 +178,9 @@ import type { MeasurePick } from '@/lib/search/measureMenu';
 import { buildReplayPlan, nextEditsByPart } from '@/lib/search/permalinkEdits';
 import { applyPartSources, sourcePost, type SourceRow } from '@/lib/search/sources';
 import {
-    bindsMethod,
     mergeEntityOptionsEntry,
     mergePlaceOptionsEntry,
     mergeSlotOptionsEntry,
-    sharedMethodServes,
     type EntityOptionsBySpec,
     type PlaceOptionsBySpec,
     type SlotOptionsEntry,
@@ -199,9 +198,7 @@ import {
 } from '@/lib/search/searchClient';
 import {
     type BaseIdentity,
-    type CatalogueAnswer,
     type DatasetResubmitEntry,
-    type DeclinedAnswer,
     type EntityRoleKey,
     type ExpectedPart,
     type FacetOptionsEntry,
@@ -211,6 +208,7 @@ import {
     type IdentityFacetBinding,
     knownPart,
     type ParsedPart,
+    type PartlessAnswer,
     type PartPhase,
     type PartSpec,
     type Resolution,
@@ -233,7 +231,13 @@ import { searchFromExample } from '@/lib/search/studioHandoff';
 import { sharedUnitEdit } from '@/lib/search/unitPicker';
 import { unmountTeardown } from '@/lib/search/unmountTeardown';
 import type { WindowApplyValue } from '@/lib/search/windowState';
-import { type SharedEdit, sharedEditTouched, withSharedEdit } from '@/lib/search/sharedEdit';
+import {
+    type SharedEdit,
+    sharedEditTouched,
+    sharedMethodEdit,
+    withSharedEdit,
+} from '@/lib/search/sharedEdit';
+import { previewPart } from '@/lib/search/withdrawn';
 
 export type SearchPhase = 'idle' | 'loading' | 'done' | 'error';
 
@@ -241,11 +245,6 @@ export type SearchPhase = 'idle' | 'loading' | 'done' | 'error';
  *  from the early `route` frame, so a click on the offer it shows before
  *  the answer joins the search API's log. Null when no frame carried one. */
 export type RunRoute = StudioRoute & { traceId: string | null };
-
-/** What the page renders of a catalogue or declined answer. The starting
- *  point the page shows from its own catalogue carries only these. */
-export type PartlessAnswer =
-    Pick<CatalogueAnswer, 'kind' | 'scope'> | Pick<DeclinedAnswer, 'kind' | 'reason' | 'scope'>;
 
 type PartRuntime = Pick<HydratedPart, 'phase' | 'editError'>;
 
@@ -349,9 +348,11 @@ export const useSearchRun = () => {
     // must not look like the omission copy before the frozen bytes land.
     // Cleared by a fresh run/reset like the maps above.
     const [pendingSnapshotSpecs, setPendingSnapshotSpecs] = useState<Set<string>>(new Set());
-    // The share ref spec_ids whose snapshot read failed: those parts show
+    // The share ref spec_ids whose snapshot read failed, and why: those parts show
     // live observations, and the page names them. Cleared like the maps above.
-    const [unreadableRefs, setUnreadableRefs] = useState<ReadonlySet<string>>(new Set());
+    const [unreadableRefs, setUnreadableRefs] = useState<ReadonlyMap<string, UnreadableReason>>(
+        new Map(),
+    );
     const unreadableSnapshots = useMemo(
         () => unreadableSpecIds(snapshotBindings, unreadableRefs),
         [snapshotBindings, unreadableRefs],
@@ -500,7 +501,7 @@ export const useSearchRun = () => {
         // All count as observations not yet arrived, the one window where
         // an empty preview must not read as a verdict (see
         // HydratedPart.observationsPending). The per-part frozen-case below
-        // also guards `hydratedSpec != null && observations == null`, so a
+        // also reads the observations the preview shows (previewPart), so a
         // part whose frozen bytes have already landed is never pending.
         const observationsStreamOpen = phase === 'loading' || editPostInFlight;
 
@@ -512,29 +513,37 @@ export const useSearchRun = () => {
                 definite?.status === 'definite'
                     ? frozenRefSpecId(snapshotBindings, index, definite.spec.spec_id)
                     : null;
+            const pinned = frozenRef != null && !unreadableRefs.has(frozenRef);
+            const frozen = frozenRef ? frozenObsBySpec[frozenRef] : undefined;
             const hydratedSpec =
                 definite?.status === 'definite'
                     ? hydrateDefiniteSpec(
                           definite.spec,
                           streamedBySpec,
                           facetsBySpec,
-                          frozenRef ? frozenObsBySpec[frozenRef] : undefined,
-                          frozenRef != null && !unreadableRefs.has(frozenRef),
+                          frozen,
+                          pinned,
                       )
                     : null;
 
-            return {
+            const hydrated: HydratedPart = {
                 index,
                 variableText: wirePart?.variable_text ?? expectedParts[index]?.variableText ?? null,
                 part: wirePart,
                 hydratedSpec,
-                observationsPending:
-                    hydratedSpec != null &&
-                    hydratedSpec.observations == null &&
-                    (observationsStreamOpen ||
-                        (frozenRef != null && pendingSnapshotSpecs.has(frozenRef))),
+                ...(pinned && { captured: frozen ?? null }),
+                observationsPending: false,
                 phase: runtime.phase,
                 editError: runtime.editError,
+            };
+
+            return {
+                ...hydrated,
+                observationsPending:
+                    hasDefiniteSpec(hydrated) &&
+                    previewPart(hydrated).spec.observations == null &&
+                    (observationsStreamOpen ||
+                        (frozenRef != null && pendingSnapshotSpecs.has(frozenRef))),
             };
         });
     }, [
@@ -837,7 +846,7 @@ export const useSearchRun = () => {
             setFrozenObsBySpec({});
             setSnapshotBindings([]);
             setPendingSnapshotSpecs(new Set());
-            setUnreadableRefs(new Set());
+            setUnreadableRefs(new Map());
 
             runBaseStream(op, controller, input, tracker, onResponse, studioRouting);
 
@@ -894,7 +903,7 @@ export const useSearchRun = () => {
         setFrozenObsBySpec({});
         setSnapshotBindings([]);
         setPendingSnapshotSpecs(new Set());
-        setUnreadableRefs(new Set());
+        setUnreadableRefs(new Map());
     }, []);
 
     /** The starting point with no search call: a settled catalogue answer
@@ -1371,7 +1380,7 @@ export const useSearchRun = () => {
                 // A ref shared without a content_version has no frozen rows,
                 // so it shows live data and the page names it as such.
                 if (!ref.contentVersion) {
-                    setUnreadableRefs((prev) => new Set(prev).add(ref.specId));
+                    setUnreadableRefs((prev) => new Map(prev).set(ref.specId, 'failed'));
                     continue;
                 }
 
@@ -1386,12 +1395,14 @@ export const useSearchRun = () => {
 
                 void fetchSnapshotObservations(ref.specId, ref.contentVersion)
                     .then((obs) => {
-                        if (obs && runOp.current === op) {
+                        if (obs && obs !== 'withdrawn' && runOp.current === op) {
                             setFrozenObsBySpec((prev) => ({ ...prev, [ref.specId]: obs }));
                         }
 
-                        if (!obs && runOp.current === op) {
-                            setUnreadableRefs((prev) => new Set(prev).add(ref.specId));
+                        if ((!obs || obs === 'withdrawn') && runOp.current === op) {
+                            setUnreadableRefs((prev) =>
+                                new Map(prev).set(ref.specId, obs ?? 'failed'),
+                            );
                         }
 
                         if (runOp.current === op) {
@@ -1404,7 +1415,7 @@ export const useSearchRun = () => {
                     })
                     .catch(() => {
                         if (runOp.current === op) {
-                            setUnreadableRefs((prev) => new Set(prev).add(ref.specId));
+                            setUnreadableRefs((prev) => new Map(prev).set(ref.specId, 'failed'));
                             setPendingSnapshotSpecs((prev) => {
                                 const next = new Set(prev);
                                 next.delete(ref.specId);
@@ -1424,9 +1435,11 @@ export const useSearchRun = () => {
 
     // A hoisted qualifier's edit: every definite part carries its own copy of
     // the axis (that's what let it hoist), so rewrite it in every one of
-    // their entries and post them all together in one `dataset_resubmit`. A
-    // part that's candidates/no_data/unsupported/still loading has nothing
-    // of its own to edit yet and is left alone. `origin` (the provider) isn't a
+    // their entries and post them all together in one `dataset_resubmit`. The
+    // edits read the parts the shared menus read (servedParts), so a
+    // withdrawn part keeps its own copy. A part that's
+    // candidates/no_data/unsupported/still loading has nothing of its own to
+    // edit yet and is left alone. `origin` (the provider) isn't a
     // slot: it lives on the spec's entities, not `identity.slots`. It routes
     // to `withEntityEdit` on every definite part whose spec has one, instead
     // of the slot lookup below.
@@ -1439,35 +1452,10 @@ export const useSearchRun = () => {
                 return;
             }
 
-            // Each bound part's own identity rewritten. Only a choice every bound part offers goes
-            // out (`sharedMethodServes`), the choices the shared menu lists.
             if (edit.axis === 'method') {
-                const bound = parts
-                    .filter(hasDefiniteSpec)
-                    .filter((part) => bindsMethod(part.hydratedSpec));
+                const methodEdit = sharedMethodEdit(parts, edit.binding);
 
-                if (
-                    bound.length === 0 ||
-                    !sharedMethodServes(
-                        bound.map((part) => part.hydratedSpec),
-                        edit.binding,
-                    )
-                ) {
-                    return;
-                }
-
-                const touched = bound.map((part) => part.index);
-
-                runDatasetEdit(
-                    {
-                        rewriteIdentity: (identity, part) =>
-                            touched.includes(part.index)
-                                ? withFacetEdit(identity, 'measurementMethod', edit.binding)
-                                : identity,
-                    },
-                    touched,
-                    'shared',
-                );
+                if (methodEdit) runDatasetEdit(methodEdit.override, methodEdit.touched, 'shared');
                 return;
             }
 

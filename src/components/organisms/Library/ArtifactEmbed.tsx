@@ -7,6 +7,7 @@ import EmbedFrame from './EmbedFrame';
 
 import Button from '@/components/atoms/Button/Button';
 import { CardDataDownload } from '@/components/organisms/CardDataDownload/CardDataDownload';
+import { LiveDot } from '@/components/organisms/Studio/canvas/LiveNote';
 import CodeBox from '@/components/molecules/CodeBox/CodeBox';
 import { useEmbedFallback } from '@/hooks/useEmbedFallback';
 import type { SlotPin } from '@/lib/chat/apisShares';
@@ -189,7 +190,7 @@ const ArtifactEmbed = ({
                 <p className={styles.note}>
                     {foot?.note && (
                         <>
-                            <span className={styles.dot} aria-hidden="true" />
+                            <LiveDot stale={foot.stale} />
                             {foot.note}
                         </>
                     )}

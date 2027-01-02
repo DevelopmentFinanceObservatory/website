@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { earlySentenceTokens, planSentenceText, tokenPart } from '../sentencePlan.ts';
+import { ambiguousWordingGroup } from '../view.ts';
+import { fixtures } from './fixtures/index.ts';
+import { noData, resolution } from './fixtures/resolution.ts';
 import { crs038, mls037 } from './fixtures/sentence-panel.ts';
 import type { SentenceToken } from '../types.ts';
 
@@ -151,4 +154,26 @@ test('planSentenceText reads a token with no segment as heading, the wire defaul
     );
 
     assert.equal(planSentenceText(plan), planSentenceText(crs038.sentence_plan));
+});
+
+test("a single-part entity_ambiguous plan routes its wording token to that wording's candidates", () => {
+    const response = resolution(fixtures['world-bank-ambiguous']);
+    const plan = response.sentence_plan ?? [];
+    const slots = plan.filter((token) => token.kind === 'slot');
+
+    assert.equal(slots.length, 1);
+    const [wording] = slots;
+    const partIndex = tokenPart(wording, response.parts.length);
+
+    assert.equal(partIndex, 0);
+    assert.equal(wording.role, 'origin');
+    assert.deepEqual(
+        ambiguousWordingGroup(wording, noData(response.parts[0]).no_data)?.options.map(
+            (option) => option.label,
+        ),
+        [
+            'International Bank for Reconstruction and Development',
+            'International Development Association',
+        ],
+    );
 });

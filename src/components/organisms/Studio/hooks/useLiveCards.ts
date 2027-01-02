@@ -2,6 +2,7 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
+import { globalFetch } from '@/lib/apis/call';
 import type { SlotPin } from '@/lib/chat/apisShares';
 import type { Widget } from '@/lib/chat/widgets';
 import type { PinPolicy, ServedCard } from '@/lib/share/servedCard';
@@ -25,7 +26,7 @@ const NONE_SERVED: Record<string, ServedCard> = {};
 
 /** The refresh client's `fetch` in a browser. */
 export const browserLiveDeps: LiveDeps = {
-    fetch: (...args) => fetch(...args),
+    fetch: globalFetch,
 };
 
 // A settled card holds its state and the widget drawn from a `ready` answer.

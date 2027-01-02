@@ -54,16 +54,24 @@ import {
 } from '@/lib/studio/cardUnit';
 import {
     busyWaitLine,
+    CHECKING_GUEST,
     createStallWatch,
     createStepLine,
     createWorkingGrace,
     IDLE,
+    NOT_SENT_NOTE,
     OPENING,
     preambleLine,
     stoppedReply,
     WORKING,
     type ChatLine,
 } from '@/lib/studio/chatLine';
+import {
+    guestAccess,
+    guestCheckBlocks,
+    guestCheckClear,
+    readGuestCheck,
+} from '@/lib/studio/guestCheck';
 import {
     createCanvasEdits,
     refusedRemoves,
@@ -166,13 +174,13 @@ import {
     withQuestion,
     answeredPause,
     type ApprovedPlan,
+    type HeldPause,
     type Pause,
     type PlanState,
 } from '@/lib/studio/plan';
 import {
     ensureTurn,
     heldTurns,
-    isUnkeyedSave,
     keyUnkeyedSave,
     promptTurns,
     readSince,
@@ -199,6 +207,7 @@ import {
     isSessionGone,
     isSignInRequired,
     isStaleRevision,
+    isConversationUnconvertible,
     isStateRefusal,
     mutateComposition,
     runApplyChange,
@@ -220,7 +229,7 @@ import {
     type StreamRefusal,
 } from '@/lib/studio/studioClient';
 import { createReplyStore, type ReplyStream } from '@/lib/studio/replyStream';
-import { sessionLeftChat, type SessionRecap, sessionRecap } from '@/lib/studio/sessionLeft';
+import { sessionLeftChat, sessionRecap } from '@/lib/studio/sessionLeft';
 import { reviseWidget, widgetFromComponent } from '@/lib/studio/widgets';
 import type {
     ApplyChoiceSuggestion,
@@ -416,6 +425,11 @@ const SIGN_IN_NOTE = '_Sign in to the account that owns this conversation to con
 const SESSION_GONE_NOTE =
     '_The server no longer holds this conversation. Send your message again to continue it._';
 
+// The reply of a turn the harness refused because it cannot convert the
+// conversation (isConversationUnconvertible). Asking again changes nothing.
+const UNCONVERTIBLE_NOTE =
+    '_This conversation can no longer be opened. Start a new conversation to continue._';
+
 const NO_LINE = { status: null, statusDetail: null, statusSince: null, stalled: false } as const;
 // How long the read after a stale resend of an owed removal may take before
 // the drain leaves the card for the run (rereadCanvas).
@@ -516,6 +530,13 @@ const restoredTurnCount = (saved: number, messages: readonly ChatMessage[]): num
 // can change its unit, years or places, so the offers go, as the chips do.
 // A save is read back as data, so its years and places offers are narrowed
 // as a frame's are (cardChangesOf).
+// The transcript the next turn opens a new session with a recap of, or null
+// when it holds nothing to recap.
+type RecapSource = { messages: ChatMessage[]; refused?: number };
+
+const recapSource = (messages: ChatMessage[], refused?: number): RecapSource | null =>
+    sessionRecap(messages, refused) && { messages, refused };
+
 const restoredWidgets = (saved: ChatSnapshot): TurnWidget[] =>
     saved.sessionId
         ? saved.widgets.map((widget) => {
@@ -553,6 +574,7 @@ export const useChat = (
         shownCards,
         pausesHoldChanges = false,
         holdRemovals = false,
+        recapOf,
     }: {
         onCardReplaced?: (from: string, to: string) => void;
         onTitle?: (title: string, streamed: boolean) => void;
@@ -579,6 +601,9 @@ export const useChat = (
         // one step with the cards on their way. Without it the requests
         // carry no such member.
         holdRemovals?: boolean;
+        // The transcript as a recap of it may quote it, read as the prompt
+        // that carries the recap goes.
+        recapOf?: (messages: ChatMessage[]) => Promise<ChatMessage[]>;
     } = {},
 ) => {
     // What each stream request asks beyond its own members (StreamAsk), read
@@ -759,6 +784,8 @@ export const useChat = (
     const generationRef = useRef(0);
     // Set below: the settle handler reaches send() through it.
     const drainRef = useRef<() => void>(() => {});
+    // Set below: a stream whose turn is done reaches catchUp through it.
+    const catchUpRef = useRef<(signal: AbortSignal) => Promise<void>>(async () => {});
     const turnCount = useRef(initial ? restoredTurnCount(initial.turnCount, restored) : 0);
     // The transcript as last rendered, for the callbacks that read which
     // harness turns it holds (heldTurns) outside a state update.
@@ -792,8 +819,8 @@ export const useChat = (
         widgetsRef.current = widgets;
         setState((prev) => ({ ...prev, widgets }));
     }, []);
-    const recapRef = useRef<SessionRecap | null>(
-        initial && !initial.sessionId ? sessionRecap(initial.messages) : null,
+    const recapRef = useRef<RecapSource | null>(
+        initial && !initial.sessionId ? recapSource(restored) : null,
     );
     // The pending pause's addressing (interrupt_id) with, for elicitations,
     // the normalized clarify that answerClarify() builds its reply and
@@ -1057,7 +1084,7 @@ export const useChat = (
             if (turn === undefined) {
                 sessionRef.current = null;
                 lists.clear();
-                recapRef.current = sessionRecap(messagesRef.current, refused);
+                recapRef.current = recapSource(messagesRef.current, refused);
             }
 
             pendingInterruptRef.current = null;
@@ -1065,6 +1092,8 @@ export const useChat = (
 
             approvalsRef.current = approvalKeys(messagesRef.current);
             askedRef.current.clear();
+            // A new session holds none of the cards.
+            revisionsRef.current.clear();
             canvasRef.current = null;
             setCanvas(null);
             legacyRef.current = null;
@@ -1400,6 +1429,7 @@ export const useChat = (
                 onEnd,
                 onSettled,
                 onUnsent,
+                ready,
                 metered = false,
                 carries = null,
             }: {
@@ -1408,6 +1438,9 @@ export const useChat = (
                 onEnd?: (ending: StreamEnding) => void;
                 onSettled?: () => void;
                 onUnsent?: () => void;
+                // What the request waits for before it goes. A Stop meanwhile
+                // sends nothing.
+                ready?: Promise<unknown> | null;
                 metered?: boolean;
                 carries?: number | null;
             } = {},
@@ -1672,14 +1705,14 @@ export const useChat = (
                             // revision's payload is read by id. A newer
                             // revision, or a reset, makes the read stale.
                             void fetchComponentRevision(frame.component_id, frame.revision).then(
-                                (payload) => {
+                                (read) => {
                                     if (
-                                        payload &&
+                                        read &&
                                         generationRef.current === generation &&
                                         revisionsRef.current.get(frame.component_id) ===
                                             frame.revision
                                     ) {
-                                        revise({ ...frame, payload });
+                                        revise({ ...frame, ...read });
                                     }
                                 },
                             );
@@ -1880,7 +1913,7 @@ export const useChat = (
             // and sends nothing more. A Stop once it left asks the harness to
             // cancel the turn as soon as the harness has named it
             // (stopAction).
-            const halt = () => {
+            const halt = (note?: string) => {
                 if (stopped || generationRef.current !== generation) {
                     return;
                 }
@@ -1921,7 +1954,7 @@ export const useChat = (
                         prev.messages,
                         pageTurnReplyAt(prev.messages, turn),
                         (reply) =>
-                            reply.text ? reply : { ...reply, text: stoppedReply(preamble) },
+                            reply.text ? reply : { ...reply, text: note ?? stoppedReply(preamble) },
                     );
 
                     return endTurn({ ...prev, messages }, turn, 'skipped');
@@ -2020,7 +2053,9 @@ export const useChat = (
                     ? SESSION_GONE_NOTE
                     : isSignInRequired(refusal)
                       ? SIGN_IN_NOTE
-                      : null;
+                      : isConversationUnconvertible(refusal)
+                        ? UNCONVERTIBLE_NOTE
+                        : null;
 
                 if (note === null || onEnd) {
                     return onRefusal?.(refusal) ?? false;
@@ -2146,28 +2181,75 @@ export const useChat = (
 
             inFlightRef.current += 1;
             chainRef.current = chainRef.current
-                .then(() => {
+                .then(async () => {
                     if (generationRef.current !== generation || stopped) {
                         return;
                     }
 
-                    sent = true;
-                    admission.start();
                     abortRef.current = controller;
                     haltRef.current = halt;
                     runningRef.current = running;
+
+                    if (!guestCheckClear(readGuestCheck())) {
+                        let before: ChatLine | null = null;
+
+                        setState((prev) => {
+                            before = lineOf(prev);
+
+                            return withLine(prev, CHECKING_GUEST);
+                        });
+
+                        if (!(await guestAccess(controller.signal))) {
+                            if (guestCheckBlocks(readGuestCheck())) halt(NOT_SENT_NOTE);
+
+                            // A Stop frees the queue. A visitor who left the
+                            // Studio sends nothing more.
+                            failed = !controller.signal.aborted;
+
+                            return;
+                        }
+
+                        setState((prev) =>
+                            prev.status === CHECKING_GUEST ? withChatLine(prev, before) : prev,
+                        );
+                    }
+
+                    if (ready) {
+                        await Promise.race([
+                            ready.catch(() => {}),
+                            new Promise((resolve) =>
+                                controller.signal.addEventListener('abort', resolve),
+                            ),
+                        ]);
+
+                        if (generationRef.current !== generation || controller.signal.aborted) {
+                            return;
+                        }
+                    }
+
+                    sent = true;
+                    admission.start();
                     stall.beat();
 
-                    return start(admission.handlers, controller.signal, control).catch(
-                        (error: Error) => {
+                    return start(admission.handlers, controller.signal, control)
+                        .catch((error: Error) => {
                             if (
                                 error.name !== 'AbortError' &&
                                 generationRef.current === generation
                             ) {
                                 failed = true;
                             }
-                        },
-                    );
+                        })
+                        .then(() => {
+                            stall.stop();
+
+                            return done && generationRef.current === generation
+                                ? catchUpRef.current(controller.signal)
+                                : undefined;
+                        })
+                        .catch((error: unknown) => {
+                            console.error('studio: the read at the end of a turn failed', error);
+                        });
                 })
                 .finally(() => {
                     stall.stop();
@@ -2393,9 +2475,12 @@ export const useChat = (
                 },
                 OPENING,
             );
-            const recap = recapRef.current;
-
-            recapRef.current = null;
+            const quoted = recapRef.current;
+            const recapping =
+                quoted &&
+                Promise.resolve(recapOf?.(quoted.messages) ?? quoted.messages).then((messages) =>
+                    sessionRecap(messages, quoted.refused),
+                );
 
             // A turn about a specific card carries its component_ref, so the
             // harness scopes the work to that card — an `edit` intent revises
@@ -2416,11 +2501,25 @@ export const useChat = (
 
             // A question handed over from search carries its seeds, the
             // datasets the user saw there, so the harness starts from them.
-            const run = (handlers: StreamHandlers, signal: AbortSignal, afterTurn?: number) =>
-                runTurn(
+            const run = async (
+                handlers: StreamHandlers,
+                signal: AbortSignal,
+                afterTurn?: number,
+            ) => {
+                const recap = recapping && (await recapping);
+
+                return runTurn(
                     conversation,
                     recap ? `${recap.text}${text}` : text,
-                    handlers,
+                    {
+                        ...handlers,
+                        onTurnIndex: (index) => {
+                            // A turn refused or never reached leaves the recap to the next.
+                            if (recapRef.current === quoted) recapRef.current = null;
+
+                            handlers.onTurnIndex?.(index);
+                        },
+                    },
                     signal,
                     {
                         ...(componentRef && { component_ref: componentRef }),
@@ -2430,6 +2529,7 @@ export const useChat = (
                     },
                     askRef.current,
                 );
+            };
 
             const generation = generationRef.current;
             // Whether the harness admitted the new question's turn, or
@@ -2470,8 +2570,9 @@ export const useChat = (
                 },
                 {
                     metered: true,
+                    ready: recapping,
                     // A held turn the queue never runs is cancelled.
-                    ...(adopted && { onUnsent: () => void adopted.cancel() }),
+                    onUnsent: () => void adopted?.cancel(),
                     // Sent once and never admitted: offered, not sent again.
                     ...(fromNewQuestion !== undefined && {
                         onSettled: () => {
@@ -2483,7 +2584,7 @@ export const useChat = (
                 },
             );
         },
-        [dropMovedQuestion, holdTurn, offerNewQuestion, startTurn, stream],
+        [dropMovedQuestion, holdTurn, offerNewQuestion, recapOf, startTurn, stream],
     );
 
     // A queued message taken out of the queue. A new question taken out is
@@ -3450,7 +3551,39 @@ export const useChat = (
         [cardReplaced, setWidgets],
     );
 
-    // Merge a state read into the conversation. The harness's closed turns
+    // Give the page's prompts the turns a state read shows they opened. Those
+    // saved before prompts carried their turn are keyed first (keyUnkeyedSave).
+    // Of the rest, one whose stream never named its turn takes it only where
+    // the read confirms it, and one the harness lacks shows as unsent
+    // (withReadPrompts). A prompt already keyed keeps its turn.
+    const keyPrompts = useCallback(({ closed_since: closed, turn: open }: ConversationRead) => {
+        const recorded = [
+            ...closed,
+            ...(open &&
+            open.user_message !== undefined &&
+            !closed.some((turn) => turn.turn_index === open.index)
+                ? [
+                      {
+                          turn_index: open.index,
+                          user_message: open.user_message,
+                          card_change: open.card_change,
+                      },
+                  ]
+                : []),
+        ];
+        const keyed = (messages: ChatMessage[]) =>
+            withReadPrompts(keyUnkeyedSave(messages, recorded), recorded);
+
+        messagesRef.current = keyed(messagesRef.current);
+        setState((prev) => {
+            const messages = keyed(prev.messages);
+
+            return messages === prev.messages ? prev : { ...prev, messages };
+        });
+    }, []);
+
+    // Merge a state read into the conversation, its prompts keyed first
+    // (keyPrompts). The harness's closed turns
     // the page does not hold join the transcript (mergeClosedTurns), each
     // with a closed Activity entry, and its manifest says which cards are on
     // the canvas, the ones the page lacks drawn from their reads
@@ -3461,6 +3594,7 @@ export const useChat = (
     const takeRead = useCallback(
         (read: ConversationRead): ChatMessage[] => {
             flushReplies();
+            keyPrompts(read);
 
             const before = messagesRef.current;
             const owed = owedNewQuestion(read, before);
@@ -3559,8 +3693,62 @@ export const useChat = (
 
             return merged;
         },
-        [applyManifest, askNewQuestion, drawCards, flushReplies, offerNewQuestion, reconcileCards],
+        [
+            applyManifest,
+            askNewQuestion,
+            drawCards,
+            flushReplies,
+            keyPrompts,
+            offerNewQuestion,
+            reconcileCards,
+        ],
     );
+
+    // Read the harness's state at the end of a turn when the page is behind it:
+    // another tab ran a turn the transcript lacks, the canvas names a card the
+    // page never drew, or a card drawn before its turn closed waits for its
+    // stored card (reconcileCards).
+    const catchUp = useCallback(
+        async (signal: AbortSignal) => {
+            const session = sessionRef.current;
+            const messages = messagesRef.current;
+            const drawn = new Set(widgetsRef.current.map((widget) => widget.id));
+            const behind =
+                awaitingStoredRef.current.size > 0 ||
+                readSince(messages) < heldTurns(messages) - 1 ||
+                canvasRef.current?.ids.some(
+                    (id) => !drawn.has(id) && !revisionsRef.current.has(id),
+                );
+
+            if (!session || !behind) {
+                return;
+            }
+
+            const generation = generationRef.current;
+            const sessionLeft = sessionLeftRef.current;
+            const answer = await readConversation(
+                session,
+                readSince(messages),
+                AbortSignal.any([signal, AbortSignal.timeout(REREAD_TIMEOUT_MS)]),
+            ).catch(() => null);
+
+            if (
+                answer &&
+                !isStateRefusal(answer) &&
+                !signal.aborted &&
+                generationRef.current === generation &&
+                sessionLeftRef.current === sessionLeft &&
+                sessionRef.current === session
+            ) {
+                takeRead(answer);
+            }
+        },
+        [takeRead],
+    );
+
+    useEffect(() => {
+        catchUpRef.current = catchUp;
+    }, [catchUp]);
 
     // The user's canvas edit, sent to the harness (syncCanvas).
     const editCanvas = useCallback(
@@ -3744,9 +3932,7 @@ export const useChat = (
     // Bring a reopened conversation up to the harness's copy (see
     // conversationState.ts). Its closed turns, read from the lowest one the
     // transcript lacks (readSince) up to `closed_total`, merge in along with
-    // its canvas. A save from before prompts carried their turn is read from
-    // turn 0 and keyed against every turn the harness recorded
-    // (keyUnkeyedSave) first. A pause comes back as its card, and a running
+    // its canvas. A pause comes back as its card, and a running
     // turn is carried on (carryOnTurn). An open turn the snapshot never got
     // joins the transcript as its prompt and an empty reply (ensureTurn),
     // with its own Activity entry. Sends made while the state is read wait
@@ -3860,10 +4046,6 @@ export const useChat = (
                 (handlers, signal, { stopped, carry }) => {
                     // The transcript with the stream's latest read merged in.
                     let latest = merged;
-                    // Whether a poll handed the page on to a later turn.
-                    let handedOn = false;
-                    // The session the turn runs in, which leaveSession ends.
-                    const sessionLeft = sessionLeftRef.current;
 
                     return carryOnTurn({
                         conversationId: conversation,
@@ -3877,39 +4059,11 @@ export const useChat = (
                             latest = takeRead(next);
                         },
                         onNextTurn: (next) => {
-                            handedOn = true;
-
                             if (!stopped() && !signal.aborted) {
                                 follow(next, latest);
                             }
                         },
                         onCarry: carry,
-                    }).then(async () => {
-                        // A card drawn from a read while the turn ran waits
-                        // for its stored card, which only a read brings
-                        // (reconcileCards). A turn that ended on this
-                        // stream's own `done` gets that read here. A hand-off
-                        // took the read that found the next turn, and a page
-                        // that left the session reads it no more.
-                        const current = () =>
-                            !signal.aborted &&
-                            generationRef.current === generation &&
-                            sessionLeftRef.current === sessionLeft &&
-                            sessionRef.current === conversation;
-
-                        if (handedOn || awaitingStoredRef.current.size === 0 || !current()) {
-                            return;
-                        }
-
-                        const answer = await readConversation(
-                            conversation,
-                            readSince(messagesRef.current),
-                            signal,
-                        );
-
-                        if (answer && !isStateRefusal(answer) && current()) {
-                            takeRead(answer);
-                        }
                     });
                 },
                 { carries: step.turnIndex },
@@ -3925,7 +4079,6 @@ export const useChat = (
                 return;
             }
 
-            const unkeyed = isUnkeyedSave(messagesRef.current);
             // A legacy canvas waits for the cards every turn of the session
             // drew, so its read starts at turn 0.
             const produced = producedRef.current;
@@ -3933,10 +4086,7 @@ export const useChat = (
 
             producedRef.current = null;
 
-            return readConversation(
-                conversation,
-                unkeyed || produced ? 0 : readSince(messagesRef.current),
-            )
+            return readConversation(conversation, produced ? 0 : readSince(messagesRef.current))
                 .then((answer) => {
                     if (generationRef.current !== generation) {
                         return;
@@ -3950,37 +4100,31 @@ export const useChat = (
                             leaveSession();
                         }
 
+                        // The conversation cannot be opened; the page says
+                        // so once and the user starts a new one.
+                        if (answer?.refusal === 'unconvertible') {
+                            const noted = (messages: ChatMessage[]) =>
+                                messages.some(
+                                    (message) =>
+                                        message.role === 'bot' &&
+                                        message.text === UNCONVERTIBLE_NOTE,
+                                )
+                                    ? messages
+                                    : [
+                                          ...messages,
+                                          { role: 'bot' as const, text: UNCONVERTIBLE_NOTE },
+                                      ];
+
+                            messagesRef.current = noted(messagesRef.current);
+                            setState((prev) => ({ ...prev, messages: noted(prev.messages) }));
+                        }
+
                         return;
                     }
 
                     read = answer;
 
-                    const open = answer.turn;
-                    const recorded = [
-                        ...answer.closed_since,
-                        ...(open &&
-                        open.user_message !== undefined &&
-                        !answer.closed_since.some((turn) => turn.turn_index === open.index)
-                            ? [
-                                  {
-                                      turn_index: open.index,
-                                      user_message: open.user_message,
-                                      card_change: open.card_change,
-                                  },
-                              ]
-                            : []),
-                    ];
-
-                    // The prompts saved before prompts carried their turn are
-                    // keyed first (keyUnkeyedSave). A prompt saved before its
-                    // stream named its turn then takes the turn after the ones
-                    // the page holds only where the read confirms it; the rest
-                    // the harness lacks show as unsent (withReadPrompts).
-                    const keyed = (messages: ChatMessage[]) =>
-                        withReadPrompts(keyUnkeyedSave(messages, recorded), recorded);
-
-                    messagesRef.current = keyed(messagesRef.current);
-                    setState((prev) => ({ ...prev, messages: keyed(prev.messages) }));
+                    keyPrompts(answer);
                     produced?.(producedCards(answer, openTurnCards(answer)));
                 })
                 .finally(() => {
@@ -4003,7 +4147,7 @@ export const useChat = (
         chainRef.current = chainRef.current.then(readHarness).catch((error: unknown) => {
             console.error('studio: the harness state read failed', error);
         });
-    }, [leaveSession, setOwedHeld, stream, takeRead]);
+    }, [keyPrompts, leaveSession, setOwedHeld, stream, takeRead]);
 
     useEffect(() => {
         reattachRef.current = reattach;
@@ -4113,7 +4257,7 @@ export const useChat = (
             askedRef.current.clear();
             cardReadsRef.current.clear();
             canvasEditsRef.current?.reset();
-            recapRef.current = saved.sessionId ? null : sessionRecap(saved.messages);
+            recapRef.current = saved.sessionId ? null : recapSource(restoredMessages(saved));
             // Set at once, since reattach() reads it before the next render.
             messagesRef.current = restoredMessages(saved);
             turnCount.current = restoredTurnCount(saved.turnCount, messagesRef.current);
@@ -4170,6 +4314,36 @@ export const useChat = (
                 }));
             }, messages),
         [replyStore],
+    );
+
+    // The plan or question the page waits on, to open again after hydrate()
+    // (reopenPause). A guest's page puts it away, since the harness's state,
+    // which gives an account its pause back (reattach), is refused to a guest.
+    const heldPause = useCallback((): HeldPause | null => {
+        const pause = pendingInterruptRef.current;
+
+        return pause && { turn: pauseTurnRef.current, pause, turnPlan: turnPlanRef.current };
+    }, []);
+    // Ends hydrate() for a page that reads no harness state: removals owed go
+    // again at once, and `held` waits for its answer.
+    const reopenPause = useCallback(
+        (held: HeldPause | null) => {
+            setOwedHeld(false);
+
+            if (!held) return;
+
+            const { turn, pause, turnPlan } = held;
+
+            pauseTurnRef.current = turn;
+            pendingInterruptRef.current = pause;
+            turnPlanRef.current = pause.plan ?? turnPlan;
+            setState((prev) => ({
+                ...prev,
+                plan: pause.plan ?? null,
+                clarify: pause.clarify ?? null,
+            }));
+        },
+        [setOwedHeld],
     );
 
     const snapshot = useCallback(
@@ -4240,6 +4414,8 @@ export const useChat = (
         reset,
         hydrate,
         reattach,
+        heldPause,
+        reopenPause,
         snapshot,
     };
 };

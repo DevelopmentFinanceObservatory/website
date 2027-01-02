@@ -12,10 +12,15 @@ import { track } from '@/lib/events/client';
 import { shareCopyProps } from '@/lib/events/shareCopy';
 import type { SearchShareMode } from '@/lib/search/searchClient';
 import { shareDownloadLinks } from '@/lib/search/shareDownload';
-import { shareFailureText } from '@/lib/search/shareMessage';
+import { shareFailure, type ShareRefused } from '@/lib/search/shareMessage';
 
-/** A dataset in a share: its part's position, the spec it resolved to, and its name. */
-export type SharedDataset = { partIndex: number; specId: string; label: string };
+/** A dataset's position, label, and the version drawn in its part when known. */
+export type SharedDataset = {
+    partIndex: number;
+    specId: string;
+    label: string;
+    contentVersion?: string | null;
+};
 
 /**
  * Mints a share and answers with the datasets it stored, so the download
@@ -23,7 +28,7 @@ export type SharedDataset = { partIndex: number; specId: string; label: string }
  */
 export type CreateSearchShare = (
     mode: SearchShareMode,
-) => Promise<{ id: string; datasets: SharedDataset[] } | { refused: string | null }>;
+) => Promise<{ id: string; datasets: SharedDataset[] } | ShareRefused>;
 
 type MintedShare = { id: string; datasets: SharedDataset[] };
 
@@ -39,7 +44,8 @@ const COPY: Record<SearchShareMode, string> = {
 
 const DOWNLOAD_COPY: Record<SearchShareMode, string> = {
     live: 'Downloads the latest data as a zip, with its citation.',
-    snapshot: 'Downloads this frozen data as a zip, with its citation.',
+    snapshot:
+        'Downloads this frozen data as a zip with its citation, or as a CSV alone where it has no zip.',
 };
 
 /** A URL and the button that copies it; the tick shows for a moment after.
@@ -101,7 +107,9 @@ const CopyRow = ({
 const SearchShare = ({ createShare }: { createShare: CreateSearchShare }) => {
     const [mode, setMode] = useState<SearchShareMode>('live');
     const [minted, setMinted] = useState<Partial<Record<SearchShareMode, MintedShare>>>({});
-    const [failed, setFailed] = useState<Partial<Record<SearchShareMode, string>>>({});
+    const [failed, setFailed] = useState<
+        Partial<Record<SearchShareMode, ReturnType<typeof shareFailure>>>
+    >({});
     const requestedRef = useRef<Set<SearchShareMode>>(new Set());
 
     useEffect(() => {
@@ -116,7 +124,7 @@ const SearchShare = ({ createShare }: { createShare: CreateSearchShare }) => {
             if ('id' in result) {
                 setMinted((prev) => ({ ...prev, [mode]: result }));
             } else {
-                setFailed((prev) => ({ ...prev, [mode]: shareFailureText(mode, result.refused) }));
+                setFailed((prev) => ({ ...prev, [mode]: shareFailure(mode, result) }));
             }
         });
     }, [mode, minted, failed, createShare]);
@@ -128,8 +136,9 @@ const SearchShare = ({ createShare }: { createShare: CreateSearchShare }) => {
     };
 
     const share = minted[mode];
+    const failure = failed[mode];
     const origin = window.location.origin;
-    const downloads = share ? shareDownloadLinks(share.id, share.datasets) : [];
+    const downloads = share ? shareDownloadLinks(share.id, share.datasets, mode) : [];
     const trackCopy = (copied: 'link' | 'download_link') =>
         share &&
         track(
@@ -148,12 +157,12 @@ const SearchShare = ({ createShare }: { createShare: CreateSearchShare }) => {
                 />
             </div>
             <p className={styles.shareCopy}>{COPY[mode]}</p>
-            {failed[mode] ? (
+            {failure ? (
                 <>
                     <p className={styles.shareError} role="alert">
-                        {failed[mode]}
+                        {failure.text}
                     </p>
-                    {mode === 'snapshot' && (
+                    {failure.offersLive && (
                         <Button variant="outline" onClick={() => switchTo('live')}>
                             Share live data instead
                         </Button>

@@ -2,7 +2,9 @@ import 'server-only';
 
 import type { NextRequest } from 'next/server';
 
-import { apisFetch } from '@/lib/apisAuth';
+import { apisCall } from '@/lib/apis/call';
+import { apisFetch, apisFirstPartyFetch, ApisProofError, ApisRedirectError } from '@/lib/apisAuth';
+import { asRecord } from '@/lib/asRecord';
 import { keyDb } from '@/lib/db';
 
 import { hasValidTag, tagSecrets } from '@/lib/auth/keyTag';
@@ -11,13 +13,22 @@ import { setAccount } from './account';
 import {
     decideAccess,
     honorsKeys as surfaceHonorsKeys,
+    identifyCaller,
     limitHeaders as limitHeadersOf,
     LIMIT_TIER_HEADER,
     type Access,
     type AccessDeps,
 } from './access';
 import { API_KEY_HEADER, carriesKey } from './apiKey';
-import { accountCaller, limiterKeyFor, setApisCaller, setCaller, trustedHops } from './caller';
+import { failedOperation } from './failedOperation';
+import {
+    accountCaller,
+    type CallerBucket,
+    limiterKeyFor,
+    setApisCaller,
+    setCaller,
+    trustedHops,
+} from './caller';
 import {
     clientResponseHeaders,
     dropEncodedLength,
@@ -29,7 +40,7 @@ import {
 import { cacheLifetimes, createKeyVerifier } from './keyVerifier';
 import { keysEnabled } from './keysSwitch';
 import { DOCS_PLAYGROUND_SOURCE, isDocsPlaygroundCall, SOURCE_HEADER } from './playground';
-import { unreachableProblem } from './problem';
+import { problem, unreachableProblem, unreadRefusalProblem, v2Challenge } from './problem';
 import {
     admit,
     hit,
@@ -67,7 +78,8 @@ import { readVisitor, visitorLimitsOn } from './visitor';
  * the account's limit on that surface and against the account's daily quota,
  * or refused with a 401 when the key is not valid (src/lib/proxy/access). A
  * Datasets API read the edge cache answers never reaches the proxy, so it is
- * neither counted nor checked. A CORS preflight (an OPTIONS with Origin and
+ * neither counted nor checked. A route whose upstream counts its calls (`upstreamCounts`,
+ * the `/v2` gateway) has a key checked and counts nothing here. A CORS preflight (an OPTIONS with Origin and
  * Access-Control-Request-Method) that forward() counts spends the 'preflight'
  * allowance of its address, apart from the call it clears, with no key,
  * visitor or daily count. On /mcp and on the Studio route a key is ignored: the call is anonymous and counted by
@@ -116,9 +128,10 @@ import { readVisitor, visitorLimitsOn } from './visitor';
  * matched on the same origin. A call the docs playground built
  * (src/lib/proxy/playground) also carries `x-dfo-source: docs-playground`.
  * The caller is `ip:` and a digest of the address, or `user:` and a digest of
- * the account for a call with a valid key. The other upstreams get none of
- * them. A route names the caller to one in x-dfo-caller and x-dfo-account
- * instead.
+ * the account for a call with a valid key, and for a signed-in browser's call
+ * on a route that reads the session (`sessionUser`, the `/v2` gateway). The
+ * other upstreams get none of them. A route names the caller to one in
+ * x-dfo-caller and x-dfo-account instead.
  *
  * The unversioned /api/search|datasets|graph|studio/* paths rewrite onto the
  * same handlers (next.config.ts), so both addresses answer alike.
@@ -224,13 +237,26 @@ export type ForwardOptions = {
     counted?: Access;
     // The upstream URL to hit (path + query already resolved).
     target: string;
+    // Whether the target is a first-party dfo-apis `/internal/*` route, sent
+    // with the site's proof (apisFirstPartyFetch) and no redirect.
+    firstParty?: boolean;
     // A bearer the proxy attaches on the caller's behalf; when unset, the
     // caller's own Authorization header goes through instead.
     bearer?: string;
+    // Mint a visitor token for the verified key owner, signed-in user or guest.
+    visitorToken?: (headers: Headers, userId: string | null) => string | undefined;
+    // A public component create requires a verified visitor at this gateway.
+    requireVisitor?: boolean;
+    // Carry a server-minted visitor token to the Studio harness.
+    studioVisitorToken?: () => Promise<string | undefined>;
+    studioAddress?: () => string | undefined;
+    // Keep an editable component JSON representation stable through the gateway.
+    identityEncoding?: boolean;
     // The x-dfo-caller value to send to an upstream other than dfo-apis,
-    // which gets its own (src/lib/proxy/caller). Any value the client sent is
+    // which gets its own (src/lib/proxy/caller), resolved once after the rate
+    // limit and admit checks, as `account` is. Any value the client sent is
     // dropped either way.
-    caller?: string;
+    caller?: () => Promise<string | undefined>;
     // The x-dfo-account digest to send to an upstream other than dfo-apis
     // (src/lib/proxy/account), resolved once after the rate limit and admit
     // checks so a refused call costs no lookup. Any value the client sent is
@@ -238,14 +264,28 @@ export type ForwardOptions = {
     account?: () => Promise<string | undefined>;
     // Headers carried beyond the defaults (src/lib/proxy/headers).
     pass?: HeaderPass;
+    // How the x-dfo-caller digest sent to dfo-apis folds the client address
+    // (src/lib/proxy/caller); unset, limiterBucket's /64.
+    callerBucket?: CallerBucket;
     // What to answer when the upstream is unreachable.
     unreachable: string;
+    // How long the relay waits on the upstream: `headersMs` for its status
+    // and headers, `bodyIdleMs` between chunks of a body that is not an event
+    // stream (an event stream's reader holds its own stall timeout). Past
+    // either, the upstream call is cancelled: before the first byte the
+    // client gets the unreachable problem, after it the body errors. Unset,
+    // the relay waits as long as the client does. `streamMs`, when set, caps
+    // the whole of an event stream, from its headers: past it the upstream
+    // call is cancelled and the stream ends.
+    timeouts?: { headersMs: number; bodyIdleMs: number; streamMs?: number };
     // The request body to send in place of the client's, which the caller has
-    // already read (the Studio proxy's canonical call body).
-    body?: string;
+    // already read, or prepares after the caller is admitted.
+    body?: string | (() => Promise<string | Response>);
     // Runs after the rate limit and before the upstream call; a Response it
     // returns is the answer instead (the Studio's prompt allowance).
     admit?: () => Promise<Response | null>;
+    // Hears the upstream call go out, and an answer that refuses it.
+    onUpstream?: (step: 'sent' | 'refused') => void;
     // Whether the call is a read any origin may make (the Graph route's GET or
     // HEAD of a PUBLIC_GRAPH_PATHS path): the proxy's own answers to it, a
     // refusal or an unreachable upstream, carry PUBLIC_READ_CORS. The
@@ -260,6 +300,111 @@ export type ForwardOptions = {
     // before it is relayed (/openapi.json's public document). A throw, such as
     // a body that fails while it is read, answers as an unreachable upstream.
     rewrite?: (upstream: Response, headers: Headers) => Promise<Response>;
+    // The signed-in user's id for a call with no valid API key, null for a
+    // guest. dfo-apis counts a relayed caller in the tier the site vouches
+    // for, so a call to it from a signed-in browser names the user's account
+    // in x-dfo-caller, as a keyed call names its key's account. A read that
+    // rejects, or has not answered within SESSION_TIMEOUT_MS, sends the call
+    // as anonymous. Unset, no session is read.
+    sessionUser?: () => Promise<string | null>;
+    // Whether the upstream counts the call (the `/v2` gateway: dfo-apis counts
+    // every caller the site names). forward() then checks a key and names the
+    // caller, the key's account, else the signed-in user's, else the address,
+    // and counts nothing itself (identifyCaller in ./access), so the
+    // upstream's 429 and quota headers are the only ones the client gets. A
+    // CORS preflight still spends the 'preflight' allowance.
+    upstreamCounts?: boolean;
+    // With `upstreamCounts`, the route reads no credential, so none is refused
+    // (identifyCaller in ./access).
+    ignoresCredential?: boolean;
+    // Reshapes every answer the proxy makes itself, a refusal or an
+    // unreachable upstream, before it goes out: the `/v2` gateway's problem
+    // shape (v2ProblemOf in ./problem).
+    ownAnswer?: (answer: Response) => Promise<Response>;
+};
+
+// How long forward() waits on a session read before it names the caller by
+// address instead.
+const SESSION_TIMEOUT_MS = 1_000;
+
+/** The account caller of the signed-in user `sessionUser` reads, or
+ *  undefined for a guest, a read that fails and a read past the timeout. */
+const sessionId = async (sessionUser: () => Promise<string | null>): Promise<string | null> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    try {
+        const userId = await Promise.race([
+            sessionUser(),
+            new Promise<never>((_, reject) => {
+                timer = setTimeout(
+                    () => reject(new Error(`no answer within ${SESSION_TIMEOUT_MS} ms`)),
+                    SESSION_TIMEOUT_MS,
+                );
+            }),
+        ]);
+
+        return userId;
+    } catch (error) {
+        // A session read error can carry the cookie it read, so only its name.
+        console.error(
+            'forward: the session was not read for x-dfo-caller',
+            error instanceof Error ? error.name : 'unknown',
+        );
+
+        return null;
+    } finally {
+        clearTimeout(timer);
+    }
+};
+
+// The visitor sees a refused first-party read as the card's failure alone, so the log names its
+// cause: a wrong proof and an unset one among them.
+const logFirstPartyFailure = (
+    target: string,
+    { status, code }: { status?: number; code?: unknown },
+): void =>
+    console.error('first-party read failed', { path: new URL(target).pathname, status, code });
+
+// The body of a first-party refusal is read before it is relayed, to log its code. A problem
+// document is about a kilobyte.
+const REFUSAL_MAX_BYTES = 65_536;
+const REFUSAL_TIMEOUT_MS = 5_000;
+
+/** The whole of a refusal's `body`, or null when it fails, runs past
+ *  REFUSAL_MAX_BYTES or is not all here within REFUSAL_TIMEOUT_MS. */
+const readRefusal = async (body: ReadableStream<Uint8Array> | null): Promise<Buffer | null> => {
+    if (!body) return Buffer.alloc(0);
+
+    const reader = body.getReader();
+    const deadline = Date.now() + REFUSAL_TIMEOUT_MS;
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+
+    try {
+        for (;;) {
+            const { done, value } = await readWithin(reader, Math.max(0, deadline - Date.now()));
+
+            if (done) return Buffer.concat(chunks);
+
+            size += value.byteLength;
+
+            if (size > REFUSAL_MAX_BYTES) throw new Error('the refusal is too long');
+
+            chunks.push(value);
+        }
+    } catch (error) {
+        void reader.cancel(error).catch(() => {});
+
+        return null;
+    }
+};
+
+const problemCode = (body: Buffer): unknown => {
+    try {
+        return asRecord(JSON.parse(body.toString()))?.code;
+    } catch {
+        return undefined;
+    }
 };
 
 // Whether `target` is on dfo-apis, read from SEARCH_API_BASE at call time as
@@ -275,12 +420,50 @@ export const isApisTarget = (target: string): boolean => {
 const isEventStream = (headers: Headers): boolean =>
     /^text\/event-stream\s*(?:;|$)/i.test(headers.get('content-type') ?? '');
 
+// One read of `reader`, rejecting when `idleMs` passes first; unset, no bound.
+const readWithin = async (
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+    idleMs: number | undefined,
+): Promise<ReadableStreamReadResult<Uint8Array>> => {
+    if (idleMs === undefined) {
+        return reader.read();
+    }
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    try {
+        return await Promise.race([
+            reader.read(),
+            new Promise<never>((_, reject) => {
+                timer = setTimeout(
+                    () => reject(new Error(`the upstream body sent nothing for ${idleMs} ms`)),
+                    idleMs,
+                );
+            }),
+        ]);
+    } finally {
+        clearTimeout(timer);
+    }
+};
+
 // Reads the first chunk of `body`, rejecting if the upstream fails first, and
 // returns a stream that yields that chunk and then pulls the rest as the
-// client reads, so nothing more is buffered.
-const peeked = async (body: ReadableStream<Uint8Array>): Promise<ReadableStream<Uint8Array>> => {
+// client reads, so nothing more is buffered. With `idleMs`, a read that waits
+// longer cancels the upstream body: the first rejects, a later one errors the
+// stream.
+const peeked = async (
+    body: ReadableStream<Uint8Array>,
+    idleMs?: number,
+): Promise<ReadableStream<Uint8Array>> => {
     const reader = body.getReader();
-    const first = await reader.read();
+    let first: ReadableStreamReadResult<Uint8Array>;
+
+    try {
+        first = await readWithin(reader, idleMs);
+    } catch (error) {
+        await reader.cancel(error).catch(() => {});
+        throw error;
+    }
 
     return new ReadableStream<Uint8Array>({
         start(controller) {
@@ -291,12 +474,17 @@ const peeked = async (body: ReadableStream<Uint8Array>): Promise<ReadableStream<
             }
         },
         async pull(controller) {
-            const { done, value } = await reader.read();
+            try {
+                const { done, value } = await readWithin(reader, idleMs);
 
-            if (done) {
-                controller.close();
-            } else {
-                controller.enqueue(value);
+                if (done) {
+                    controller.close();
+                } else {
+                    controller.enqueue(value);
+                }
+            } catch (error) {
+                await reader.cancel(error).catch(() => {});
+                controller.error(error);
             }
         },
         cancel: (reason) => reader.cancel(reason),
@@ -414,8 +602,11 @@ export const cacheForCaller = (request: Headers, response: Headers): boolean => 
  */
 export const relay = async (req: NextRequest, options: ForwardOptions): Promise<Response> => {
     // An answer the proxy makes itself, rather than relays.
-    const own = (answer: Response): Response =>
-        options.publicRead ? withPublicCors(answer) : answer;
+    const own = async (made: Response): Promise<Response> => {
+        const answer = options.ownAnswer ? await options.ownAnswer(made) : made;
+
+        return options.publicRead ? withPublicCors(answer) : answer;
+    };
     // A CORS preflight (an OPTIONS that carries both Origin and
     // Access-Control-Request-Method) spends the 'preflight' allowance, so it
     // cannot spend the last call of the allowance of the read it clears, and it
@@ -432,13 +623,21 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
     const keysOn = keysEnabled();
     const access: Access =
         options.counted ??
-        (await decideAccess(accessDeps, {
-            surface,
-            keys: honorsKeys && keysOn,
-            headers: req.headers,
-            ip: clientIp(req),
-            daily: true,
-        }));
+        (options.upstreamCounts && !isPreflight
+            ? await identifyCaller(accessDeps, {
+                  surface,
+                  keys: honorsKeys && keysOn,
+                  headers: req.headers,
+                  keyLimits: options.visitorToken ? accessDeps : undefined,
+                  ignoresCredential: options.ignoresCredential,
+              })
+            : await decideAccess(accessDeps, {
+                  surface,
+                  keys: honorsKeys && keysOn,
+                  headers: req.headers,
+                  ip: clientIp(req),
+                  daily: true,
+              }));
 
     logKeyUse(surface, access);
 
@@ -446,7 +645,7 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
         return own(access.refusal);
     }
 
-    const limitHeaders = limitHeadersOf(access);
+    const limitHeaders = options.upstreamCounts && !isPreflight ? {} : limitHeadersOf(access);
 
     const refusal = await options.admit?.();
 
@@ -456,37 +655,94 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
 
     const headers = upstreamRequestHeaders(req.headers, new Headers(), options.pass?.request);
 
+    if (options.identityEncoding) headers.set('accept-encoding', 'identity');
+
     const callerAuth = req.headers.get('authorization');
     const apisTarget = isApisTarget(options.target);
+    const userId =
+        access.identity.kind === 'keyed'
+            ? access.identity.accountId
+            : apisTarget && options.sessionUser && !isPreflight
+              ? await sessionId(options.sessionUser)
+              : null;
+    const accountName = userId ? accountCaller(userId) : undefined;
+    let visitor: string | undefined;
+    let studioVisitor: string | undefined;
 
-    if (options.bearer) {
-        headers.set('authorization', `Bearer ${options.bearer}`);
+    try {
+        if (!isPreflight && apisTarget) visitor = options.visitorToken?.(req.headers, userId);
+        if (!apisTarget) studioVisitor = await options.studioVisitorToken?.();
+    } catch (error) {
+        failedOperation('visitor_credential', error);
+
+        return own(
+            problem({
+                status: 503,
+                code: 'service_unavailable',
+                detail: 'Visitor credentials are unavailable.',
+                retryable: true,
+            }),
+        );
+    }
+
+    if (options.requireVisitor && !visitor) {
+        return own(
+            problem({
+                status: 401,
+                code: 'unauthorized',
+                detail: 'Sign in, verify a guest session or use an API key to create a component.',
+                retryable: false,
+                headers: {
+                    'WWW-Authenticate': v2Challenge({
+                        error: 'insufficient_scope',
+                        scope: 'components',
+                    }),
+                },
+            }),
+        );
+    }
+
+    const bearer = visitor ?? options.bearer;
+
+    if (bearer) {
+        headers.set('authorization', `Bearer ${bearer}`);
     } else if (callerAuth && !apisTarget && !carriesKey(callerAuth)) {
-        // Any other credential passes through, to the MCP harness say.
-        // dfo-apis reads no caller's Authorization on a route the proxy
-        // serves, so it gets none. A value holding one of our keys, in any
-        // scheme, goes no further, verified or not.
         headers.set('authorization', callerAuth);
     }
 
     headers.delete(API_KEY_HEADER);
 
-    const accountName =
-        access.identity.kind === 'keyed' ? accountCaller(access.identity.accountId) : undefined;
+    if (studioVisitor) headers.set('x-dfo-visitor-token', studioVisitor);
+
+    const studioAddress = !apisTarget && options.studioAddress?.();
+    if (studioAddress) headers.set('x-dfo-studio-address', studioAddress);
 
     if (apisTarget) {
-        setApisCaller(headers, req.headers, undefined, accountName);
+        setApisCaller(headers, req.headers, undefined, accountName, options.callerBucket);
 
         if (isDocsPlaygroundCall(req)) {
             headers.set(SOURCE_HEADER, DOCS_PLAYGROUND_SOURCE);
         }
     } else {
-        setCaller(headers, options.caller);
+        setCaller(headers, await options.caller?.());
         setAccount(headers, await options.account?.());
     }
 
+    const sentBody = typeof options.body === 'function' ? await options.body() : options.body;
+    if (sentBody instanceof Response) return own(withTier(sentBody, access));
+
     const hasBody = req.method !== 'GET' && req.method !== 'HEAD' && !isPreflight;
-    const streamed = hasBody && options.body === undefined;
+    const streamed = hasBody && sentBody === undefined;
+    // Cancels the upstream call when the client leaves, or when its headers
+    // take longer than `timeouts.headersMs`.
+    const call = new AbortController();
+    const leave = () => call.abort(req.signal.reason);
+    const headersTimer = options.timeouts
+        ? setTimeout(
+              () => call.abort(new Error('the upstream sent no headers in time')),
+              options.timeouts.headersMs,
+          )
+        : undefined;
     let upstream: Response;
     const guarded = async () => {
         try {
@@ -504,30 +760,81 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
         }
     };
 
+    if (req.signal.aborted) leave();
+    req.signal.addEventListener('abort', leave, { once: true });
+
     try {
+        const answered = await guarded();
+
+        if (!answered && !call.signal.aborted) options.onUpstream?.('sent');
+
         upstream =
-            (await guarded()) ??
-            (await apisFetch(options.target, {
+            answered ??
+            (await apisCall(options.firstParty ? apisFirstPartyFetch : apisFetch, options.target, {
                 method: req.method,
                 headers,
-                body: hasBody ? (options.body ?? req.body) : undefined,
+                body: hasBody ? (sentBody ?? req.body) : undefined,
                 // A streamed request body needs this in Node's fetch.
                 ...(streamed ? { duplex: 'half' } : {}),
                 cache: 'no-store',
                 redirect: 'manual',
                 // A client that leaves takes the upstream call with it, a body
                 // that has gone quiet included.
-                signal: req.signal,
+                signal: call.signal,
             } as RequestInit));
-    } catch {
+    } catch (error) {
+        if (options.firstParty && !req.signal.aborted) {
+            const refused = error instanceof ApisProofError || error instanceof ApisRedirectError;
+
+            logFirstPartyFailure(options.target, {
+                code: refused ? error.code : 'backend_unreachable',
+            });
+        }
+
         // No response, so the upstream is taken not to have received the
         // call: a connection reset after the body went out reads the same.
         return own(unreachableProblem(options.unreachable, limitHeaders));
+    } finally {
+        clearTimeout(headersTimer);
+    }
+
+    if (upstream.status >= 400) options.onUpstream?.('refused');
+
+    if (options.firstParty && upstream.status >= 400) {
+        const { status, statusText, headers: refusalHeaders } = upstream;
+        const refusalBody = await readRefusal(upstream.body);
+        const code = refusalBody ? problemCode(refusalBody) : 'body_unread';
+
+        // `not_found` answers for a component that is not there or not the caller's to read, and
+        // also for the route itself where the API mounts its service or datasets group and not
+        // components, so that misconfiguration logs nothing here. A 404 with no such code is a
+        // route no /v2 app claims.
+        if (code !== 'not_found' && !req.signal.aborted) {
+            logFirstPartyFailure(options.target, { status, code });
+        }
+
+        if (!refusalBody) {
+            const retryAfter = refusalHeaders.get('retry-after');
+
+            return own(
+                unreadRefusalProblem(
+                    options.unreachable,
+                    { ...limitHeaders, ...(retryAfter ? { 'Retry-After': retryAfter } : {}) },
+                    status,
+                ),
+            );
+        }
+
+        upstream = new Response(new Uint8Array(refusalBody), {
+            status,
+            statusText,
+            headers: refusalHeaders,
+        });
     }
 
     // The upstream answered `status`, so it received the call, and the
     // problem document says so (upstream_status).
-    const earlyFailure = (error: unknown, status: number): Response => {
+    const earlyFailure = (error: unknown, status: number): Promise<Response> => {
         // A client that left aborted the read itself, so no one is answered.
         if (!req.signal.aborted) {
             console.error(
@@ -557,9 +864,24 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
 
     let body: ReadableStream<Uint8Array> | null = upstream.body;
 
+    if (body && isEventStream(upstream.headers) && options.timeouts?.streamMs !== undefined) {
+        const streamTimer = setTimeout(
+            () => call.abort(new Error('the event stream ran past its total duration')),
+            options.timeouts.streamMs,
+        );
+
+        streamTimer.unref();
+        call.signal.addEventListener('abort', () => clearTimeout(streamTimer), { once: true });
+        body = body.pipeThrough(
+            new TransformStream<Uint8Array, Uint8Array>({
+                flush: () => clearTimeout(streamTimer),
+            }),
+        );
+    }
+
     if (body && !isEventStream(upstream.headers)) {
         try {
-            body = await peeked(body);
+            body = await peeked(body, options.timeouts?.bodyIdleMs);
         } catch (error) {
             return earlyFailure(error, upstream.status);
         }
@@ -572,6 +894,8 @@ export const relay = async (req: NextRequest, options: ForwardOptions): Promise<
 export const forward = async (req: NextRequest, options: ForwardOptions): Promise<Response> => {
     const answer = await relay(req, options);
 
+    if (options.identityEncoding) return preserveValidator(req, answer);
+
     // The rule changes nothing, so the answer goes out as it is.
     if (!carriesCredential(req.headers) && !anyCacheable(answer.headers.get('cache-control'))) {
         return answer;
@@ -580,6 +904,24 @@ export const forward = async (req: NextRequest, options: ForwardOptions): Promis
     const headers = new Headers(answer.headers);
 
     cacheForCaller(req.headers, headers);
+
+    return new Response(answer.body, {
+        status: answer.status,
+        statusText: answer.statusText,
+        headers,
+    });
+};
+
+const preserveValidator = (req: NextRequest, answer: Response): Response => {
+    const headers = new Headers(answer.headers);
+
+    cacheForCaller(req.headers, headers);
+
+    const cache = headers.get('cache-control') ?? 'no-store';
+
+    if (!cache.split(',').some((directive) => directive.trim().toLowerCase() === 'no-transform')) {
+        headers.set('Cache-Control', `${cache}, no-transform`);
+    }
 
     return new Response(answer.body, {
         status: answer.status,
@@ -615,7 +957,7 @@ export const forwardAsset = async (req: NextRequest, target: string): Promise<Re
     let upstream: Response;
 
     try {
-        upstream = await fetch(target, {
+        upstream = await apisCall(fetch, target, {
             headers,
             cache: 'no-store',
             redirect: 'manual',

@@ -85,6 +85,31 @@ test('a search share reads back as the search page read it from the old table', 
     });
 });
 
+test('a part captured on the /v2 path stores its cv_ as version beside values the v1 doors read', () => {
+    const cv = 'cv_0123456789abcdef0123456789abcdef';
+    const payload = searchSharePayload('aid to Kenya', [
+        {
+            part: part(0, 'spec_a'),
+            captured: {
+                specId: 'spec_a',
+                contentVersion: cv,
+                artifactDigest: 'sha256:ab',
+                version: cv,
+            },
+        },
+    ]);
+
+    assert.equal(payload.parts[0]!.version, cv);
+    assert.equal(payload.parts[0]!.content_version, cv);
+    assert.equal(payload.parts[0]!.artifact_digest, 'sha256:ab');
+
+    const [ref] = searchShareOf(record(payload))!.refs;
+
+    assert.equal(ref!.version, cv);
+    assert.equal(ref!.contentVersion, cv);
+    assert.equal(ref!.artifactDigest, 'sha256:ab');
+});
+
 test("a part's entry is stored and reads back, and a stored entry of another kind reads as none", () => {
     const entry = {
         entry_kind: 'identity',
@@ -117,4 +142,16 @@ test('a share of another kind, or a payload with no parts, is no search share', 
     assert.equal(searchShareOf(record({ parts: [{ part_index: 0 }] })), null);
     // A payload with no query reads the title, as the old table's rows did.
     assert.equal(searchShareOf(record({ parts: [] }, 'live'))?.query, 'aid to Kenya');
+});
+
+test('a withdrawn part keeps its original position without exposing its saved reference', () => {
+    const payload = searchSharePayload('Aid', [{ part: part(1, 'spec_b'), captured: null }]);
+    const share = searchShareOf({ ...record(payload), withdrawnParts: [0] });
+
+    assert.deepEqual(share?.withdrawnParts, [0]);
+    assert.deepEqual(
+        share?.refs.map((ref) => ref.partIndex),
+        [1],
+    );
+    assert.equal(searchShareOf({ ...record(payload), withdrawnParts: [1] }), null);
 });

@@ -9,6 +9,8 @@
  */
 
 import { asRecord } from '../asRecord.ts';
+import type { Warning } from '../search/v2/types.ts';
+import type { YearSpan } from '../yearSpans.ts';
 import type { PayloadUnit } from './payload.ts';
 
 // ---------------------------------------------------------------------------
@@ -132,6 +134,17 @@ export type ErrorCode =
 
 export type RetryMode =
     'correct_and_retry' | 'refresh_then_retry' | 'retry_after_delay' | 'do_not_retry';
+
+/** A ToolError's `constraint_id` for a conversation stored before `/v2`
+ *  datasets, which converts on its first request. `conversation_converting`
+ *  is a 503 `transient_unavailable` on `/turn`, `/state` and `/places`: ask
+ *  again once after `retry_after_seconds`. `conversation_unconvertible` is a
+ *  503 `capability_unavailable` with `do_not_retry`: the conversation cannot
+ *  be opened, so the user starts a new one. `dataset_history_only` is a 422
+ *  `constraint_violation` on `apply_choice`, `apply_unit` and `apply_change`:
+ *  the dataset can no longer be read, so the user searches again. */
+export type ConversionConstraintId =
+    'conversation_converting' | 'conversation_unconvertible' | 'dataset_history_only';
 
 export type ToolError = {
     error: ErrorCode;
@@ -268,12 +281,32 @@ export type SeedOperation = {
     target_year?: number | null;
 };
 
-/** A Search result handed to Studio: the Spec the user saw, and the
- *  operations the question asked of it. */
-export type Seed = {
+/** A Search result the v1 search page hands to Studio: the Spec the user
+ *  saw, and the operations the question asked of it. */
+export type SpecSeed = {
     spec: SeedSpec;
     operations: SeedOperation[];
 };
+
+/** A step of a `/v2` Search part as Studio reads it: an operation, with the
+ *  year a forecast projects to as `period`. */
+export type SeedStep = {
+    verb: SeedOperation['verb'];
+    phrase: string;
+    over?: SeedOperation['over'];
+    period?: number | null;
+};
+
+/** A Search result the v2 search page hands to Studio: the part's `dataset`
+ *  and the steps Studio reads, copied from the part. */
+export type DatasetSeed = {
+    dataset: { id: string; href?: string };
+    steps: SeedStep[];
+};
+
+/** A Search result handed to Studio, in the form of the page that wrote it.
+ *  The harness reads both and refuses a seed with any other member. */
+export type Seed = SpecSeed | DatasetSeed;
 
 /** A clicked `ApplyChoiceSuggestion`, echoed whole: the scope choice of a
  *  stored reading, the option it moves to, the conversation turn whose answer
@@ -288,12 +321,17 @@ export type ApplyChoice = {
 export type UnitPrices = 'current' | 'constant';
 
 /** One currency a unit offer lists. `name` is Search's noun ("US dollars"),
- *  `prices` the bases it serves (at least one). The base-year bounds are set
- *  together, and only when `constant` is among `prices`. */
+ *  `prices` the bases it serves (at least one). `base_years` are the base
+ *  years its constant prices take, ascending, at least one span, set only when
+ *  `constant` is among `prices`; a year between two spans has no exchange rate.
+ *  An offer in the older form, as stored cards and an assistant before `/v2`
+ *  have it, states only the first and last year (`base_year_min`,
+ *  `base_year_max`). */
 export type UnitCurrency = {
     code: string;
     name: string;
     prices: UnitPrices[];
+    base_years?: YearSpan[] | null;
     base_year_min?: number | null;
     base_year_max?: number | null;
 };
@@ -439,8 +477,9 @@ export type TurnRequest = {
     surface?: 'studio' | 'download' | 'embed';
     component_ref?: ComponentRef | null;
     /** The Search results a "… in Studio" action hands over, one per
-     *  definite part, so 1 to 6. The harness mints each before
-     *  planning and plans from those datasets and their operations. */
+     *  definite part, so 1 to 6. The harness reads a v1 seed's dataset by its
+     *  Spec block's identity and a v2 seed's by its dataset id, and plans
+     *  from those datasets and their operations. */
     seed_spec?: Seed[] | null;
     auto_add?: boolean;
     /** A clicked chip. The turn applies the option to the reading the
@@ -809,6 +848,11 @@ export type ComponentCreated = {
     // unit, or an edit the harness redrew). The page keeps the old card's
     // turn, pin, place, size, title and note on the new id.
     replaces?: string | null;
+    // The `warnings` of the component's body, as dfo-apis serves them.
+    warnings?: Warning[] | null;
+    // The `description` of a v2 component's body, unread. An /api card's is in
+    // its payload.
+    description?: unknown;
 };
 
 export type ComponentRevised = {
@@ -825,6 +869,11 @@ export type ComponentRevised = {
     // ComponentCreated's shape. Present sets the offer and `null` removes
     // it. Absent leaves the offer to reviseWidget's rule.
     card_changes?: CardChanges | null;
+    // The `warnings` of the component's body, as dfo-apis serves them. They
+    // replace the card's, so an empty or absent list clears them.
+    warnings?: Warning[] | null;
+    // As ComponentCreated's.
+    description?: unknown;
 };
 
 export type ElicitationOption = {

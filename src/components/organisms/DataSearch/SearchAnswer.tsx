@@ -1,9 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 
 import styles from './DataSearch.module.scss';
-import type { PartlessAnswer } from './useSearchRun';
 
 import Button from '@/components/atoms/Button/Button';
 import TryChips from '@/components/molecules/TryChips/TryChips';
@@ -15,14 +14,15 @@ import {
     type PlaceCatalogue,
     type SearchCatalogue,
 } from '@/lib/search/catalogue';
-import { fetchSearchCatalogue } from '@/lib/search/searchClient';
-import type { GraphRef } from '@/lib/search/types';
+import { fetchPlaceCatalogue } from '@/lib/search/placeCatalogue';
+import type { GraphRef, PartlessAnswer } from '@/lib/search/types';
 
 /** One country's catalogue from `?place=`, and whether it is still on its
  *  way. No place reads nothing. */
-const usePlaceCatalogue = (place: string | null) => {
+export const usePlaceCatalogue = (place: string | null, apiVersion: 1 | 2) => {
     const [loaded, setLoaded] = useState<{
         place: string;
+        apiVersion: 1 | 2;
         catalogue: PlaceCatalogue | null;
     } | null>(null);
 
@@ -33,16 +33,16 @@ const usePlaceCatalogue = (place: string | null) => {
 
         const controller = new AbortController();
 
-        void fetchSearchCatalogue(place, controller.signal).then((catalogue) => {
+        void fetchPlaceCatalogue(place, apiVersion, controller.signal).then((catalogue) => {
             if (!controller.signal.aborted) {
-                setLoaded({ place, catalogue });
+                setLoaded({ place, apiVersion, catalogue });
             }
         });
 
         return () => controller.abort();
-    }, [place]);
+    }, [place, apiVersion]);
 
-    const current = place && loaded?.place === place ? loaded : null;
+    const current = loaded?.place === place && loaded.apiVersion === apiVersion ? loaded : null;
 
     return { placeCatalogue: current?.catalogue ?? null, pending: !!place && !current };
 };
@@ -96,16 +96,18 @@ const AnswerExamples = ({
  *  catalogue or, with a place, for one country from `?place=`. */
 const StartingPoint = ({
     catalogue,
+    apiVersion,
     place,
     onRun,
     onStartNew,
 }: {
     catalogue: SearchCatalogue | null;
+    apiVersion: 1 | 2;
     place: GraphRef | null;
     onRun: (text: string) => void;
     onStartNew: () => void;
 }) => {
-    const { placeCatalogue, pending } = usePlaceCatalogue(place?.ref ?? null);
+    const { placeCatalogue, pending } = usePlaceCatalogue(place?.ref ?? null, apiVersion);
     const examples = (place ? placeCatalogue : catalogue)?.examples ?? [];
 
     return (
@@ -133,36 +135,62 @@ const StartingPoint = ({
     );
 };
 
+export const SearchDecline = ({
+    reason,
+    children,
+}: {
+    reason: Extract<PartlessAnswer, { kind: 'declined' }>['reason'];
+    children?: ReactNode;
+}) => (
+    <div className={styles.callout}>
+        {reason === 'requires_analysis' ? (
+            <>
+                <p className={styles.calloutTitle}>This question needs analysis.</p>
+                <p className={styles.calloutText}>
+                    Search finds and downloads data. Studio can plan the analysis, run it and show
+                    its working.
+                </p>
+            </>
+        ) : (
+            <>
+                <p className={styles.calloutTitle}>That’s outside what DFO covers.</p>
+                <p className={styles.calloutText}>
+                    DFO answers questions about development finance and the data around it, such as
+                    aid, debt, health, population and the economy.
+                </p>
+            </>
+        )}
+        {children}
+    </div>
+);
+
 /** out_of_scope: the scope of DFO and three examples to run instead. */
 const OutOfScope = ({
     catalogue,
+    apiVersion,
     place,
     onRun,
     onStartNew,
     onShowCatalogue,
 }: {
     catalogue: SearchCatalogue | null;
+    apiVersion: 1 | 2;
     place: string | null;
     onRun: (text: string) => void;
     onStartNew: () => void;
     onShowCatalogue: () => void;
 }) => {
-    const { placeCatalogue, pending } = usePlaceCatalogue(place);
+    const { placeCatalogue, pending } = usePlaceCatalogue(place, apiVersion);
     const examples = pending ? [] : declinedExamples(catalogue, placeCatalogue);
 
     return (
         <>
-            <div className={styles.callout}>
-                <p className={styles.calloutTitle}>That’s outside what DFO covers.</p>
-                <p className={styles.calloutText}>
-                    DFO answers questions about development finance and the data around it, such as
-                    aid, debt, health, population and the economy.
-                </p>
+            <SearchDecline reason="out_of_scope">
                 <AnswerActions
                     onStartNew={onStartNew}
                     away={{ label: 'See what data DFO holds', run: onShowCatalogue }}
                 />
-            </div>
+            </SearchDecline>
             <AnswerExamples examples={examples} onRun={onRun} />
         </>
     );
@@ -184,12 +212,7 @@ const RequiresAnalysis = ({
     onStartNew: () => void;
     onShowCatalogue: () => void;
 }) => (
-    <div className={styles.callout}>
-        <p className={styles.calloutTitle}>This question needs analysis.</p>
-        <p className={styles.calloutText}>
-            Search finds and downloads data. Studio can plan the analysis, run it and show its
-            working.
-        </p>
+    <SearchDecline reason="requires_analysis">
         <AnswerActions
             lead={
                 <>
@@ -208,7 +231,7 @@ const RequiresAnalysis = ({
             onStartNew={onStartNew}
             away={onData ? undefined : { label: 'See what data DFO holds', run: onShowCatalogue }}
         />
-    </div>
+    </SearchDecline>
 );
 
 /**
@@ -221,6 +244,7 @@ const RequiresAnalysis = ({
 const SearchAnswer = ({
     answer,
     catalogue,
+    apiVersion = 1,
     onRun,
     onStartNew,
     onShowCatalogue,
@@ -229,6 +253,7 @@ const SearchAnswer = ({
 }: {
     answer: PartlessAnswer;
     catalogue: SearchCatalogue | null;
+    apiVersion?: 1 | 2;
     // Runs an example sentence as a fresh search.
     onRun: (text: string) => void;
     // Returns to the landing with an empty, focused prompt.
@@ -247,6 +272,7 @@ const SearchAnswer = ({
         return (
             <StartingPoint
                 catalogue={catalogue}
+                apiVersion={apiVersion}
                 place={place}
                 onRun={onRun}
                 onStartNew={onStartNew}
@@ -268,6 +294,7 @@ const SearchAnswer = ({
     return (
         <OutOfScope
             catalogue={catalogue}
+            apiVersion={apiVersion}
             place={place?.ref ?? null}
             onRun={onRun}
             onStartNew={onStartNew}

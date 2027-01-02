@@ -8,6 +8,7 @@
  */
 
 import { asRecord } from '../asRecord.ts';
+import type { ValueAxis } from '../chat/widgets.ts';
 import { readDescription, type Description } from './description.ts';
 import { readHeld, type HeldPeriod, type Source, type SpecRef } from './wire.ts';
 
@@ -159,8 +160,14 @@ export type PayloadPoint = { period: string; value: number | null; status?: stri
 export type PayloadSeries = { label: string; unit?: PayloadUnit; points: PayloadPoint[] };
 
 /** A line or bar chart's resolved series. `entityPeriod` is set on an
- *  entity-mode bar chart: one bar per series, every bar at that period. */
-export type PayloadChart = { series: PayloadSeries[]; entityPeriod?: string };
+ *  entity-mode bar chart: one bar per series, every bar at that period.
+ *  `ordinal` is the payload's own word that the values are ranks. */
+export type PayloadChart = {
+    series: PayloadSeries[];
+    entityPeriod?: string;
+    ordinal?: true;
+    valueAxis?: ValueAxis;
+};
 
 export type PayloadTableRow = {
     dimensions: Record<string, string>;
@@ -218,6 +225,19 @@ const envelopeComponent = (payload: UnknownRecord | null | undefined, types: str
         : undefined;
 };
 
+// A line names its value axis `y_axis`, and bars `value_axis`.
+const asValueAxis = (component: UnknownRecord): ValueAxis | undefined => {
+    const stated = asRecord(component['y_axis'] ?? component['value_axis']);
+    const { min, max } = asRecord(stated?.['range']) ?? {};
+    const axis: ValueAxis = {
+        ...(stated?.['scale'] === 'log' && { log: true }),
+        ...(typeof min === 'number' && { min }),
+        ...(typeof max === 'number' && { max }),
+    };
+
+    return Object.keys(axis).length > 0 ? axis : undefined;
+};
+
 /** The resolved series of a `line_chart` or `bar_chart` envelope component,
  *  in payload order. Undefined for any other payload, including the older
  *  `stored_intent` shape, which carries no points. */
@@ -237,10 +257,16 @@ export const payloadChart = (
         return undefined;
     }
 
+    const valueAxis = asValueAxis(component);
     const axis = asRecord(component['category_axis']);
     const entityPeriod = axis?.['mode'] === 'entity' ? nonBlank(axis['period']) : undefined;
 
-    return entityPeriod ? { series, entityPeriod } : { series };
+    return {
+        series,
+        ...(entityPeriod ? { entityPeriod } : {}),
+        ...(payload?.['ordinal'] === true ? { ordinal: true } : {}),
+        ...(valueAxis && { valueAxis }),
+    };
 };
 
 /** The resolved columns and rows of a `table` envelope component.
@@ -351,6 +377,8 @@ export type PayloadProvenance = {
     // Periods the data holds that are partial or projected.
     held: HeldPeriod[];
     leftOut: string[];
+    // The codes of the warnings `leftOut` words, of those that name one.
+    leftOutCodes: string[];
 };
 
 const asSource = (value: unknown): Source | undefined => {
@@ -385,6 +413,11 @@ export const payloadProvenance = (
 
     const freshness = asRecord(provenance['freshness']);
     const warnings = provenance['warnings'];
+    const gaps = (Array.isArray(warnings) ? warnings : [])
+        .map(asRecord)
+        .filter((warning) => warning?.['kind'] === 'coverage_gap' && nonBlank(warning['detail']));
+    const texts = (key: 'detail' | 'code') =>
+        gaps.map((gap) => nonBlank(gap?.[key])).filter((text) => text !== undefined);
 
     return {
         citation: nonBlank(provenance['citation']) ?? null,
@@ -392,11 +425,8 @@ export const payloadProvenance = (
         dataThrough: nonBlank(freshness?.['data_through']) ?? null,
         lastRefreshed: nonBlank(freshness?.['last_refreshed']) ?? null,
         held: readHeld(freshness?.['held']),
-        leftOut: (Array.isArray(warnings) ? warnings : [])
-            .map(asRecord)
-            .filter((warning) => warning?.['kind'] === 'coverage_gap')
-            .map((warning) => nonBlank(warning?.['detail']))
-            .filter((detail) => detail !== undefined),
+        leftOut: texts('detail'),
+        leftOutCodes: texts('code'),
     };
 };
 
@@ -416,6 +446,32 @@ export const warnDescriptionRefused = (
         reason,
     });
 };
+
+// `description` with the unit its card's `rows` name, where it states none.
+// A gap at `about.unit` says that the rows are in several units.
+const withRowsUnit = (description: unknown, rows: unknown): unknown => {
+    const stated = asRecord(description);
+    const about = asRecord(stated?.['about']);
+    const gaps = stated?.['gaps'];
+    const label = Array.isArray(rows) ? nonBlank(asRecord(rows[0])?.['unit_label']) : undefined;
+
+    return about?.['unit'] === null && label && Array.isArray(gaps) && !gaps.includes('about.unit')
+        ? { ...stated, about: { ...about, unit: { label } } }
+        : description;
+};
+
+/** `payload` with the `description` its card's body states beside it, where
+ *  dfo-apis' v2 card reads and drawings put it. A body with none leaves the
+ *  payload as it is, its own `description` included. A description with no
+ *  unit takes the `unit_label` of the body's `rows`. */
+export const describedPayload = (
+    payload: UnknownRecord,
+    description: unknown,
+    rows?: unknown,
+): UnknownRecord =>
+    description === undefined || description === null
+        ? payload
+        : { ...payload, description: withRowsUnit(description, rows) };
 
 /** The envelope's stored `description` as the reader takes it: read, or
  *  refused with the reason. Undefined for a payload without one, such as a
@@ -439,6 +495,16 @@ export const payloadDescription = (
 
     return read;
 };
+
+/** The description of a component frame, stated beside its payload or in it
+ *  (`payloadDescription`). */
+export const frameDescription = (frame: {
+    payload?: UnknownRecord | null;
+    description?: unknown;
+}): DescriptionRead | undefined =>
+    frame.payload
+        ? payloadDescription(describedPayload(frame.payload, frame.description))
+        : undefined;
 
 /** The description a read holds; undefined when it is absent or refused. */
 export const describedBy = (read: DescriptionRead | undefined): Description | undefined =>

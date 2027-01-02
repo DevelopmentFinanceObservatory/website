@@ -5,10 +5,8 @@
  * Resolve: POST + `Accept: text/event-stream` parsed off a ReadableStream
  * (EventSource can't POST).
  *
- * Base URL: same-origin '/api/search/*' everywhere — nginx routes it to :8083 in
- * the container, and next.config.mjs rewrites it to the local engine in dev,
- * so no CORS setup is needed. Override NEXT_PUBLIC_SEARCH_API_BASE only to hit a
- * remote engine origin directly.
+ * The browser uses the site's legacy search routes. NEXT_PUBLIC_SEARCH_API_BASE
+ * sends development requests to an engine origin directly.
  *
  * The SSE event types below are hand-written, since the OpenAPI document does
  * not describe the stream. The response, slot key and Datasets door types come
@@ -38,10 +36,15 @@ import type {
     Spec as WireSpec,
 } from '@developmentfinance/client/wire';
 
+import { asRecord } from '../asRecord.ts';
+import { SEARCH_BASE } from './browserBase.ts';
+import { shareRefused, type ShareRefused } from './shareMessage.ts';
+import type { SearchShareRef } from './searchShare.ts';
+import { legacySearchHref } from './legacySearchPath.ts';
 import { datasetsFetch } from './datasetsFetch.ts';
 import { pollOperation } from './operationPoll.ts';
 import type { OperationProgress } from './operationPoll';
-import { parsePlaceCatalogue, type PlaceCatalogue } from './catalogue.ts';
+import { refusalRetryable } from './refusalRetryable.ts';
 import { studioRoute } from './studioRoute.ts';
 import {
     outcomeFromDocument,
@@ -78,8 +81,15 @@ import {
     type StudioRoute,
     type Warning,
 } from './types.ts';
+import {
+    isWithdrawnRefusal,
+    isWithdrawnReply,
+    namedWithdrawal,
+    THIS_VERSION_WITHDRAWN,
+    withdrawal,
+} from './withdrawn.ts';
 
-export const SEARCH_BASE = process.env.NEXT_PUBLIC_SEARCH_API_BASE ?? '';
+export { SEARCH_BASE };
 
 export type { SlotKey };
 
@@ -702,8 +712,13 @@ function withRoute(body: any) {
  * Incremental SSE frame parser. Feed it decoded text chunks (any split points);
  * it calls onFrame(eventName, data) per complete frame. Comment lines (": ping"
  * heartbeats) are skipped; multiple data: lines join with '\n' per the SSE spec.
+ * Text held for a frame not yet ended past `maxPending` characters throws a
+ * FrameTooLongError.
  */
-export function makeSseParser(onFrame: (event: string, data: string) => void) {
+export function makeSseParser(
+    onFrame: (event: string, data: string) => void,
+    maxPending: number = Infinity,
+) {
     let buf = '';
     return (chunk: string) => {
         buf += chunk;
@@ -725,7 +740,16 @@ export function makeSseParser(onFrame: (event: string, data: string) => void) {
             }
             if (data.length) onFrame(event, data.join('\n'));
         }
+        if (buf.length > maxPending) throw new FrameTooLongError(maxPending);
     };
+}
+
+/** A frame that ran past the parser's `maxPending` characters unended. */
+export class FrameTooLongError extends Error {
+    constructor(maxPending: number) {
+        super(`An event stream frame ran past ${maxPending} characters without ending.`);
+        this.name = 'FrameTooLongError';
+    }
 }
 
 /** Error `detail` as a display string. FastAPI validation failures send
@@ -746,6 +770,8 @@ export type ApiError = Error & {
      *  re-deriving it from the message text. */
     status?: number;
     code?: ProblemDetails['code'] | null;
+    /** Whether asking again can succeed (refusalRetryable). */
+    retryable?: boolean;
     pointer?: ProblemDetails['pointer'];
     /** `over_ceiling` only: which ceiling was hit, and the two numbers that
      *  let the message say so plainly instead of in prose. `candidate_window`
@@ -761,10 +787,12 @@ export type ApiError = Error & {
  *  alongside type/title/status/detail/trace_id (verified live, 2026-09-08),
  *  attached to the Error every non-2xx JSON response throws or emits as, the
  *  same way `detailText` turns `detail` into the message. */
-function apiError(body: any, status: number): ApiError {
+function apiError(answer: any, status: number): ApiError {
+    const body = namedWithdrawal(answer);
     const err = new Error(detailText(body, status)) as ApiError;
     err.status = status;
     err.code = body?.code ?? null;
+    err.retryable = refusalRetryable(body, status);
     err.pointer = body?.pointer ?? null;
     err.ceilingKind = body?.ceiling_kind ?? null;
     err.count = typeof body?.count === 'number' ? body.count : null;
@@ -813,7 +841,7 @@ export async function entityOptions(
     req: EntityOptionsRequest,
     signal?: AbortSignal,
 ): Promise<{ options: EntityOption[]; truncated: boolean }> {
-    const res = await fetch(`${SEARCH_BASE}/api/search/options`, {
+    const res = await fetch(legacySearchHref('/api/search/options', SEARCH_BASE), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -891,7 +919,7 @@ export async function mintDataset(
      *  synchronous 200). */
     onProgress?: (progress: OperationProgress) => void,
 ): Promise<{ artifacts: DatasetArtifact[]; manifest: Manifest | null }> {
-    const res = await datasetsFetch(`${SEARCH_BASE}/api/datasets`, {
+    const res = await datasetsFetch(legacySearchHref('/api/datasets', SEARCH_BASE), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -914,34 +942,21 @@ export async function mintDataset(
         throw apiError(body, res.status);
     }
     if (res.status === 202) {
-        const manifest = await pollOperation(body.operation, { onProgress, signal });
+        const manifest = await pollOperation(body.operation, {
+            fetchImpl: (path, pollSignal) =>
+                datasetsFetch(legacySearchHref(path, SEARCH_BASE), {
+                    cache: 'no-store',
+                    signal: pollSignal,
+                }),
+            onProgress,
+            signal,
+        });
 
         return { artifacts: manifest?.artifacts ?? [], manifest };
     }
     const manifest: Manifest | null = body;
 
     return { artifacts: manifest?.artifacts ?? [], manifest };
-}
-
-/** One country's search catalogue (GET /api/search/catalogue?place=): its
- *  counts, and the examples with data there, filled with it. Null when the
- *  API counts no such country or the read fails. A place-scoped starting
- *  point then shows its scope line without counts; a declined answer offers
- *  the whole catalogue's examples. */
-export async function fetchSearchCatalogue(
-    place: string,
-    signal?: AbortSignal,
-): Promise<PlaceCatalogue | null> {
-    try {
-        const res = await fetch(
-            `${SEARCH_BASE}/api/search/catalogue?${new URLSearchParams({ place })}`,
-            { signal },
-        );
-
-        return res.ok ? parsePlaceCatalogue(await res.json()) : null;
-    } catch {
-        return null;
-    }
 }
 
 /** One output option's state. Only `available` may be offered; `partial` is offerable but
@@ -974,13 +989,17 @@ export type DatasetOptionsDocument = Pick<OptionsEnvelope, 'output_options' | 'c
  * registered spec, such as the frame behind a Studio card. It materialises
  * the frame to answer, so the panel asks only when the download options open
  * or a remembered extra column must be checked against the extras the answer
- * offers. Null on any refusal or failure.
+ * offers. 'withdrawn' when the refusal says the data was withdrawn, and null
+ * on any other refusal or failure.
  */
 export async function fetchDatasetOptions(
     req: { spec_id: string; definition?: any },
     signal?: AbortSignal,
-): Promise<DatasetOptionsDocument | null> {
-    const url = `${SEARCH_BASE}/api/datasets/${encodeURIComponent(req.spec_id)}/options`;
+): Promise<DatasetOptionsDocument | 'withdrawn' | null> {
+    const url = legacySearchHref(
+        `/api/datasets/${encodeURIComponent(req.spec_id)}/options`,
+        SEARCH_BASE,
+    );
 
     try {
         const res = req.definition
@@ -993,7 +1012,7 @@ export async function fetchDatasetOptions(
             : await datasetsFetch(url, { signal });
 
         if (!res.ok) {
-            return null;
+            return (await isWithdrawnReply(res)) ? 'withdrawn' : null;
         }
 
         const body = (await res.json()) as DatasetOptionsDocument | null;
@@ -1026,7 +1045,7 @@ export async function fetchDefinitionMembers(
     signal?: AbortSignal,
 ): Promise<DefinitionMembers> {
     const res = await datasetsFetch(
-        `${SEARCH_BASE}/api/datasets/${encodeURIComponent(req.spec_id)}/members`,
+        legacySearchHref(`/api/datasets/${encodeURIComponent(req.spec_id)}/members`, SEARCH_BASE),
         {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1058,7 +1077,7 @@ export const DEFAULT_STALL_TIMEOUT_MS = 45000;
  *  if the timer wins; otherwise resolves the read result (or rejects with
  *  whatever reader.read() rejected with, e.g. AbortError on a user abort) and
  *  clears the timer either way, so nothing outlives one iteration. */
-function readOrStall(
+export function readOrStall(
     reader: ReadableStreamDefaultReader<Uint8Array>,
     ms: number,
 ): Promise<ReadableStreamReadResult<Uint8Array> | 'stalled'> {
@@ -1112,7 +1131,7 @@ export async function resolveStream(
     signal?: AbortSignal,
     stallTimeoutMs: number = DEFAULT_STALL_TIMEOUT_MS,
 ): Promise<void> {
-    const res = await fetch(`${SEARCH_BASE}/api/search/resolve`, {
+    const res = await fetch(legacySearchHref('/api/search/resolve', SEARCH_BASE), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         body: JSON.stringify(req),
@@ -1208,6 +1227,7 @@ export async function resolveStream(
 export type SearchShareMode = 'live' | 'snapshot';
 
 export type OpenedSearchShare = {
+    withdrawnParts?: number[];
     id: string;
     mode: SearchShareMode;
     query: string;
@@ -1235,7 +1255,7 @@ export type OpenedSearchShare = {
 /** Mints a share link for the definite parts on screen: its id, or the
  *  platform's refusal code (`over_ceiling`, …), read from the
  *  `platform_code` of a `platform_refused` problem document — `null` code
- *  for any other failure of the request. */
+ *  for any other failure of the request — and whether a retry can succeed. */
 export async function createSearchShare(req: {
     mode: SearchShareMode;
     query: string;
@@ -1248,7 +1268,7 @@ export async function createSearchShare(req: {
         operations: Operation[];
         definition: unknown;
     }[];
-}): Promise<{ id: string } | { refused: string | null }> {
+}): Promise<{ id: string } | ShareRefused> {
     try {
         const res = await fetch('/api/share', {
             method: 'POST',
@@ -1262,14 +1282,14 @@ export async function createSearchShare(req: {
         }
 
         // Only a `platform_refused` problem carries the platform's code.
-        return {
-            refused:
-                body?.code === 'platform_refused' && typeof body.platform_code === 'string'
-                    ? body.platform_code
-                    : null,
-        };
+        return shareRefused(
+            body,
+            body?.code === 'platform_refused' && typeof body.platform_code === 'string'
+                ? body.platform_code
+                : null,
+        );
     } catch {
-        return { refused: null };
+        return shareRefused(null, null);
     }
 }
 
@@ -1279,8 +1299,48 @@ export async function fetchSearchShare(
 ): Promise<OpenedSearchShare | null> {
     try {
         const res = await fetch(`/api/share/${encodeURIComponent(id)}`, { signal });
+        const shared = res.ok
+            ? ((await res.json()) as OpenedSearchShare & {
+                  identityVersion?: number;
+                  v1Refs?: SearchShareRef[];
+              })
+            : null;
 
-        return res.ok ? ((await res.json()) as OpenedSearchShare) : null;
+        if (shared?.identityVersion !== 2) {
+            return shared;
+        }
+
+        // The v1 page resubmits all parts together. Older snapshots can
+        // include derived definitions and v2 identities in the fallback
+        // parts. Either can invalidate the entire request on a v1 API.
+        const refs = shared.v1Refs
+            ?.map((ref) =>
+                ref.variableText?.trim() ? ref : { ...ref, variableText: shared.query },
+            )
+            .filter((ref) => {
+                const { entry } = ref;
+                const identity = asRecord(entry ? entry.identity : ref.identity);
+
+                return (
+                    (entry ? entry.variable_text : ref.variableText)?.trim() &&
+                    identity &&
+                    identity['shape'] &&
+                    !('inputs' in identity || 'steps' in identity) &&
+                    (identity['identity_version'] === undefined ||
+                        identity['identity_version'] === 'spec1')
+                );
+            });
+
+        return refs && (refs.length || shared.withdrawnParts?.length)
+            ? {
+                  id: shared.id,
+                  mode: shared.mode,
+                  query: shared.query,
+                  createdAt: shared.createdAt,
+                  ...(shared.withdrawnParts && { withdrawnParts: shared.withdrawnParts }),
+                  refs,
+              }
+            : null;
     } catch {
         return null;
     }
@@ -1289,8 +1349,10 @@ export async function fetchSearchShare(
 export type VersionLinkResult =
     | VersionLinkOutcome
     // The Datasets API knows no such version or spec, or the version has
-    // expired or been revoked (404 / 410).
+    // expired (404 / 410).
     | { kind: 'gone' }
+    // The version's data was withdrawn (410 `snapshot_revoked`).
+    | { kind: 'withdrawn' }
     | { kind: 'failed' };
 
 /** Reads a version link's definition from the Datasets API, as the share it
@@ -1300,15 +1362,14 @@ export async function fetchVersionLink(
     signal?: AbortSignal,
 ): Promise<VersionLinkResult> {
     const spec = encodeURIComponent(link.specId);
-    const url = link.contentVersion
-        ? `${SEARCH_BASE}/api/datasets/${spec}/${encodeURIComponent(link.contentVersion)}`
-        : `${SEARCH_BASE}/api/datasets/${spec}/options`;
+    const member = link.contentVersion ? encodeURIComponent(link.contentVersion) : 'options';
+    const url = legacySearchHref(`/api/datasets/${spec}/${member}`, SEARCH_BASE);
 
     try {
         const res = await datasetsFetch(url, { signal });
 
         if (res.status === 404 || res.status === 410) {
-            return { kind: 'gone' };
+            return { kind: (await isWithdrawnReply(res)) ? 'withdrawn' : 'gone' };
         }
 
         const outcome = res.ok
@@ -1355,15 +1416,19 @@ const sleep = (ms: number, signal: AbortSignal) =>
 /**
  * Asks the site to pin a version it just downloaded (POST /api/download-pin,
  * which holds the principal): the version, so the version link in the
- * bundle keeps opening. A network error or a 5xx answer is retried after
+ * bundle keeps opening. A `/v2` download sends `keep`, the digest its version
+ * is kept by (keepDigest in versionRequest.ts). A network error or a 5xx answer is retried after
  * each delay in `retryDelaysMs`; a 4xx answer is final. A timeout is final
  * too: the server remembers a version while its pin runs, so a retry would
  * get an instant 204 and report a pin that has not happened. Resolves to
- * 'pinned' or 'failed' and never rejects, so the download that called it is
- * never lost to it. A final failure is logged here, an abort by `signal` is not.
+ * 'pinned' or 'failed', so a pin that fails never loses the download that
+ * called it. A final failure is logged here, an abort by `signal` is not. It
+ * rejects only when the refusal says the version was withdrawn, with the
+ * `withdrawal` whose sentence the route's detail holds: the file link is
+ * refused as well, so the caller fails the download in place of opening it.
  */
 export async function pinDownloadedVersion(
-    req: { specId: string; contentVersion: string; definition: unknown },
+    req: { specId: string; contentVersion: string; definition: unknown; keep?: string },
     {
         signal,
         retryDelaysMs = PIN_RETRY_DELAYS_MS,
@@ -1376,6 +1441,7 @@ export async function pinDownloadedVersion(
 
     for (let attempt = 0; ; attempt += 1) {
         let failure: unknown;
+        let withdrawn: Error | null = null;
 
         if (signal?.aborted) {
             return 'failed';
@@ -1396,7 +1462,16 @@ export async function pinDownloadedVersion(
             if (res.status < 500) {
                 console.warn('Version pin refused', res.status);
 
-                return 'failed';
+                const body = asRecord(await res.json().catch(() => null));
+
+                if (!isWithdrawnRefusal(body)) {
+                    return 'failed';
+                }
+
+                withdrawn =
+                    body?.['detail'] === THIS_VERSION_WITHDRAWN
+                        ? withdrawal(THIS_VERSION_WITHDRAWN)
+                        : withdrawal();
             }
 
             failure = new Error(`Version pin answered ${res.status}`);
@@ -1412,6 +1487,10 @@ export async function pinDownloadedVersion(
             }
 
             failure = error;
+        }
+
+        if (withdrawn) {
+            throw withdrawn;
         }
 
         const delay = retryDelaysMs[attempt];
@@ -1437,22 +1516,33 @@ export async function pinDownloadedVersion(
 /** Shown beside a finished download whose version pin failed. */
 export const PIN_FAILED_NOTE = 'The dataset link in the file stays open for at least 30 days.';
 
+/** Shown beside a finished `/v2` bundle download whose version was not
+ *  kept, which then lasts only as long as the API holds an unkept version. */
+export const KEEP_FAILED_NOTE =
+    'The dataset link in the file may stop opening: this version was not kept.';
+
 /**
  * A snapshot share's frozen observations, as dfo-apis serves them from the
  * pinned snapshot: `GET /api/datasets/{spec_id}/{content_version}/observations`
- * through the same-origin Datasets proxy. Null on any failure (a 404, or a 410
- * `artifact_expired` / `snapshot_revoked`).
+ * through the same-origin Datasets proxy. 'withdrawn' when the refusal says the
+ * version's data was withdrawn, and null on any other failure.
  */
 export async function fetchSnapshotObservations(
     specId: string,
     contentVersion: string,
-): Promise<SpecObservations | null> {
+    signal?: AbortSignal,
+): Promise<SpecObservations | 'withdrawn' | null> {
     try {
         const res = await datasetsFetch(
-            `/api/datasets/${encodeURIComponent(specId)}/${encodeURIComponent(contentVersion)}/observations`,
+            legacySearchHref(
+                `/api/datasets/${encodeURIComponent(specId)}/${encodeURIComponent(contentVersion)}/observations`,
+            ),
+            { signal },
         );
 
-        return res.ok ? ((await res.json()) as SpecObservations) : null;
+        if (res.ok) return (await res.json()) as SpecObservations;
+
+        return (await isWithdrawnReply(res)) ? 'withdrawn' : null;
     } catch {
         return null;
     }

@@ -80,9 +80,32 @@ test('a snapshot whose frames expired is made again with every card stored', asy
     }
 });
 
+test('a share made again and refused for withdrawn data is not made a third time', async () => {
+    const request = { saved, kind: 'conversation' as const, mode: 'snapshot' as const };
+    const share = studioShareBody(request);
+    const answers = [frameUnavailable('expired', true), frameUnavailable('revoked', false)];
+    let creates = 0;
+
+    assert.ok(!('unslotted' in share));
+    await assert.rejects(
+        makeStudioShare(request, share, (body) =>
+            createShare(
+                {
+                    base: 'https://apis.example',
+                    fetch: async () => answers[creates++]!,
+                    nameCaller: () => {},
+                },
+                body,
+            ),
+        ),
+        { code: 'version_withdrawn', causeCode: 'revoked' },
+    );
+    assert.equal(creates, 2);
+});
+
 test('a share refused for any reason but an expired frame is not made again', async () => {
-    const refusals: [string, Response, string | undefined][] = [
-        ['revoked', frameUnavailable('revoked', false), 'revoked'],
+    const refusals: [string, Response, string | undefined, string?][] = [
+        ['revoked', frameUnavailable('revoked', false), 'revoked', 'version_withdrawn'],
         ['quarantined', frameUnavailable('quarantined', false), 'quarantined'],
         ['recipe_pending', frameUnavailable('recipe_pending', true), 'recipe_pending'],
         ['unknown', frameUnavailable('unknown', false), 'unknown'],
@@ -90,10 +113,11 @@ test('a share refused for any reason but an expired frame is not made again', as
             'allowance_exhausted',
             Response.json({ code: 'allowance_exhausted', retryable: true }, { status: 429 }),
             undefined,
+            'allowance_exhausted',
         ],
     ];
 
-    for (const [name, refusal, cause] of refusals) {
+    for (const [name, refusal, cause, code = 'frame_unavailable'] of refusals) {
         const request = { saved, kind: 'conversation' as const, mode: 'snapshot' as const };
         const share = studioShareBody(request);
         const { backend, bodies } = backendOf(refusal);
@@ -105,7 +129,7 @@ test('a share refused for any reason but an expired frame is not made again', as
         ).catch((error: unknown) => error);
 
         assert.ok(refused instanceof SharesError, name);
-        assert.equal(refused.code, cause ? 'frame_unavailable' : 'allowance_exhausted', name);
+        assert.equal(refused.code, code, name);
         assert.equal(refused.causeCode, cause, name);
         assert.equal(bodies.length, 1, name);
     }

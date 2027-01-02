@@ -9,6 +9,7 @@ import { clientIp, countAnonymous, forward, STUDIO_API_BASE } from '@/lib/proxy/
 import { STUDIO_HEADERS } from '@/lib/proxy/headers';
 import { notFoundProblem, problem, requestInvalidProblem } from '@/lib/proxy/problem';
 import { studioIdentity } from '@/lib/proxy/studioIdentity';
+import { guestStudioEnabled, verifiedStudioGuest } from '@/lib/studio/guestAccess';
 import {
     checkStudioOwner,
     maxStudioBodyBytes,
@@ -67,6 +68,17 @@ const ownerProblem = (refusal: StudioOwnerRefusal, rate: Record<string, string>)
             });
         case 'not_found':
             return notFoundWith('There is no such conversation.', rate);
+        case 'gone':
+            // The harness's own words for a conversation it does not hold
+            // (isSessionGone), on which the page goes on as a fork.
+            return problem({
+                status: 404,
+                code: 'not_found',
+                detail: 'There is no such conversation.',
+                retryable: false,
+                headers: rate,
+                extra: { error: 'not_found', pointer: '/conversation_id' },
+            });
         case 'unavailable':
             return problem({
                 status: 503,
@@ -238,7 +250,28 @@ export const studioProxy =
             return spendPrompt(counterDb, prompter);
         };
 
-        return meterTurn(spend, giveBack, (admitTurn) =>
-            forward(req, { ...options, admit: () => admitOwner(admitTurn) }),
+        return meterTurn(spend, giveBack, req.signal, (admitTurn, onUpstream) =>
+            forward(req, {
+                ...options,
+                onUpstream,
+                admit: () =>
+                    admitOwner(async () => {
+                        if (
+                            guestStudioEnabled() &&
+                            !(await readUserId()) &&
+                            !verifiedStudioGuest(req.headers)
+                        ) {
+                            return problem({
+                                status: 403,
+                                code: 'guest_verification_required',
+                                detail: 'Verify your guest access before starting a Studio turn.',
+                                retryable: false,
+                                headers: limitHeaders,
+                            });
+                        }
+
+                        return admitTurn();
+                    }),
+            }),
         );
     };

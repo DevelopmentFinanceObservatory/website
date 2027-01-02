@@ -44,7 +44,7 @@ import { latestTurn, mayTakeFocus, sentArrived } from '@/lib/studio/cardPageChan
 import { cardPageView, type CardPageView, type MeasureRow } from '@/lib/studio/cardPageView';
 import { standingFor } from '@/lib/studio/cardIdentity';
 import { replacedChain } from '@/lib/studio/cardReplace';
-import { localDay } from '@/lib/studio/descriptionBlocks';
+import { snapshotAsOfOf, utcDay } from '@/lib/studio/descriptionBlocks';
 import { approvedPlans, type PlanLinks } from '@/lib/studio/planLink';
 import type { Widget } from '@/lib/chat/widgets';
 import { cardUnitChange } from '@/lib/studio/cardUnit';
@@ -247,7 +247,7 @@ const CardPage = ({ id }: { id: string }) => {
     );
 
     const offers = useMemo(() => (widget ? changeOffers(widget) : []), [widget]);
-    const citedId = typeof panels.infoCiteLink === 'object' ? panels.infoCiteLink.id : undefined;
+    const cited = typeof panels.infoCiteLink === 'object' ? panels.infoCiteLink : undefined;
     const view = useMemo(
         () =>
             widget
@@ -255,8 +255,9 @@ const CardPage = ({ id }: { id: string }) => {
                       widget,
                       title,
                       options: {
-                          retrievedOn: localDay(new Date()),
-                          snapshotUrl: snapshotUrl(citedId),
+                          retrievedOn: utcDay(new Date()),
+                          snapshotUrl: snapshotUrl(cited?.id),
+                          snapshotAsOf: snapshotAsOfOf(cited),
                           canShare: true,
                       },
                       messages: chat.messages,
@@ -265,7 +266,7 @@ const CardPage = ({ id }: { id: string }) => {
                       offers,
                   })
                 : null,
-        [widget, title, citedId, chat.messages, chat.activity, planOf, approved, offers],
+        [widget, title, cited, chat.messages, chat.activity, planOf, approved, offers],
     );
 
     // Each offer's status, and that of a change whose refusal withdrew its
