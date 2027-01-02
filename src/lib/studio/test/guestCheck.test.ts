@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { guestAccess, guestCheckEnd, retryGuestCheck, setGuestCheck } from '../guestCheck.ts';
+import { guestAccess, retryGuestCheck, setGuestCheck } from '../guestCheck.ts';
 
 const settled = async (promise: Promise<unknown>) => {
     const waiting = Symbol();
@@ -25,7 +25,6 @@ test('a question waits through failed checks, and a Stop or leaving drops it', a
     assert.equal(await settled(question), 'waiting');
     setGuestCheck('failed');
     assert.equal(await settled(question), 'waiting');
-    await guestCheckEnd(new AbortController().signal);
     stop.abort();
     assert.equal(await settled(stopped), false);
     retryGuestCheck();
@@ -38,4 +37,9 @@ test('a question waits through failed checks, and a Stop or leaving drops it', a
     setGuestCheck('pending');
     setGuestCheck('passed');
     assert.equal(await settled(left), false);
+
+    setGuestCheck('pending');
+    const refused = guestAccess(new AbortController().signal);
+    setGuestCheck('limited');
+    assert.equal(await settled(refused), false);
 });

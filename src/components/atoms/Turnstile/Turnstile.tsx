@@ -21,6 +21,15 @@ const SCRIPT_TIMEOUT_MS = 15_000;
 // next/script keeps a failed load, so a later mount could not try again.
 let loading: Promise<void> | null = null;
 let failures = 0;
+
+// The next mount asks for the script again.
+const dropLoad = (load: Promise<void>) => {
+    if (loading === load) {
+        loading = null;
+        failures += 1;
+    }
+};
+
 const loadTurnstile = (): Promise<void> =>
     (loading ??= new Promise((resolve, reject) => {
         const script = document.createElement('script');
@@ -28,27 +37,10 @@ const loadTurnstile = (): Promise<void> =>
         // The browser joins a request for the same address to one that hangs.
         script.src = failures ? `${SCRIPT_SRC}&retry=${failures}` : SCRIPT_SRC;
         script.async = true;
-
-        const fail = () => {
-            clearTimeout(timer);
-            script.remove();
-            loading = null;
-            failures += 1;
-            reject(new Error('The Turnstile script did not load.'));
-        };
-        const timer = setTimeout(fail, SCRIPT_TIMEOUT_MS);
-
-        script.onerror = fail;
-        script.onload = () => {
-            // A content blocker can answer with an empty script.
-            if (!window.turnstile) {
-                fail();
-                return;
-            }
-
-            clearTimeout(timer);
-            resolve();
-        };
+        script.onerror = () => reject(new Error('The Turnstile script did not load.'));
+        // A content blocker can answer with an empty script.
+        script.onload = () =>
+            window.turnstile ? resolve() : reject(new Error('The Turnstile script is empty.'));
         document.head.append(script);
     }));
 
@@ -98,18 +90,25 @@ const Turnstile = ({ siteKey, onToken, onUnavailable, onInteraction }: Turnstile
 
     useEffect(() => {
         let left = false;
+        const load = loadTurnstile();
+        const fail = () => {
+            clearTimeout(timer);
+            dropLoad(load);
 
-        loadTurnstile().then(
-            () => {
-                if (!left) render();
-            },
-            () => {
-                if (!left) handlers.current.onUnavailable();
-            },
-        );
+            if (!left) handlers.current.onUnavailable();
+        };
+        const timer = setTimeout(fail, SCRIPT_TIMEOUT_MS);
+
+        // A script later than the limit still draws the widget.
+        load.then(() => {
+            clearTimeout(timer);
+
+            if (!left) render();
+        }, fail);
 
         return () => {
             left = true;
+            clearTimeout(timer);
 
             if (widget.current) {
                 window.turnstile?.remove(widget.current);

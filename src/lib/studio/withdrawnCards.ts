@@ -9,7 +9,6 @@ import { isWithdrawnVersion } from '../search/withdrawn.ts';
 import type { ActivityEntry } from './activity.ts';
 import { messageTurns } from './activityView.ts';
 import { gateOf } from './gate.ts';
-import { guestCheckEnd } from './guestCheck.ts';
 import { heldDataCard, LIVE_REFRESH_CONCURRENCY } from './liveCards.ts';
 import { widgetTitle } from './widgetTitle.ts';
 
@@ -86,9 +85,6 @@ export const withdrawnData = async (
     onAnswer: (href: string, gone: boolean) => void = () => {},
     fetchImpl: Fetch = globalFetch,
 ): Promise<string[]> => {
-    // A guest's own card answers only once the guest is known.
-    await guestCheckEnd(AbortSignal.timeout(CHECK_TIMEOUT_MS));
-
     const gate = gateOf(LIVE_REFRESH_CONCURRENCY);
 
     const checked = await Promise.all(

@@ -202,6 +202,9 @@ export const createStallWatch = (onChange: (stalled: boolean) => void, ms = STAL
 // The transcript note for a turn stopped before it said anything.
 export const STOPPED_NOTE = '_Stopped._';
 
+// The transcript note for a question the bot check kept from leaving.
+export const NOT_SENT_NOTE = '_Not sent._';
+
 /**
  * What a stopped turn's bot message shows when nothing reached it: the
  * preamble the line was showing, else {@link STOPPED_NOTE}.

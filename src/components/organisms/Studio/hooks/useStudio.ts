@@ -73,7 +73,7 @@ import {
     citeLinkOnce,
     logRefusedDescriptions,
 } from '@/lib/studio/infoPanel';
-import { guestCheckBlocks, readGuestCheck } from '@/lib/studio/guestCheck';
+import { guestCheckBlocks, guestCheckClear, readGuestCheck } from '@/lib/studio/guestCheck';
 import { useGuestCheck } from '@/lib/studio/useGuestCheck';
 import {
     addGuestPrompts,
@@ -533,7 +533,13 @@ export const useStudio = ({
     // they were sent.
     const reopeningRef = useRef(false);
 
+    const guestCheck = useGuestCheck();
+    const checked = guestCheckClear(guestCheck);
+
     useEffect(() => {
+        // A question that waits for the bot check is not sent yet.
+        if (!checked && !reopeningRef.current) return;
+
         const spent = Math.max(0, sentCount - sentRef.current);
         const refunded = Math.max(0, refundedCount - refundedRef.current);
 
@@ -549,7 +555,7 @@ export const useStudio = ({
         if (guest && spent !== refunded) {
             addGuestUsed(spent - refunded);
         }
-    }, [guest, sentCount, refundedCount]);
+    }, [guest, checked, sentCount, refundedCount]);
 
     // Queued prompts hold their place in the limit until sent or removed.
     const outOfPrompts = guestOutOfPrompts({
@@ -557,7 +563,7 @@ export const useStudio = ({
         used: guestUsed + conversation.queued.length,
         allowance: guestPrompts,
     });
-    const walled = guestCheckBlocks(useGuestCheck()) || outOfPrompts;
+    const walled = guestCheckBlocks(guestCheck) || outOfPrompts;
     // Every prompt (landing, follow-up, card menu, a clicked chip) goes
     // through here: past the limit a guest's is dropped, the rest are counted
     // as usage (turn, intent and a typed prompt's length, never the text). A

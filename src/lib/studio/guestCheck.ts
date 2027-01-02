@@ -36,32 +36,22 @@ export const guestCheckBlocks = ({ status }: GuestCheck): boolean =>
 export const guestCheckClear = ({ status }: GuestCheck): boolean =>
     status === 'none' || status === 'passed';
 
-// The status that ends the wait, or null once `signal` aborts.
-const waitFor = (
-    ended: (status: GuestCheckStatus) => boolean,
-    signal: AbortSignal,
-): Promise<GuestCheckStatus | null> =>
+/** Waits for the check to pass, through failed ones that are tried again.
+ *  False once it ends without a way to try again, `signal` aborts, or the
+ *  visitor leaves the Studio. */
+export const guestAccess = (signal: AbortSignal): Promise<boolean> =>
     new Promise((resolve) => {
         const onChange = () => {
-            if (!signal.aborted && !ended(check.status)) return;
+            const waiting = check.status === 'pending' || check.status === 'failed';
+
+            if (waiting && !signal.aborted) return;
 
             unsubscribe();
             signal.removeEventListener('abort', onChange);
-            resolve(signal.aborted ? null : check.status);
+            resolve(!signal.aborted && check.status === 'passed');
         };
         const unsubscribe = subscribeGuestCheck(onChange);
 
         signal.addEventListener('abort', onChange);
         onChange();
     });
-
-/** Waits for the check to pass, through failed ones that are tried again.
- *  False once `signal` aborts or the visitor leaves the Studio. */
-export const guestAccess = async (signal: AbortSignal): Promise<boolean> =>
-    (await waitFor((status) => status === 'passed' || status === 'none', signal)) === 'passed' &&
-    !signal.aborted;
-
-/** Waits until the check is not running, or `signal` aborts. */
-export const guestCheckEnd = async (signal: AbortSignal): Promise<void> => {
-    await waitFor((status) => status !== 'pending', signal);
-};

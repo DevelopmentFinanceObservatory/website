@@ -59,13 +59,19 @@ import {
     createStepLine,
     createWorkingGrace,
     IDLE,
+    NOT_SENT_NOTE,
     OPENING,
     preambleLine,
     stoppedReply,
     WORKING,
     type ChatLine,
 } from '@/lib/studio/chatLine';
-import { guestAccess, guestCheckClear, readGuestCheck } from '@/lib/studio/guestCheck';
+import {
+    guestAccess,
+    guestCheckBlocks,
+    guestCheckClear,
+    readGuestCheck,
+} from '@/lib/studio/guestCheck';
 import {
     createCanvasEdits,
     refusedRemoves,
@@ -1907,7 +1913,7 @@ export const useChat = (
             // and sends nothing more. A Stop once it left asks the harness to
             // cancel the turn as soon as the harness has named it
             // (stopAction).
-            const halt = () => {
+            const halt = (note?: string) => {
                 if (stopped || generationRef.current !== generation) {
                     return;
                 }
@@ -1948,7 +1954,7 @@ export const useChat = (
                         prev.messages,
                         pageTurnReplyAt(prev.messages, turn),
                         (reply) =>
-                            reply.text ? reply : { ...reply, text: stoppedReply(preamble) },
+                            reply.text ? reply : { ...reply, text: note ?? stoppedReply(preamble) },
                     );
 
                     return endTurn({ ...prev, messages }, turn, 'skipped');
@@ -2194,6 +2200,8 @@ export const useChat = (
                         });
 
                         if (!(await guestAccess(controller.signal))) {
+                            if (guestCheckBlocks(readGuestCheck())) halt(NOT_SENT_NOTE);
+
                             // A Stop frees the queue. A visitor who left the
                             // Studio sends nothing more.
                             failed = !controller.signal.aborted;

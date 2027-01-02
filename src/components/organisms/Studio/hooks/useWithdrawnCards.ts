@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { useChat } from './useChat';
 import type { SavedConversation } from '@/lib/chat/history';
 import { THIS_VERSION_WITHDRAWN } from '@/lib/search/withdrawn';
+import { guestCheckClear, readGuestCheck } from '@/lib/studio/guestCheck';
+import { useGuestCheck } from '@/lib/studio/useGuestCheck';
 import {
     checkHrefs,
     NOTHING_WITHHELD,
@@ -89,6 +91,8 @@ export const useWithdrawnCards = (
         setState({ opening, withheld });
     }
 
+    const { status: guestCheck } = useGuestCheck();
+
     useEffect(() => {
         if (checks.current.opening !== opening) {
             checks.current = checksOf(opening);
@@ -100,6 +104,13 @@ export const useWithdrawnCards = (
         const fresh = checkHrefs(widgets).filter((href) => !check.behind.has(href));
 
         if (fresh.length === 0) return;
+
+        // A guest's own card answers only once the guest is known.
+        if (!guestCheckClear(readGuestCheck())) {
+            fresh.forEach((href) => check.open.add(href));
+
+            return;
+        }
 
         fresh.forEach((href) => {
             check.behind.set(href, turnsBehind({ widgets, messages, activity }, href, askedFrom));
@@ -121,7 +132,7 @@ export const useWithdrawnCards = (
         });
 
         check.pending = Promise.all([check.pending, answered]).then(() => undefined);
-    }, [widgets, messages, activity, opening, askedFrom]);
+    }, [widgets, messages, activity, opening, askedFrom, guestCheck]);
 
     /** What is left out once every check has answered. `within` bounds the wait
      *  in ms, after which data that has not answered is left out too. */

@@ -45,6 +45,7 @@ import {
     planKey,
     runningLabel,
 } from '@/lib/studio/dockView';
+import { guestCheckBlocks, readGuestCheck } from '@/lib/studio/guestCheck';
 import { type PlanState, planView } from '@/lib/studio/plan';
 import { ESCAPE_DOCK_SHEET, type Sheet } from '@/lib/studio/promptShell';
 import { questionsOf } from '@/lib/studio/questions';
@@ -397,10 +398,11 @@ const PromptDock = () => {
         const name = was.dataset.dock ? COUNTERPART[was.dataset.dock] : undefined;
         // The guest wall takes the field's place, and its `Sign in` takes
         // the field's focus. Any other control that leaves hands focus to
-        // the box.
+        // the box, and so does the field when the bot check ends, which can
+        // come between two keystrokes.
         const next = name
             ? boxRef.current?.querySelector<HTMLElement>(`[data-dock="${name}"]`)
-            : was.matches(`.${styles.field}`)
+            : was.matches(`.${styles.field}`) && !guestCheckBlocks(readGuestCheck())
               ? boxRef.current?.querySelector<HTMLElement>(`.${styles.wall} button`)
               : null;
 
