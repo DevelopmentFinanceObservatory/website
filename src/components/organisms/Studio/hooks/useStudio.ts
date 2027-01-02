@@ -538,7 +538,12 @@ export const useStudio = ({
 
     useEffect(() => {
         // A question that waits for the bot check is not sent yet.
-        if (!checked && !reopeningRef.current) return;
+        if (!checked && !reopeningRef.current) {
+            sentRef.current = Math.min(sentRef.current, sentCount);
+            refundedRef.current = Math.min(refundedRef.current, refundedCount);
+
+            return;
+        }
 
         const spent = Math.max(0, sentCount - sentRef.current);
         const refunded = Math.max(0, refundedCount - refundedRef.current);
@@ -557,10 +562,11 @@ export const useStudio = ({
         }
     }, [guest, checked, sentCount, refundedCount]);
 
-    // Queued prompts hold their place in the limit until sent or removed.
+    // Queued prompts hold their place in the limit until sent or removed, as
+    // does the one that waits for the bot check.
     const outOfPrompts = guestOutOfPrompts({
         guest,
-        used: guestUsed + conversation.queued.length,
+        used: guestUsed + conversation.queued.length + (!checked && conversation.thinking ? 1 : 0),
         allowance: guestPrompts,
     });
     const walled = guestCheckBlocks(guestCheck) || outOfPrompts;

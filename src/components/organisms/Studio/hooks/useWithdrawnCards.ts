@@ -34,6 +34,7 @@ const checksOf = (opening: Opening | null) => ({
     opening,
     behind: new Map<string, number[]>(),
     found: new Set<string>(),
+    asked: new Set<string>(),
     // The addresses that have not answered.
     open: new Set<string>(),
     pending: Promise.resolve(),
@@ -101,21 +102,19 @@ export const useWithdrawnCards = (
         if (opening === null) return;
 
         const check = checks.current;
-        const fresh = checkHrefs(widgets).filter((href) => !check.behind.has(href));
+        const fresh = checkHrefs(widgets).filter((href) => !check.asked.has(href));
 
         if (fresh.length === 0) return;
-
-        // A guest's own card answers only once the guest is known.
-        if (!guestCheckClear(readGuestCheck())) {
-            fresh.forEach((href) => check.open.add(href));
-
-            return;
-        }
 
         fresh.forEach((href) => {
             check.behind.set(href, turnsBehind({ widgets, messages, activity }, href, askedFrom));
             check.open.add(href);
         });
+
+        // A guest's own card answers only once the guest is known.
+        if (!guestCheckClear(readGuestCheck())) return;
+
+        fresh.forEach((href) => check.asked.add(href));
 
         const answered = withdrawnData(fresh, (href, gone) => {
             check.open.delete(href);
