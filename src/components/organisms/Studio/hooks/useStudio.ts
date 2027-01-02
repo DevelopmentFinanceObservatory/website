@@ -545,10 +545,17 @@ export const useStudio = ({
         // A question that waits for the bot check is not sent yet.
         if (!checked && !reopeningRef.current) {
             sentRef.current = Math.min(sentRef.current, sentCount);
-            refundedRef.current = Math.min(refundedRef.current, refundedCount);
-            setHeld(
-                Math.max(0, sentCount - sentRef.current - (refundedCount - refundedRef.current)),
+
+            const unsent = sentCount - sentRef.current;
+
+            // A stopped question that leaves the transcript (droppedRefunds)
+            // gives back a prompt that `unsent` no longer has, so refunds
+            // past `unsent` are settled.
+            refundedRef.current = Math.max(
+                Math.min(refundedRef.current, refundedCount),
+                refundedCount - unsent,
             );
+            setHeld(unsent - (refundedCount - refundedRef.current));
 
             return;
         }
