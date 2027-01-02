@@ -381,6 +381,7 @@ const PromptStage = () => {
         guest,
         walled,
         guestPrompts,
+        promptsWaiting,
         doc,
         save,
         modals,
@@ -647,7 +648,11 @@ const PromptStage = () => {
                     reading={landingHistory.reading}
                     onOpenSaved={landingHistory.open}
                     leaving={leaving}
-                    wall={walled ? <GuestWall prompts={guestPrompts} /> : null}
+                    wall={
+                        walled ? (
+                            <GuestWall prompts={guestPrompts} waiting={promptsWaiting} />
+                        ) : null
+                    }
                 />
             )}
 

@@ -829,8 +829,7 @@ test('/v2: readsCredential follows x-reads-headers in the contract', async () =>
     let checked = 0;
 
     for (const [path, operations] of Object.entries(paths)) {
-        // /v2/mcp has its own route on the site.
-        if (!/^\/v2(?:\/|$)/.test(path) || path === '/v2/mcp') continue;
+        if (!/^\/v2(?:\/|$)/.test(path)) continue;
 
         for (const [method, operation] of Object.entries(operations)) {
             const reads = operation['x-reads-headers'];

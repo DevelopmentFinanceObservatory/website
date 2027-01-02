@@ -717,6 +717,8 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             partial: true,
             served: true,
             source: true,
+            source_name: true,
+            reported_share: true,
         } satisfies MemberSet<HeldBackRun>,
     ],
     [
@@ -938,6 +940,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             coverage: true,
             rows: true,
             rows_exact: true,
+            party_kind: true,
             edits: true,
         } satisfies MemberSet<OptionEntity>,
     ],
@@ -1130,6 +1133,9 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             whole_value: true,
             unit: true,
             unit_label: true,
+            currency: true,
+            price_basis: true,
+            base_year: true,
             measurementMethod: true,
             measurementMethod_label: true,
             provenance: true,
@@ -1169,6 +1175,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             payload: true,
             description: true,
             cite_as: true,
+            citation: true,
             links: true,
         } satisfies MemberSet<Component>,
     ],
@@ -1222,7 +1229,9 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
     [
         'Component payload',
         schemaAt('Component', 'properties', 'payload'),
-        { rows: true, ordinal: true } satisfies MemberSet<NonNullable<Component['payload']>>,
+        { rows: true, ordinal: true, change: true } satisfies MemberSet<
+            NonNullable<Component['payload']>
+        >,
     ],
     [
         'ComponentSource',
@@ -1241,6 +1250,7 @@ const MEMBERS: [string, JsonObject, Record<string, true>][] = [
             from: true,
             revision: true,
             saved: true,
+            live: true,
             title: true,
             text: true,
             note: true,

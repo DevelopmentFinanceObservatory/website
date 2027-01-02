@@ -10,10 +10,11 @@ import { useGuestCheck } from '@/lib/studio/useGuestCheck';
 
 /**
  * What a guest sees in place of the prompt once the day's free prompts are
- * spent or the bot check did not pass: why, and the way in. Replaces the
+ * spent (`waiting`: asked, and not sent before the bot check passes) or the
+ * bot check did not pass: why, and the way in. Replaces the
  * landing prompt and the chat's follow-up input alike.
  */
-const GuestWall = ({ prompts }: { prompts: number }) => {
+const GuestWall = ({ prompts, waiting }: { prompts: number; waiting: boolean }) => {
     const router = useRouter();
     const check = useGuestCheck();
     const copy =
@@ -23,7 +24,9 @@ const GuestWall = ({ prompts }: { prompts: number }) => {
               ? "Today's guest sessions from this network are used up. Sign in, or try again tomorrow."
               : check.status === 'off'
                 ? "Guest access is not available at the moment. Sign in to use Studio. It's free."
-                : `Guests get ${prompts} prompts a day on each network, and you've used today's. Sign in to keep exploring Studio. It's free.`;
+                : waiting
+                  ? 'The last of your free prompts for today is waiting for the bot check.'
+                  : `Guests get ${prompts} prompts a day on each network, and you've used today's. Sign in to keep exploring Studio. It's free.`;
 
     return (
         <div className={styles.wall} role="status">

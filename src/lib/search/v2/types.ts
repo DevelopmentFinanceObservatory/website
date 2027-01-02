@@ -326,6 +326,9 @@ export type HeldBackRun = {
     partial: boolean;
     served: boolean;
     source: NodeId;
+    source_name?: string;
+    /** How much of `start_year` is reported, against the year before it. */
+    reported_share?: { basis: 'value' | 'series'; share: number; against: number };
 };
 
 export type Members = {
@@ -772,6 +775,9 @@ export type OptionEntity = {
     kind: 'entity';
     id: string;
     label: string;
+    /** On a provider or recipient option that is no single party: a published
+     *  `total`, or a `residual` given to no party. */
+    party_kind?: string;
     coverage?: OptionCoverage;
     rows?: number;
     rows_exact?: boolean;
@@ -1179,11 +1185,18 @@ export type Component = ComponentBase & {
     history?: { version: VersionId; since: string; revision: number; withdrawn?: true }[];
     warnings?: Warning[];
     /** `ordinal` says that the values are ranks, 1 being first. */
-    payload?: { rows: FrameRow[]; ordinal?: true };
+    payload?: {
+        rows: FrameRow[];
+        ordinal?: true;
+        /** The change a key number shows, and the two periods compared. */
+        change?: { value: number; derivation: string; basis: [string, string] };
+    };
     /** What the component shows and how its figures were made, read by
      *  `readDescription` (src/lib/studio/description.ts). */
     description?: Record<string, unknown>;
     cite_as?: string;
+    /** On a source card or a citation, the sources of its version. */
+    citation?: VersionSummary['citation'];
     links?: ComponentLinks;
 };
 
@@ -1195,6 +1208,8 @@ export type ComponentShownRequest = {
     from: ComponentId;
     revision: number;
     saved?: true;
+    /** The item follows its dataset. Not with `saved`. */
+    live?: true;
     title?: string;
     text?: string;
     note?: string;
